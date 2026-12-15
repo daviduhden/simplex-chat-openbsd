@@ -49,7 +49,7 @@ upstream Git trees. The four action references in the manual workflow were
 checked against their upstream tag objects and point to the immutable commits
 listed in the workflow.
 
-All 152 patch files replayed without fuzz or offsets, and the four static
+All 154 patch files replayed without fuzz or offsets, and the four static
 configure headers were installed verbatim. The dependency patches shared
 between profiles are identical, apart from the separate Chat and MQ
 `cabal.project` patches. The diffs cover these areas.
