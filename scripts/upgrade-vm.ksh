@@ -15,6 +15,18 @@ umask 077
 mkdir /root/.simplex-upgrade
 # Record the previous boot time so the post-reboot check can prove a new boot.
 sysctl -n kern.boottime >/root/.simplex-upgrade/boottime
+# The builder image starts /usr/libexec/reorder_kernel in the background on
+# first boot. syspatch refuses to run while that relink is active, so wait for
+# it to finish before selecting a patch level or scheduling the reboot.
+waited=0
+while pgrep -U 0 -qxf '/bin/ksh .*reorder_kernel$'; do
+	[ "$waited" -lt 300 ] || {
+		echo "reorder_kernel did not finish within 300 seconds" >&2
+		exit 1
+	}
+	waited=$((waited + 2))
+	sleep 2
+done
 case "$1" in
 stable)
 	# syspatch status 2 means no patch is applicable; both 0 and 2 are success.
