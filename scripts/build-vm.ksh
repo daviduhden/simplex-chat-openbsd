@@ -28,7 +28,9 @@ sqlite) ;;
 postgresql | all) set -- "$@" postgresql-client ;;
 esac
 pkg_add "$@"
-useradd -m -s /bin/ksh simplexbuild
+# OpenBSD's default login class caps datasize at 1536 MiB, which GHC exceeds
+# when compiling large Chat modules; use the base pbuild class (16 GiB limit).
+useradd -m -s /bin/ksh -L pbuild simplexbuild
 build_home=/home/simplexbuild
 cp -R scripts sources patches man rc.d docs README.md AGENTS.md "$build_home/"
 chown -R simplexbuild "$build_home"
