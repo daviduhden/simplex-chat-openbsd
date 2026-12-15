@@ -3,7 +3,7 @@
 Builds the SimpleX Chat 7.2.0.0 terminal client and the SimpleXMQ 7.2.0.0 SMP
 and XFTP servers independently of the OpenBSD Ports tree. Chat uses snapshot
 `eb6e7aeee` with its vendored SimpleXMQ snapshot `81da81c`. The standalone
-servers use snapshot `85d0202d`. Full commit IDs and checksums are recorded
+servers use snapshot `ab2e289d`. Full commit IDs and checksums are recorded
 in `sources/chat.tsv`, `sources/mq.tsv`, and the PostgreSQL overlay
 `sources/postgresql.tsv`.
 
@@ -131,8 +131,10 @@ reference is pinned to a full commit ID.
    source packages; the `.postgresql.packages` and `.postgresql.project`
    files select the PostgreSQL dependency set and compiler flags, while
    `sources/postgresql.tsv` pins the additional Hackage packages and
-   revisions. `sources/common.project` pins the Hackage index state. The
-   PostgreSQL packages enable libpq's pkg-config provider on OpenBSD.
+   revisions. The Chat project files pin the 2026-12-14 index state; the
+   standalone MQ build retains the upstream `cabal.project` index state of
+   2026-11-28. The PostgreSQL packages enable libpq's pkg-config provider on
+   OpenBSD.
 4. Replay both series against fresh extractions. On OpenBSD, use a cache
    you control with entries named by their SHA-256 digest.
 

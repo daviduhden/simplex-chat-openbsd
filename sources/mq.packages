@@ -3,11 +3,9 @@ hs-socks/socks.cabal
 direct-sqlcipher/direct-sqlcipher.cabal
 sqlcipher-simple/sqlcipher-simple.cabal
 wide-word/wide-word.cabal
-yesod-wai/warp-tls/warp-tls.cabal
 simplex-wai/warp/warp.cabal
-cryptostore/cryptostore.cabal
+cborg/cborg/cborg.cabal
+cborg/serialise/serialise.cabal
 entropy/entropy.cabal
-http2/http2.cabal
 network/network.cabal
-tls/tls.cabal
 unix-time/unix-time.cabal

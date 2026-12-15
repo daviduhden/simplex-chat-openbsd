@@ -13,7 +13,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
 +++ src/Simplex/FileTransfer/Server/Main.hs
 @@ -39,6 +39,7 @@
  import Simplex.Messaging.Encoding.String
- import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), pattern XFTPServer)
+ import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), data XFTPServer)
  import Simplex.Messaging.Agent.Store.Shared (MigrationConfirmation (..))
 +import Simplex.Messaging.Agent.Store.Postgres.Options (DBOpts (..))
  import Simplex.Messaging.Server.CLI

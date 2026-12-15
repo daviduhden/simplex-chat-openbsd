@@ -7,4 +7,4 @@ package direct-sqlcipher
 -- -client_library is false so the smp-server and xftp-server executables are
 -- built; -client_postgres and -server_postgres disable PostgreSQL stores.
 package simplexmq
-  flags: +use_crypton -swift -client_postgres -server_postgres -client_library
+  flags: -swift -client_postgres -server_postgres -client_library

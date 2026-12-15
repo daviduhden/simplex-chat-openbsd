@@ -10,7 +10,7 @@ package direct-sqlcipher
 -- the PostgreSQL agent store; +server_postgres enables server PostgreSQL
 -- stores; -client_library builds the smp-server/xftp-server executables.
 package simplexmq
-  flags: +use_crypton -swift -client_postgres +server_postgres -client_library
+  flags: -swift -client_postgres +server_postgres -client_library
 
 -- Link the official OpenBSD libpq through its pkg-config provider.
 package postgresql-libpq

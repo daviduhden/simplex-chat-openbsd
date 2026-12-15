@@ -1,6 +1,8 @@
 
 -- PostgreSQL Chat variant: Chat and its vendored SimpleXMQ both replace
 -- SQLite/SQLCipher with the PostgreSQL stores at compile time.
+index-state: 2026-12-14T00:00:00Z
+
 package simplex-chat
   flags: -swift +client_postgres -client_library
 

@@ -15,7 +15,7 @@ opposite peer.
 Index: tests/SMPProxyTests.hs
 --- tests/SMPProxyTests.hs.orig
 +++ tests/SMPProxyTests.hs
-@@ -192,6 +192,9 @@ oneServer test msType = withSmpServerCon
+@@ -192,6 +192,9 @@
  deliverMessageViaProxy :: (C.AlgorithmI a, C.AuthAlgorithm a) => SMPServer -> SMPServer -> C.SAlgorithm a -> ByteString -> ByteString -> IO ()
  deliverMessageViaProxy proxyServ relayServ alg msg msg' = deliverMessagesViaProxy proxyServ relayServ alg [msg] [msg']
 
@@ -25,7 +25,7 @@ Index: tests/SMPProxyTests.hs
  deliverMessagesViaProxy :: (C.AlgorithmI a, C.AuthAlgorithm a) => SMPServer -> SMPServer -> C.SAlgorithm a -> [ByteString] -> [ByteString] -> IO ()
  deliverMessagesViaProxy = deliverMessagesViaProxyVR $ mkVersionRange minServerSMPRelayVersion currentClientSMPRelayVersion
 
-@@ -200,60 +203,57 @@ deliverMessagesViaProxyVR clientVR proxy
+@@ -200,60 +203,57 @@
    g <- C.newRandom
    -- set up proxy
    ts <- getCurrentTime
@@ -131,7 +131,7 @@ Index: tests/SMPProxyTests.hs
 
  agentDeliverMessageViaProxy :: (HasTestEnv, C.AlgorithmI a, C.AuthAlgorithm a) => (NonEmpty SMPServer, SMPProxyMode, Bool) -> (NonEmpty SMPServer, SMPProxyMode, Bool) -> C.SAlgorithm a -> ByteString -> ByteString -> AgentMsgId -> IO ()
  agentDeliverMessageViaProxy aTestCfg@(aSrvs, _, aViaProxy) bTestCfg@(bSrvs, _, bViaProxy) alg msg1 msg2 baseId =
-@@ -338,7 +338,7 @@ agentDeliverMessagesViaProxyConc agentSe
+@@ -338,7 +338,7 @@
            forever $
              get bob >>= \case
                ("", _, A.SENT _ _) -> pure ()
@@ -140,7 +140,7 @@ Index: tests/SMPProxyTests.hs
                huh -> fail (show huh)
        bSender <- async $ forM_ msgs $ runExceptT' . A.sendMessage bob aliceId pqEnc noMsgFlags
        aRecipient <-
-@@ -446,7 +446,15 @@ agentViaProxyRetryNoSession = do
+@@ -446,7 +446,15 @@
            pure ()
    where
      withServer2 = withSmpServerConfigOn (transport @TLS) proxyCfgS2 testPort2

@@ -1,5 +1,7 @@
 
 -- SQLite/SQLCipher Chat variant: link the OpenBSD system SQLCipher package.
+index-state: 2026-12-14T00:00:00Z
+
 package direct-sqlcipher
   flags: +systemlib
 

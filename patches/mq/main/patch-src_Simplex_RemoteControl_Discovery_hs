@@ -18,19 +18,18 @@ memberships.
 Index: src/Simplex/RemoteControl/Discovery.hs
 --- src/Simplex/RemoteControl/Discovery.hs.orig
 +++ src/Simplex/RemoteControl/Discovery.hs
-@@ -2,10 +2,10 @@
+@@ -1,9 +1,9 @@
+ {-# LANGUAGE DataKinds #-}
  {-# LANGUAGE DuplicateRecordFields #-}
+ {-# LANGUAGE ExplicitNamespaces #-}
++{-# LANGUAGE ScopedTypeVariables #-}
  {-# LANGUAGE FlexibleContexts #-}
  {-# LANGUAGE GADTs #-}
 -{-# LANGUAGE LambdaCase #-}
  {-# LANGUAGE NamedFieldPuns #-}
  {-# LANGUAGE OverloadedStrings #-}
  {-# LANGUAGE PatternSynonyms #-}
-+{-# LANGUAGE ScopedTypeVariables #-}
-
- module Simplex.RemoteControl.Discovery
-   ( pattern ANY_ADDR_V4,
-@@ -23,8 +23,9 @@ import Control.Logger.Simple
+@@ -24,8 +24,9 @@
  import Control.Monad
  import Data.ByteString (ByteString)
  import Data.Default (def)
@@ -42,7 +41,7 @@ Index: src/Simplex/RemoteControl/Discovery.hs
  import Data.String (IsString)
  import qualified Data.Text as T
  import Data.Word (Word16)
-@@ -37,7 +38,7 @@ import qualified Simplex.Messaging.Trans
+@@ -38,7 +39,7 @@
  import Simplex.Messaging.Transport.Client (TransportHost (..))
  import Simplex.Messaging.Transport.Server (mkTransportServerConfig, runTransportServerSocket, startTCPServer)
  import Simplex.Messaging.Util (ifM, tshow)
@@ -51,7 +50,7 @@ Index: src/Simplex/RemoteControl/Discovery.hs
  import Simplex.RemoteControl.Types
  import UnliftIO
 
-@@ -100,49 +101,70 @@ startTLSServer port_ startedOnPort crede
+@@ -101,49 +102,70 @@
            TLS.serverSupported = defaultSupportedParams
          }
 

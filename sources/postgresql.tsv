@@ -1,7 +1,5 @@
 postgresql-libpq	034ab1208fe6bb33009b3c7c75a06dfea5b306e289a013fff2e2e450d63ed2a3	https://hackage-content.haskell.org/package/postgresql-libpq-0.11.0.0.tar.gz
 postgresql-libpq/postgresql-libpq.cabal	682d17c7bce588902dc01dc255328d8de4c633f98c7837eed8e5f1cc8b445af5	https://hackage-content.haskell.org/package/postgresql-libpq-0.11.0.0/revision/2.cabal
 postgresql-libpq-pkgconfig	f9c50ae1f48a1efd0df4fab98abd5e41104ad1e3c606c32f737061d02f9ec0a6	https://hackage-content.haskell.org/package/postgresql-libpq-pkgconfig-0.11.tar.gz
-postgresql-simple	597cf320650318d6033ee538b19eb28e43f02b88590baae7272bc21275f3ab99	https://hackage-content.haskell.org/package/postgresql-simple-0.7.0.1.tar.gz
+postgresql-simple	b25ccf29e856256d69ee8b61088f13e878af6a09a18e2beb2209b3f81ba3e9a1	https://codeload.github.com/simplex-chat/postgresql-simple/tar.gz/b82b7742b052d6a8588e03552f35e6d32a6e6d5d
 raw-strings-qq	2e011ec26aeaa53ab43c30b7d9b5b0f661f24b4ebef8884c12c571353c0fbed3	https://hackage-content.haskell.org/package/raw-strings-qq-1.1.tar.gz
-hex-text	c55b28f5567b1c86e902aaa158a8adc095fd2db40566be7ad696a827af0cfbb7	https://hackage-content.haskell.org/package/hex-text-0.1.0.9.tar.gz
-hex-text/hex-text.cabal	77c55ae734aca33f16f4e2acf255b6bab41521fb4be1ee12f8328f6bd787f0f0	https://hackage-content.haskell.org/package/hex-text-0.1.0.9/revision/3.cabal
