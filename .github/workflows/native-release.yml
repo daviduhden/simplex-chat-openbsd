@@ -64,7 +64,7 @@ jobs:
           sync: scp
           copyback: true
           cpu: 3
-          mem: 6144
+          mem: 8192
           disable-cache: true
       # upgrade-vm.ksh applies syspatch (stable) or sysupgrade -s (current)
       # and schedules a reboot inside the disposable guest.
