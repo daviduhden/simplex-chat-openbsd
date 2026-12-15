@@ -170,6 +170,7 @@ my ( @cleanup_work, @cleanup_locks );
 
 END {
     local $?;
+
     # A failed build may have left the current directory inside the work tree;
     # leave it before recursive cleanup so remove_tree does not abort.
     chdir '/';
@@ -272,7 +273,8 @@ for my $backend (@backends) {
                     push @linkage, $row;
                     next;
                 }
-                die "A library for $program comes from the temporary build tree: $row\n"
+                die
+"A library for $program comes from the temporary build tree: $row\n"
                   if index( $row, "$work/" ) >= 0;
                 push @linkage, $row;
             }
