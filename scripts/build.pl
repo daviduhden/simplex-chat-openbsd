@@ -195,6 +195,7 @@ for my $backend (@backends) {
       if -e $destination || -l $destination;
 
     my $work = capture( 'mktemp', '-d', '/var/tmp/simplex-build-XXXXXXXXXX' );
+    $work = abs_path($work) // die "Cannot resolve work directory: $work\n";
     push @cleanup_work, $work;
 
     my $runtime  = "$work/runtime";
@@ -251,18 +252,35 @@ for my $backend (@backends) {
                 "$runtime/man/man1/$program.1" );
 
             # Reject unresolved or temporary-tree libraries before packaging.
-            my @linkage = split /\n/, capture( 'ldd', $binary );
-            die "Unresolved library for $program\n"
-              if grep { /not found|cannot load/i } @linkage;
-            shift @linkage;
-            die "A library for $program comes from the temporary build tree\n"
-              if grep { index( $_, "$work/" ) >= 0 } @linkage;
-
-           # OpenBSD ldd prints ASLR addresses alongside the resolved libraries.
-s/^\s*(?:Start\s+End|(?:0x)?[[:xdigit:]]+\s+(?:0x)?[[:xdigit:]]+)\s+//
-              for @linkage;
+            # OpenBSD ldd labels the input, prints a table header, then rows
+            # with ASLR addresses; the executable's own row names the staged
+            # temporary path, while every dependency must resolve outside it.
+            my @raw_linkage = split /\n/, capture( 'ldd', $binary );
+            my ($unresolved) =
+              grep { /not found|cannot load/i } @raw_linkage;
+            die "Unresolved library for $program: $unresolved\n"
+              if defined $unresolved;
+            my @linkage;
+            for my $line (@raw_linkage) {
+                next if $line =~ /\A\s*\z/;
+                next if $line =~ /\A\s*Start\s+End\s+/;
+                next if $line =~ /\A[^:\s]+:\z/;
+                my $row = $line;
+                $row =~ s/^\s*(?:0x)?[[:xdigit:]]+\s+(?:0x)?[[:xdigit:]]+\s+//;
+                if ( $row =~ /\Aexe\s+\d+\s+\d+\s+\d+\s+/ ) {
+                    $row =~ s{(?<=\s)\S+\z}{bin/$program};
+                    push @linkage, $row;
+                    next;
+                }
+                die "A library for $program comes from the temporary build tree: $row\n"
+                  if index( $row, "$work/" ) >= 0;
+                push @linkage, $row;
+            }
+            die "Missing linkage report for $program\n" unless @linkage;
             write_file( "$metadata/$program.ldd",
-                join( "\n", "bin/$program:", @linkage ) . "\n" );
+                    "bin/$program:\nType Open Ref GrpRef Name\n"
+                  . join( "\n", @linkage )
+                  . "\n" );
 
             # Execute the packaged binary directly (no shell) and require it to
             # report the expected release version.
