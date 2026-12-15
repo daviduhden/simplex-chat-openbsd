@@ -13,7 +13,7 @@ Index: tests/XFTPClient.hs
  import Data.String (fromString)
  import Data.Time.Clock (getCurrentTime)
  import Network.Socket (ServiceName)
-@@ -242,11 +243,13 @@
+@@ -242,11 +243,13 @@ testXFTPClient :: (HasCallStack, HasTest
  testXFTPClient = testXFTPClientWith testXFTPClientConfig
 
  testXFTPClientWith :: (HasCallStack, HasTestEnv) => XFTPClientConfig -> (HasCallStack => XFTPClient -> IO a) -> IO a

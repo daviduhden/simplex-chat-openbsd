@@ -18,7 +18,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +    sandboxServerWith,
 +    postgresSandbox,
    ) where
- 
+
  import Control.Logger.Simple (LogLevel (..))
 @@ -58,9 +61,11 @@
  import Data.ASN1.Types (asn1CharacterToString)
@@ -49,7 +49,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +import System.Info (os)
 +import System.Process (proc, readCreateProcess)
  import Text.Read (readMaybe)
- 
+
 +import Foreign.C.Error (throwErrno)
 +import Foreign.C.String (CString, withCString)
 +import Foreign.C.Types (CInt (..))
@@ -59,7 +59,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +
  exitError :: String -> IO a
  exitError msg = putStrLn msg >> exitFailure
- 
+
 @@ -117,7 +130,7 @@
  defaultX509Config =
    X509Config
@@ -105,7 +105,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
      createOpensslCaConf =
        writeFile
 @@ -476,3 +501,296 @@
- 
+
  getEnvPath :: String -> FilePath -> IO FilePath
  getEnvPath name def = maybe def (\case "" -> def; f -> f) <$> lookupEnv name
 +

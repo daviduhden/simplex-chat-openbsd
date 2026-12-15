@@ -49,15 +49,15 @@ upstream Git trees. The four action references in the manual workflow were
 checked against their upstream tag objects and point to the immutable commits
 listed in the workflow.
 
-All 134 patch files replayed without fuzz or offsets, and the four static
+All 152 patch files replayed without fuzz or offsets, and the four static
 configure headers were installed verbatim. The dependency patches shared
 between profiles are identical, apart from the separate Chat and MQ
 `cabal.project` patches. The diffs cover these areas.
 
 - **Cryptography and FFI.** The Chat dependency patches carry the crypton,
   ram, ASN.1, TLS 2.4, and HPKE adaptations; the standalone MQ profile
-  follows upstream TLS 2.6 and crypton-x509 1.11, and its final compatibility
-  patch converts GHC 9.14 `data` namespace import and export specifiers back
+  follows upstream TLS 2.6 and crypton-x509 1.11, and its compatibility
+  patches convert GHC 9.14 `data` namespace import and export specifiers back
   to `pattern` synonyms for GHC 9.10. The MQ transport patch aborts incomplete
   TLS contexts and falls back from TLS unique channel binding to tls-exporter.
   The Chat TLS patch keeps the read lock during shutdown and handles

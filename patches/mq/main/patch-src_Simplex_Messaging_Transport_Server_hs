@@ -16,7 +16,7 @@ interruptible.
 Index: src/Simplex/Messaging/Transport/Server.hs
 --- src/Simplex/Messaging/Transport/Server.hs.orig
 +++ src/Simplex/Messaging/Transport/Server.hs
-@@ -46,6 +46,8 @@
+@@ -46,6 +46,8 @@ module Simplex.Messaging.Transport.Serve
  where
 
  import Control.Applicative ((<|>))
@@ -25,7 +25,7 @@ Index: src/Simplex/Messaging/Transport/Server.hs
  import Control.Logger.Simple
  import Control.Monad
  import qualified Crypto.PubKey.ECC.Prim as ECC
-@@ -73,7 +75,7 @@
+@@ -73,7 +75,7 @@ import Network.Socket
  import qualified Network.TLS as T
  import Simplex.Messaging.Transport
  import Simplex.Messaging.Transport.Shared
@@ -34,7 +34,7 @@ Index: src/Simplex/Messaging/Transport/Server.hs
  import System.Exit (exitFailure)
  import System.IO.Error (tryIOError)
  import System.Mem.Weak (Weak, deRefWeak)
-@@ -213,7 +215,8 @@
+@@ -213,7 +215,8 @@ runTransportServerSocketState_ ss starte
    runTCPServerSocket ss started getSocket $ \conn -> do
      labelMyThread $ threadLabel <> "/setup"
      setSocketOption conn NoDelay 1
@@ -44,7 +44,7 @@ Index: src/Simplex/Messaging/Transport/Server.hs
        (timeout tlsSetupTimeout (setupTLS conn) >>= maybe (fail "tls setup timeout") pure)
        (closeConnection . snd)
        (server conn)
-@@ -227,16 +230,21 @@
+@@ -227,16 +230,21 @@ runLocalTCPServer started port server =
  -- | Wrap socket provider in a TCP server bracket.
  runTCPServerSocket :: SocketState -> TMVar Bool -> IO Socket -> (Socket -> IO ()) -> IO ()
  runTCPServerSocket (accepted, gracefullyClosed, clients) started getSocket server =
@@ -73,7 +73,7 @@ Index: src/Simplex/Messaging/Transport/Server.hs
 
  -- | Recover from errors in `accept` whenever it is safe.
  -- Some errors are safe to ignore, while blindly restaring `accept` may trigger a busy loop.
-@@ -285,6 +293,7 @@
+@@ -285,6 +293,7 @@ closeServer :: TMVar Bool -> TVar (IntMa
  closeServer started clients sock = do
    close sock
    readTVarIO clients >>= mapM_ (deRefWeak >=> mapM_ killThread)
@@ -81,7 +81,7 @@ Index: src/Simplex/Messaging/Transport/Server.hs
    void . atomically $ tryPutTMVar started False
 
  startTCPServer :: TMVar Bool -> Maybe HostName -> ServiceName -> IO Socket
-@@ -294,7 +303,7 @@
+@@ -294,7 +303,7 @@ startTCPServer started host port = withS
        let hints = defaultHints {addrFlags = [AI_PASSIVE], addrSocketType = Stream}
         in select <$> getAddrInfo (Just hints) host (Just port)
      select :: [AddrInfo] -> AddrInfo
