@@ -22,7 +22,7 @@ case "$backend" in sqlite | postgresql | all) ;; *) exit 2 ;; esac
 # libpq.pc for PostgreSQL variants.
 set --
 if [ "$channel" = current ]; then set -- -Dsnap; fi
-set -- "$@" ghc cabal-install pkgconf gmp libffi libiconv sqlcipher zstd dos2unix
+set -- "$@" ghc cabal-install gmp libffi libiconv sqlcipher zstd dos2unix
 case "$backend" in
 sqlite) ;;
 postgresql | all) set -- "$@" postgresql-client ;;

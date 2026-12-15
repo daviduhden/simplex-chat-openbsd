@@ -92,9 +92,10 @@ else {
       unless $release eq '8.0' && $kernel_line =~ /\AOpenBSD 8\.0(?:-stable)? /;
 }
 
-# These tools come from official OpenBSD packages. They are looked up in the
-# scrubbed PATH set at startup so a user-controlled PATH cannot select tools.
-for my $tool (qw(ghc cabal pkgconf dos2unix)) {
+# These tools come from official OpenBSD packages; pkg-config is part of the
+# OpenBSD base system. They are looked up in the scrubbed PATH set at startup
+# so a user-controlled PATH cannot select different tools.
+for my $tool (qw(ghc cabal pkg-config dos2unix)) {
     die "Missing tool: $tool\n"
       unless grep { -f "$_/$tool" && -x _ } split /:/, $ENV{PATH};
 }
@@ -363,7 +364,7 @@ s/^\s*(?:Start\s+End|(?:0x)?[[:xdigit:]]+\s+(?:0x)?[[:xdigit:]]+)\s+//
     my $chat_mq_commit = source_pin( 'chat', 'simplexmq' );
     my $mq_commit      = source_pin( 'mq',   'main' );
     my @packages       = map {
-/\A((?:ghc|cabal-install|pkgconf|gmp|libffi|libiconv|sqlcipher|postgresql-client|zstd|dos2unix)-[0-9]\S*)/
+/\A((?:ghc|cabal-install|gmp|libffi|libiconv|sqlcipher|postgresql-client|zstd|dos2unix)-[0-9]\S*)/
       }
       split /\n/, capture( 'pkg_info', '-a' );
     write_file(
