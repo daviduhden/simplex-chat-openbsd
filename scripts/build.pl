@@ -330,6 +330,11 @@ for my $backend (@backends) {
             );
         }
         chdir $cwd or die "chdir $cwd: $!\n";
+
+        # Drop per-profile build outputs before preparing the next profile so
+        # both Cabal stores and dist-newstyle trees never share the guest disk.
+        remove_tree("$work/$profile/main/dist-newstyle");
+        remove_tree("$work/cabal-$profile-$backend");
     }
 
     # Copy the three main project license files under the names expected by
