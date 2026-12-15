@@ -1,0 +1,10 @@
+
+-- Default server variant: memory and store-log storage only, built without
+-- PostgreSQL support. SQLCipher comes from the OpenBSD system package.
+package direct-sqlcipher
+  flags: +systemlib
+
+-- -client_library is false so the smp-server and xftp-server executables are
+-- built; -client_postgres and -server_postgres disable PostgreSQL stores.
+package simplexmq
+  flags: +use_crypton -swift -client_postgres -server_postgres -client_library

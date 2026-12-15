@@ -1,0 +1,137 @@
+---
+# Build and optionally publish native OpenBSD release artifacts.
+#
+# This workflow is deliberately manual-only: workflow_dispatch is the sole
+# trigger, and release publication is a second explicit boolean input. The
+# build matrix runs read-only jobs on separate disposable OpenBSD guests; only
+# the publish job receives write permission after all four artifacts validate.
+# Action references are pinned to immutable commit IDs.
+name: Build native OpenBSD binaries
+
+"on":
+  # No push, pull_request, schedule, or workflow_run triggers: every run is an
+  # operator-initiated dispatch on an existing tag.
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish to a new GitHub release for the selected tag
+        type: boolean
+        default: false
+
+# Least privilege for the build matrix; the publish job opts into write access.
+permissions:
+  contents: read
+
+# Serialize runs per ref without cancelling an in-progress build/publication.
+concurrency:
+  group: simplex-openbsd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      # One job per channel and storage backend. Artifacts are uploaded with
+      # matching names so download-artifact creates one subdirectory per job.
+      matrix:
+        channel: [stable, current]
+        backend: [sqlite, postgresql]
+    steps:
+      # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # Early context check only: publish.pl --check-tag validates the ref type
+      # and tag name syntax (not remote existence or target SHA) to fail before
+      # spending VM time. Full artifact and remote-tag validation runs in publish.
+      - name: Validate publication tag
+        if: inputs.publish
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/publish.pl', '--check-tag'
+              or die "exec perl: $!";
+      # Boot a fresh OpenBSD 8.0 amd64 guest. sync/copyback transfer workspace
+      # files between runner and guest; cache is disabled for clean package state.
+      - name: Boot the OpenBSD VM
+        # v1.4.9
+        uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
+        with:
+          release: "8.0"
+          arch: x86_64
+          sync: scp
+          copyback: true
+          cpu: 3
+          mem: 6144
+          disable-cache: true
+      # upgrade-vm.ksh applies syspatch (stable) or sysupgrade -s (current)
+      # and schedules a reboot inside the disposable guest.
+      - name: Prepare the selected channel and reboot
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/run-in-guest.pl', 'upgrade', $ENV{CHANNEL}
+              or die "exec perl: $!";
+      # Poll until the rebooted guest matches the requested channel/kernel.
+      - name: Verify the guest after reboot
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/run-in-guest.pl', 'check', $ENV{CHANNEL}
+              or die "exec perl: $!";
+      # Install official packages and build as the unprivileged simplexbuild
+      # account inside the guest; the resulting variant files are flattened
+      # into out/ by build-vm.ksh.
+      - name: Install build dependencies and build in OpenBSD
+        env:
+          CHANNEL: ${{ matrix.channel }}
+          BACKEND: ${{ matrix.backend }}
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/run-in-guest.pl', 'build',
+              $ENV{CHANNEL}, $ENV{BACKEND}
+              or die "exec perl: $!";
+      # Artifact name encodes channel and backend; download-artifact restores
+      # each as out/simplex-openbsd-<channel>-<backend>/ for publish.pl.
+      # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: simplex-openbsd-${{ matrix.channel }}-${{ matrix.backend }}
+          path: out/
+          if-no-files-found: error
+
+  publish:
+    name: Verify and publish release assets
+    if: inputs.publish
+    needs: build
+    runs-on: ubuntu-latest
+    # Only this job can write: actions:read downloads the uploaded artifacts,
+    # contents:write creates the release and uploads validated assets.
+    permissions:
+      actions: read   # Download the artifacts produced by the build job.
+      contents: write  # Create the release and upload its assets.
+    timeout-minutes: 30
+    steps:
+      # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # Without a download name/path split, each pattern match is extracted to
+      # out/<artifact-name>/; publish.pl validates all four variant directories.
+      # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: simplex-openbsd-*
+          path: out
+      # publish.pl validates checksums, archive allowlists/types/modes, metadata,
+      # commit pins, plans, and cross-variant manifests before invoking gh.
+      - name: Verify and publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/publish.pl' or die "exec perl: $!";

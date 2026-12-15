@@ -1,0 +1,108 @@
+Exercise rollback of partial writes within an outer transaction. Use the
+store close operation for fixture cleanup, including already closed
+stores.
+
+Verify that a command can register a new server before queue creation
+and resolve that server after closing and reopening the store.
+
+Mark a prepared send file as uploading before its chunk is expected,
+matching the stricter upload query that only selects committed
+preparation.
+
+Index: tests/AgentTests/SQLiteTests.hs
+--- tests/AgentTests/SQLiteTests.hs.orig
++++ tests/AgentTests/SQLiteTests.hs
+@@ -20,6 +20,7 @@ import Control.Concurrent.Async (concurr
+ import Control.Concurrent.MVar
+ import Control.Concurrent.STM
+ import Control.Exception (SomeException)
++import qualified Control.Exception as E
+ import Control.Monad (forM_, replicateM_, when)
+ import Control.Monad.Trans.Except
+ import Crypto.Random (ChaChaDRG)
+@@ -45,7 +46,7 @@ import Simplex.Messaging.Agent.Store
+ import Simplex.Messaging.Agent.Store.AgentStore
+ import Simplex.Messaging.Agent.Store.Migrations.App (appMigrations)
+ import Simplex.Messaging.Agent.Store.SQLite
+-import Simplex.Messaging.Agent.Store.SQLite.Common (DBStore (..), withConnection', withTransaction')
++import Simplex.Messaging.Agent.Store.SQLite.Common (DBStore (..), withConnection', withSavepoint, withTransaction')
+ import qualified Simplex.Messaging.Agent.Store.SQLite.DB as DB
+ import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (..), MigrationConfirmation (..))
+ import qualified Simplex.Messaging.Crypto as C
+@@ -70,11 +71,10 @@ withStore :: SpecWith DBStore -> Spec
+ withStore = before createStore' . after removeStore
+
+ withStore2 :: SpecWith (DBStore, DBStore) -> Spec
+-withStore2 = before connect2 . after (removeStore . fst)
++withStore2 = before connect2 . after (\(s1, s2) -> closeDBStore s2 `E.finally` removeStore s1)
+   where
+     connect2 :: IO (DBStore, DBStore)
+-    connect2 = do
+-      s1@DBStore {dbFilePath} <- createStore'
++    connect2 = E.bracketOnError createStore' removeStore $ \s1@DBStore {dbFilePath} -> do
+       s2 <- connectSQLiteStore $ DBOpts dbFilePath [] "" False False DB.TQOff
+       pure (s1, s2)
+
+@@ -92,11 +92,8 @@ createEncryptedStore key keepKey = do
+
+ removeStore :: DBStore -> IO ()
+ removeStore db@DBStore {dbFilePath} = do
+-  close db
++  closeDBStore db
+   removeFile dbFilePath
+-  where
+-    close :: DBStore -> IO ()
+-    close st = mapM_ DB.close =<< tryTakeMVar (dbConnection st)
+
+ storeTests :: Spec
+ storeTests = do
+@@ -109,6 +106,20 @@ storeTests = do
+     describe "db setup" $ do
+       testCompiledThreadsafe
+       testForeignKeysEnabled
++      it "rolls back a failed savepoint without losing the outer transaction" $ \st -> do
++        withTransaction st $ \db -> do
++          DB.execute_ db "CREATE TABLE savepoint_test (id INTEGER PRIMARY KEY)"
++          DB.execute_ db "INSERT INTO savepoint_test VALUES (1)"
++          result <- withSavepoint db "test_retry" $ do
++            DB.execute_ db "INSERT INTO savepoint_test VALUES (2)"
++            DB.execute_ db "INSERT INTO savepoint_test VALUES (1)"
++          case result of
++            Left e -> SQL.sqlError e `shouldBe` SQL.ErrorConstraint
++            Right () -> expectationFailure "duplicate key unexpectedly succeeded"
++          DB.query_ db "SELECT id FROM savepoint_test ORDER BY id" `shouldReturn` [Only (1 :: Int)]
++          DB.execute_ db "INSERT INTO savepoint_test VALUES (3)"
++        withTransaction st (\db -> DB.query_ db "SELECT id FROM savepoint_test ORDER BY id")
++          `shouldReturn` [Only (1 :: Int), Only 3]
+     describe "db methods" $ do
+       describe "Queue and Connection management" $ do
+         describe "create Rcv connection" $ do
+@@ -145,6 +156,19 @@ storeTests = do
+       describe "deleteRatchetKeyHashesExpired" testDeleteRatchetKeyHashesExpired
+       it "should keep only the newest skipped message keys" testGetSkippedMsgKeys
+       describe "Work items" $ do
++        it "persists a command's new server before its queue exists" $ \st -> do
++          g <- C.newRandom
++          connId <- withTransaction st $ \db -> do
++            Right connId <- createNewConn db g cData1 {connId = ""} SCMInvitation
++            let command = AClientCommand $ NEW True (ACM SCMInvitation) IKPQOn SMSubscribe
++            createCommand db "reply" connId (Just smpServer1) command `shouldReturn` Right ()
++            pure connId
++          closeDBStore st
++          reopenDBStore st
++          withTransaction st $ \db -> do
++            getPendingCommandServers db [connId] `shouldReturn` [(connId, pure $ Just smpServer1)]
++            Right (Just PendingCommand {corrId}) <- getPendingServerCommand db connId (Just smpServer1)
++            corrId `shouldBe` "reply"
+         it "should getPendingQueueMsg" testGetPendingQueueMsg
+         it "should getPendingServerCommand" testGetPendingServerCommand
+         it "should getNextRcvChunkToDownload" testGetNextRcvChunkToDownload
+@@ -924,6 +948,8 @@ testGetNextSndChunkToUpload st = do
+     -- create file 2
+     Right fId2 <- createSndFile db g 1 (CryptoFile "filepath" Nothing) 1 "filepath" testFileSbKey testFileCbNonce Nothing Nothing
+     updateSndFileEncrypted db 2 (FileDigest "abc") [(XFTPChunkSpec "filepath" 1 1, FileDigest "ghi")]
++    -- Only files whose preparation is committed are selected for upload.
++    updateSndFileStatus db 2 SFSUploading
+     createSndFileReplica_ db 2 newSndChunkReplica1
+
+     -- Left e <- getNextSndChunkToUpload db xftpServer1 86400

@@ -1,0 +1,32 @@
+Publish switch progress after persisting its history item, for contacts
+and group members, so readers observing completion see completed
+history.
+
+Index: src/Simplex/Chat/Library/Subscriber.hs
+--- src/Simplex/Chat/Library/Subscriber.hs.orig
++++ src/Simplex/Chat/Library/Subscriber.hs
+@@ -711,10 +711,10 @@ processAgentMessageConn cxt user@User {u
+           where
+             ctItem = AChatItem SCTDirect SMDSnd (DirectChat ct)
+         SWITCH qd phase cStats -> do
+-          toView $ CEvtContactSwitch user ct (SwitchProgress qd phase cStats)
+           when (phase == SPStarted || phase == SPCompleted) $ case qd of
+             QDRcv -> createInternalChatItem user (CDDirectSnd ct) (CISndConnEvent $ SCESwitchQueue phase Nothing) Nothing
+             QDSnd -> createInternalChatItem user (CDDirectRcv ct) (CIRcvConnEvent $ RCESwitchQueue phase) Nothing
++          toView $ CEvtContactSwitch user ct (SwitchProgress qd phase cStats)
+         RSYNC rss cryptoErr_ cStats ->
+           case (rss, connectionCode, cryptoErr_) of
+             (RSRequired, _, Just cryptoErr) -> processErr cryptoErr
+@@ -1217,11 +1217,11 @@ processAgentMessageConn cxt user@User {u
+           when (isUserGrpFwdRelay gInfo) $ serveRoster user g m -- roster ahead of the resumed backlog
+           sendPendingGroupMessages user gInfo m conn
+       SWITCH qd phase cStats -> do
+-        toView $ CEvtGroupMemberSwitch user gInfo m (SwitchProgress qd phase cStats)
+         (gInfo', m', scopeInfo) <- mkGroupChatScope gInfo m
+         when (phase == SPStarted || phase == SPCompleted) $ case qd of
+           QDRcv -> createInternalChatItem user (CDGroupSnd gInfo' scopeInfo) (CISndConnEvent . SCESwitchQueue phase . Just $ groupMemberRef m') Nothing
+           QDSnd -> createInternalChatItem user (CDGroupRcv gInfo' scopeInfo m') (CIRcvConnEvent $ RCESwitchQueue phase) Nothing
++        toView $ CEvtGroupMemberSwitch user gInfo m (SwitchProgress qd phase cStats)
+       RSYNC rss cryptoErr_ cStats -> do
+         (gInfo', m', scopeInfo) <- mkGroupChatScope gInfo m
+         case (rss, connectionCode, cryptoErr_) of

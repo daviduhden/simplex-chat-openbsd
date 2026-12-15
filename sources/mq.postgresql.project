@@ -1,0 +1,19 @@
+
+-- PostgreSQL server variant: retain memory/store-log modes and enable
+-- PostgreSQL storage selected at runtime with store_* = database in the INI.
+-- The upstream server_postgres build still compiles SQLCipher-backed agent
+-- modules, so direct-sqlcipher and sqlcipher-simple remain in the package list.
+package direct-sqlcipher
+  flags: +systemlib
+
+-- -client_postgres stays false because the standalone server does not enable
+-- the PostgreSQL agent store; +server_postgres enables server PostgreSQL
+-- stores; -client_library builds the smp-server/xftp-server executables.
+package simplexmq
+  flags: +use_crypton -swift -client_postgres +server_postgres -client_library
+
+-- Link the official OpenBSD libpq through its pkg-config provider.
+package postgresql-libpq
+  flags: +use-pkg-config
+  extra-include-dirs: /usr/local/include/postgresql
+  extra-lib-dirs: /usr/local/lib

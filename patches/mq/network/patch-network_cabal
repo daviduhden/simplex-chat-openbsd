@@ -1,0 +1,15 @@
+Use the static config header installed during source preparation instead of running
+configure.
+
+Index: network.cabal
+--- network.cabal.orig
++++ network.cabal
+@@ -50,7 +50,7 @@ description:
+     >   build-depends: network-uri-flag
+
+ category:           Network
+-build-type:         Configure
++build-type:         Simple
+
+ extra-doc-files:
+     README.md

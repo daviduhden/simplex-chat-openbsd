@@ -1,0 +1,14 @@
+
+-- SQLite/SQLCipher Chat variant: link the OpenBSD system SQLCipher package.
+package direct-sqlcipher
+  flags: +systemlib
+
+-- -client_postgres keeps the SQLite/SQLCipher stores; -client_library is
+-- false so the simplex-chat terminal executable is included.
+package simplex-chat
+  flags: -swift -client_postgres -client_library
+
+-- Chat's vendored SimpleXMQ is used as a client library only:
+-- +client_library excludes server/CLI modules from this package.
+package simplexmq
+  flags: +use_crypton -swift -client_postgres -server_postgres +client_library

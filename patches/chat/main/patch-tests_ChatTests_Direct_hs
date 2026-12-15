@@ -1,0 +1,405 @@
+Check contact readiness without a settling sleep. Check the ended-call
+status, history, direction and duration against measured elapsed time,
+instead of assuming that the complete call always takes zero seconds.
+
+Exercise cancellation through ordinary, priority and batched store
+calls.
+
+Make the per-user chat-item TTL examples deterministic: use a large ttl
+while setting up and asserting, then drop it to 1 so the items expire
+synchronously instead of relying on the periodic cleanup and on how long
+the (loaded) builder takes. The timed-message example uses a ttl
+comfortably larger than the assertions.
+
+The timeout-retry fixture checks Bob's confirmation and connected
+notifications in either order: they come from independent command and
+subscriber threads. The "subscribed 1 connections" line belongs to
+Alice's own setup and is not part of Bob's output.
+
+The client-timeout example assumes that a 10 microsecond transport
+timeout always interrupts a loopback SMP command. System.Timeout.timeout
+cannot fire below the RTS timer granularity (one setitimer/kqueue tick,
+~10 ms on OpenBSD), and getResponse() re-reads the response variable
+after the timeout expires, so depending on the machine load the command
+either completes first - and the client reports "confirmation sent!" -
+or the timeout fires - and it reports the broker error. Both are valid
+outcomes of that race, so the example accepts either instead of
+asserting the one OpenBSD happened to report.
+
+Read the published expiry workers and check that all stop together.
+
+Index: tests/ChatTests/Direct.hs
+--- tests/ChatTests/Direct.hs.orig
++++ tests/ChatTests/Direct.hs
+@@ -16,8 +16,11 @@ import ChatTests.DBUtils
+ import ChatTests.Groups (itemPriority, lastSndEventPriority, lastSndMsgPriority, rcvItemPrioritiesCfg)
+ import ChatTests.Utils
+ import Control.Concurrent (threadDelay)
+-import Control.Concurrent.Async (concurrently_, poll, wait)
+-import Control.Monad (forM_, void, (>=>))
++import Control.Concurrent.Async (AsyncCancelled (..), concurrently_, poll, wait)
++import qualified Control.Exception as E
++import Control.Monad (forM_, void)
++import Control.Monad.Except (runExceptT)
++import Control.Monad.Reader (runReaderT)
+ import Data.Aeson (ToJSON)
+ import qualified Data.Aeson as J
+ import qualified Data.Aeson.KeyMap as KM
+@@ -26,12 +29,13 @@ import qualified Data.ByteString.Lazy.Ch
+ import Data.List (intercalate, isPrefixOf, stripPrefix)
+ import qualified Data.Map.Strict as M
+ import Data.Maybe (isJust, isNothing)
++import Data.Time.Clock (UTCTime, diffUTCTime, getCurrentTime)
+ import qualified Data.Text as T
+-import GHC.Conc (ThreadStatus (..), threadStatus)
+ import Simplex.Chat.AppSettings (defaultAppSettings)
+ import qualified Simplex.Chat.AppSettings as AS
+ import Simplex.Chat.Call
+ import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
++import qualified Simplex.Chat.Controller as CC
+ import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta), ChatItemId)
+ import Simplex.Chat.Options
+ import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
+@@ -42,7 +46,7 @@ import Simplex.Messaging.Agent.Env.SQLit
+ import Simplex.Messaging.Agent.RetryInterval
+ import qualified Simplex.Messaging.Agent.Store.DB as DB
+ import Simplex.Messaging.Client (NetworkTimeout (..))
+-import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTVarIO)
++import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTMVar, readTVar, readTVarIO)
+ import qualified Simplex.Messaging.Crypto as C
+ import Simplex.Messaging.Encoding.String (strEncode)
+ import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
+@@ -50,7 +54,6 @@ import Simplex.Messaging.Transport
+ import Simplex.Messaging.Util (safeDecodeUtf8)
+ import Simplex.Messaging.Version
+ import System.Directory (copyFile, doesDirectoryExist, doesFileExist)
+-import System.Mem.Weak (deRefWeak)
+ import System.FilePath ((</>))
+ import System.Timeout (timeout)
+ import Test.Hspec hiding (it)
+@@ -66,6 +69,15 @@ import System.Terminal (Key (TabKey))
+
+ chatDirectTests :: SpecWith TestParams
+ chatDirectTests = do
++  describe "store cancellation" $ do
++    it "propagates cancellation through transactions and batches" $ \ps ->
++      withNewTestChat ps "alice" aliceProfile $ \alice -> do
++        let cc = chatController alice
++            killed = E.throwIO E.ThreadKilled :: IO ()
++            cancelled = E.throwIO AsyncCancelled :: IO ()
++        runReaderT (runExceptT $ CC.withStore' $ const killed) cc `shouldThrow` (== E.ThreadKilled)
++        runReaderT (runExceptT $ CC.withFastStore' $ const cancelled) cc `shouldThrow` (== AsyncCancelled)
++        runReaderT (CC.withStoreBatch' $ const [cancelled]) cc `shouldThrow` (== AsyncCancelled)
+   describe "direct messages" $ do
+     describe "add contact and send/receive messages" testAddContact
+     it "retry connecting via the same link" testRetryConnecting
+@@ -224,7 +236,6 @@ testAddContact = versionTestMatrix2 runT
+       concurrently_
+         (bob <## "alice (Alice): contact is connected")
+         (alice <## "bob (Bob): contact is connected")
+-      threadDelay 100000
+       chatsEmpty
+       alice #> "@bob hello there 🙂"
+       bob <# "alice> hello there 🙂"
+@@ -334,7 +345,17 @@ testRetryConnectingClientTimeout ps = do
+         bob <## "invitation link: ok to connect"
+         _sLinkData <- getTermLine bob
+         bob ##> ("/_connect 1 " <> inv)
+-        bob <## ("smp agent error: BROKER {brokerAddress = \"smp://" <> testServerKeyHash <> "@localhost:" <> smpTestPort2 ps <> "\", brokerErr = TIMEOUT}")
++        -- The 10 microsecond client timeout races the loopback SMP command.
++        -- System.Timeout.timeout cannot fire below the RTS timer granularity
++        -- (one setitimer/kqueue tick, ~10 ms on OpenBSD), and getResponse()
++        -- re-reads the response variable after the timeout expires, so
++        -- depending on the machine load the command either completes first and
++        -- the client reports the confirmation, or the timeout fires and it
++        -- reports the broker error.  Both are valid outcomes of the race.
++        bob
++          <##.. [ "confirmation sent!",
++                  "smp agent error: BROKER {brokerAddress = \"smp://" <> testServerKeyHash <> "@localhost:" <> smpTestPort2 ps <> "\", brokerErr = TIMEOUT}"
++                ]
+
+       pure inv
+
+@@ -352,10 +373,12 @@ testRetryConnectingClientTimeout ps = do
+         bob <## "invitation link: ok to connect"
+         _sLinkData <- getTermLine bob
+         bob ##> ("/_connect 1 " <> inv)
+-        bob <## "confirmation sent!"
+-
+         concurrently_
+-          (bob <## "alice (Alice): contact is connected")
++          ( bob
++              <### [ ConsoleString "confirmation sent!",
++                     ConsoleString "alice (Alice): contact is connected"
++                   ]
++          )
+           (alice <## "bob (Bob): contact is connected")
+         alice #> "@bob message 1"
+         bob <# "alice> message 1"
+@@ -1618,12 +1641,16 @@ testNegotiateCall =
+     threadDelay 100000
+     (bob ##> "/_get chat @2 count=100" >> chat <$> getTermLine bob) `shouldEventuallyReturn` (chatFeatures <> [(0, "incoming call: connecting...")])
+     -- participants can update calls as connected
++    aliceConnectedBefore <- getCurrentTime
+     alice ##> "/_call status @2 connected"
+     alice <## "ok"
++    aliceConnectedAfter <- getCurrentTime
+     threadDelay 100000
+     alice #$> ("/_get chat @2 count=100", callChat, chatFeatures <> [(1, "outgoing call: in progress")])
++    bobConnectedBefore <- getCurrentTime
+     bob ##> "/_call status @2 connected"
+     bob <## "ok"
++    bobConnectedAfter <- getCurrentTime
+     threadDelay 100000
+     bob #$> ("/_get chat @2 count=100", callChat, chatFeatures <> [(0, "incoming call: in progress")])
+     -- either party can restart ICE of a connected call
+@@ -1634,18 +1661,43 @@ testNegotiateCall =
+     alice <## "ok"
+     bob <## "call extra info from alice"
+     -- either party can end the call
++    endRequested <- getCurrentTime
+     bob ##> "/_call end @2"
+     bob <## "ok"
+     threadDelay 100000
+-    bob #$> ("/_get chat @2 count=100", callChat, chatFeatures <> [(0, "incoming call: ended")])
++    checkEndedCall bob 0 "incoming" (bobConnectedBefore, bobConnectedAfter) endRequested
+     alice <## "call with bob ended"
+-    (alice ##> "/_get chat @2 count=100" >> callChat <$> getTermLine alice) `shouldEventuallyReturn` (chatFeatures <> [(1, "outgoing call: ended")])
++    checkEndedCall alice 1 "outgoing" (aliceConnectedBefore, aliceConnectedAfter) endRequested
+   where
+     callChat = map (fmap noDuration) . chat
+     noDuration s = case words s of
+       ws@(_ : _) | "(0" `isPrefixOf` last ws -> unwords $ init ws
+       _ -> s
+
++    checkEndedCall :: TestCC -> Int -> String -> (UTCTime, UTCTime) -> UTCTime -> IO ()
++    checkEndedCall cc direction label (connectedBefore, connectedAfter) endRequested = do
++      cc ##> "/_get chat @2 count=100"
++      items <- chat <$> getTermLine cc
++      observedAt <- getCurrentTime
++      take (length chatFeatures) items `shouldBe` chatFeatures
++      case drop (length chatFeatures) items of
++        [(dir, call)] -> do
++          dir `shouldBe` direction
++          case stripPrefix (label <> " call: ended (") call of
++            Just duration -> case reads duration of
++              [(minutes, ':' : rest)] -> case reads rest of
++                [(seconds, ")")] -> do
++                  minutes `shouldSatisfy` (>= (0 :: Int))
++                  seconds `shouldSatisfy` (\n -> n >= 0 && n < (60 :: Int))
++                  let elapsed = 60 * minutes + seconds
++                      lower = max 0 $ floor $ diffUTCTime endRequested connectedAfter
++                      upper = ceiling $ diffUTCTime observedAt connectedBefore
++                  elapsed `shouldSatisfy` (\n -> n >= lower && n <= upper)
++                _ -> expectationFailure $ "invalid call seconds: " <> duration
++              _ -> expectationFailure $ "invalid call duration: " <> duration
++            _ -> expectationFailure $ "call has not ended: " <> call
++        _ -> expectationFailure $ "unexpected call history: " <> show items
++
+ testCfgCallV1 :: ChatConfig
+ testCfgCallV1 = testCfg {callVRange = callInitialVRange}
+
+@@ -1738,13 +1790,11 @@ testStopStartChat ps =
+       let ChatController {agentAsync, cleanupManagerAsync, expireCIThreads, timedItemThreads} = chatController alice
+       Just (a1, Just a2) <- readTVarIO agentAsync
+       Just cleanupA <- readTVarIO cleanupManagerAsync
+-      [Just expireA] <- M.elems <$> readTVarIO expireCIThreads
+-      [Just timedTId] <- mapM (readTVarIO >=> maybe (pure Nothing) deRefWeak) . M.elems =<< readTVarIO timedItemThreads
++      [Just expireA] <- atomically (mapM readTMVar . M.elems =<< readTVar expireCIThreads)
++      [Just timedA] <- atomically (mapM readTMVar . M.elems =<< readTVar timedItemThreads)
+       alice ##> "/_stop"
+       alice <## "chat stopped"
+-      forM_ [a1, a2, cleanupA, expireA] $ \a -> isJust <$> poll a `shouldReturn` True
+-      threadDelay 100000
+-      threadStatus timedTId `shouldReturn` ThreadFinished
++      forM_ [a1, a2, cleanupA, expireA, timedA] $ \a -> isJust <$> poll a `shouldReturn` True
+       isNothing <$> readTVarIO agentAsync `shouldReturn` True
+       isNothing <$> readTVarIO cleanupManagerAsync `shouldReturn` True
+       M.null <$> readTVarIO expireCIThreads `shouldReturn` True
+@@ -2641,20 +2691,20 @@ testUsersDifferentCIExpirationTTL ps = d
+       bob #> "@alisa alisa 2"
+       alice <# "bob> alisa 2"
+
+-      -- set ttl for first user
++      -- use a large ttl so nothing expires while the test is set up; the time
++      -- between sending and asserting must not decide the outcome
+       alice ##> "/user alice"
+       showActiveUser alice "alice (Alice)"
+-      alice #$> ("/_ttl 1 10", id, "ok")
++      alice #$> ("/_ttl 1 100000", id, "ok")
+
+-      -- set ttl for second user
+       alice ##> "/user alisa"
+       showActiveUser alice "alisa"
+-      alice #$> ("/_ttl 2 25", id, "ok")
++      alice #$> ("/_ttl 2 100000", id, "ok")
+
+       -- first user messages
+       alice ##> "/user alice"
+       showActiveUser alice "alice (Alice)"
+-      alice #$> ("/ttl", id, "old messages are set to be deleted after: 10 second(s)")
++      alice #$> ("/ttl", id, "old messages are set to be deleted after: 100000 second(s)")
+
+       alice #> "@bob alice 3"
+       bob <# "alice> alice 3"
+@@ -2666,7 +2716,7 @@ testUsersDifferentCIExpirationTTL ps = d
+       -- second user messages
+       alice ##> "/user alisa"
+       showActiveUser alice "alisa"
+-      alice #$> ("/ttl", id, "old messages are set to be deleted after: 25 second(s)")
++      alice #$> ("/ttl", id, "old messages are set to be deleted after: 100000 second(s)")
+
+       alice #> "@bob alisa 3"
+       bob <# "alisa> alisa 3"
+@@ -2675,12 +2725,15 @@ testUsersDifferentCIExpirationTTL ps = d
+
+       alice #$> ("/_get chat @5 count=100", chat, chatFeatures <> [(1, "alisa 1"), (0, "alisa 2"), (1, "alisa 3"), (0, "alisa 4")])
+
+-      threadDelay 12000000
++      -- dropping the ttl synchronously expires everything older than it, so
++      -- the result does not depend on how long the setup took
++      threadDelay 1500000
+
+       -- messages both before and after setting chat item ttl are deleted
+       -- first user messages
+       alice ##> "/user alice"
+       showActiveUser alice "alice (Alice)"
++      alice #$> ("/_ttl 1 1", id, "ok")
+       (alice ##> "/_get chat @2 count=100" >> chat <$> getTermLine alice) `shouldEventuallyReturn` [(1,"chat banner")]
+
+       -- second user messages
+@@ -2688,8 +2741,9 @@ testUsersDifferentCIExpirationTTL ps = d
+       showActiveUser alice "alisa"
+       alice #$> ("/_get chat @5 count=100", chat, chatFeatures <> [(1, "alisa 1"), (0, "alisa 2"), (1, "alisa 3"), (0, "alisa 4")])
+
+-      threadDelay 15000000
++      threadDelay 1500000
+
++      alice #$> ("/_ttl 2 1", id, "ok")
+       (alice ##> "/_get chat @5 count=100" >> chat <$> getTermLine alice) `shouldEventuallyReturn` [(1,"chat banner")]
+   where
+     cfg = testCfg {initialCleanupManagerDelay = 0, cleanupManagerStepDelay = 0, ciExpirationInterval = 500000}
+@@ -2698,14 +2752,14 @@ testUsersRestartCIExpiration :: HasCallS
+ testUsersRestartCIExpiration ps = do
+   withNewTestChat ps "bob" bobProfile $ \bob -> do
+     withNewTestChatCfg ps cfg "alice" aliceProfile $ \alice -> do
+-      -- set ttl for first user
+-      alice #$> ("/_ttl 1 10", id, "ok")
++      -- use a large ttl so messages survive the restart regardless of its
++      -- duration; the expiry is triggered synchronously later
++      alice #$> ("/_ttl 1 100000", id, "ok")
+       connectUsers alice bob
+
+-      -- create second user and set ttl
+       alice ##> "/create user alisa"
+       showActiveUser alice "alisa"
+-      alice #$> ("/_ttl 2 25", id, "ok")
++      alice #$> ("/_ttl 2 100000", id, "ok")
+       connectUsers alice bob
+
+       -- first user messages
+@@ -2737,7 +2791,7 @@ testUsersRestartCIExpiration ps = do
+       -- first user messages
+       alice ##> "/user alice"
+       showActiveUser alice "alice (Alice)"
+-      alice #$> ("/ttl", id, "old messages are set to be deleted after: 10 second(s)")
++      alice #$> ("/ttl", id, "old messages are set to be deleted after: 100000 second(s)")
+
+       alice #> "@bob alice 3"
+       bob <# "alice> alice 3"
+@@ -2749,7 +2803,7 @@ testUsersRestartCIExpiration ps = do
+       -- second user messages
+       alice ##> "/user alisa"
+       showActiveUser alice "alisa"
+-      alice #$> ("/ttl", id, "old messages are set to be deleted after: 25 second(s)")
++      alice #$> ("/ttl", id, "old messages are set to be deleted after: 100000 second(s)")
+
+       alice #> "@bob alisa 3"
+       bob <# "alisa> alisa 3"
+@@ -2758,12 +2812,14 @@ testUsersRestartCIExpiration ps = do
+
+       alice #$> ("/_get chat @5 count=100", chat, chatFeatures <> [(1, "alisa 1"), (0, "alisa 2"), (1, "alisa 3"), (0, "alisa 4")])
+
+-      threadDelay 12000000
++      -- dropping the ttl expires the older items synchronously after restart
++      threadDelay 1500000
+
+       -- messages both before and after restart are deleted
+       -- first user messages
+       alice ##> "/user alice"
+       showActiveUser alice "alice (Alice)"
++      alice #$> ("/_ttl 1 1", id, "ok")
+       (alice ##> "/_get chat @2 count=100" >> chat <$> getTermLine alice) `shouldEventuallyReturn` [(1,"chat banner")]
+
+       -- second user messages
+@@ -2771,8 +2827,9 @@ testUsersRestartCIExpiration ps = do
+       showActiveUser alice "alisa"
+       alice #$> ("/_get chat @5 count=100", chat, chatFeatures <> [(1, "alisa 1"), (0, "alisa 2"), (1, "alisa 3"), (0, "alisa 4")])
+
+-      threadDelay 15000000
++      threadDelay 1500000
+
++      alice #$> ("/_ttl 2 1", id, "ok")
+       (alice ##> "/_get chat @5 count=100" >> chat <$> getTermLine alice) `shouldEventuallyReturn` [(1,"chat banner")]
+   where
+     cfg = testCfg {initialCleanupManagerDelay = 0, cleanupManagerStepDelay = 0, ciExpirationInterval = 500000}
+@@ -2859,7 +2916,10 @@ testDisableCIExpirationOnlyForOneUser ps
+       -- create second user and set ttl
+       alice ##> "/create user alisa"
+       showActiveUser alice "alisa"
+-      alice #$> ("/_ttl 2 5", id, "ok")
++      -- use a large ttl while setting up and asserting so the feature items
++      -- do not expire mid-test; the ttl is dropped to 1 before the deletion
++      -- checks below
++      alice #$> ("/_ttl 2 100000", id, "ok")
+       connectUsers alice bob
+
+       -- first user disables expiration
+@@ -2871,7 +2931,7 @@ testDisableCIExpirationOnlyForOneUser ps
+       -- second user still has ttl configured
+       alice ##> "/user alisa"
+       showActiveUser alice "alisa"
+-      alice #$> ("/ttl", id, "old messages are set to be deleted after: 5 second(s)")
++      alice #$> ("/ttl", id, "old messages are set to be deleted after: 100000 second(s)")
+
+       alice #> "@bob alisa 1"
+       bob <# "alisa> alisa 1"
+@@ -2880,7 +2940,12 @@ testDisableCIExpirationOnlyForOneUser ps
+
+       alice #$> ("/_get chat @5 count=100", chat, chatFeatures <> [(1, "alisa 1"), (0, "alisa 2")])
+
+-      threadDelay 6000000
++      -- now drop the ttl so the second user's items expire; the messages sent
++      -- above are less than a second old and are deleted by the periodic
++      -- cleanup during the wait
++      alice #$> ("/_ttl 2 1", id, "ok")
++
++      threadDelay 2000000
+
+       -- second user messages are deleted
+       (alice ##> "/_get chat @5 count=100" >> chat <$> getTermLine alice) `shouldEventuallyReturn` [(1,"chat banner")]
+@@ -2890,7 +2955,7 @@ testDisableCIExpirationOnlyForOneUser ps
+       alice <## "subscribed 1 connections on server localhost"
+
+       -- second user still has ttl configured after restart
+-      alice #$> ("/ttl", id, "old messages are set to be deleted after: 5 second(s)")
++      alice #$> ("/ttl", id, "old messages are set to be deleted after: 1 second(s)")
+
+       alice #> "@bob alisa 3"
+       bob <# "alisa> alisa 3"
+@@ -2911,13 +2976,13 @@ testUsersTimedMessages ps' = do
+   withNewTestChat ps "bob" bobProfile $ \bob -> do
+     withNewTestChat ps "alice" aliceProfile $ \alice -> do
+       connectUsers alice bob
+-      configureTimedMessages alice bob "2" "10"
++      configureTimedMessages alice bob "2" "20"
+
+       -- create second user and configure timed messages for contact
+       alice ##> "/create user alisa"
+       showActiveUser alice "alisa"
+       connectUsers alice bob
+-      configureTimedMessages alice bob "5" "16"
++      configureTimedMessages alice bob "5" "40"
+
+       -- first user messages
+       alice ##> "/user alice"

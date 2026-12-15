@@ -1,0 +1,407 @@
+#!/usr/bin/perl
+use strict;
+use warnings;
+use Cwd qw(abs_path getcwd);
+use Digest::SHA;
+use File::Basename qw(basename dirname);
+use File::Copy     qw(copy);
+use File::Find     qw(find);
+use File::Path     qw(make_path remove_tree);
+use FindBin        qw($RealBin);
+use POSIX          ();
+
+# Build native OpenBSD release artifacts for one channel and backend.
+#
+# The script must run as an unprivileged user on the OpenBSD target (8.0-stable
+# or -current, amd64 or arm64). It prepares isolated Chat and SimpleXMQ source
+# trees, builds every profile with a separate Cabal store, verifies versions and
+# dynamic linkage, and publishes a backend-suffixed variant directory containing
+# runtime and source tarballs plus a SHA-256 manifest. The default backend is
+# SQLite so "build.pl stable out" keeps the original two-argument interface.
+
+my ( $channel, $output, $selected_backend ) = @ARGV;
+$selected_backend //= 'sqlite';
+die "Usage: $0 stable|current OUTPUT_DIRECTORY [sqlite|postgresql|all]\n"
+  unless @ARGV >= 2
+  && @ARGV <= 3
+  && $channel =~ /\A(?:stable|current)\z/
+  && length $output
+  && $selected_backend =~ /\A(?:sqlite|postgresql|all)\z/;
+my @backends =
+  $selected_backend eq 'all' ? qw(sqlite postgresql) : ($selected_backend);
+my $jobs = $ENV{BUILD_JOBS} // 2;
+die "BUILD_JOBS must be an integer from 1 to 99\n"
+  unless $jobs =~ /\A[1-9][0-9]?\z/;
+umask 022;
+$ENV{PATH}   = '/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin';
+$ENV{LC_ALL} = 'en_US.UTF-8';
+$ENV{TZ}     = 'UTC';
+
+# Run a command directly without a shell and abort on a non-zero status.
+sub run {
+    my (@command) = @_;
+    system { $command[0] } @command;
+    die "$command[0] failed (status $?)\n" if $?;
+}
+
+# Capture stdout and strip its trailing newline. stderr and failure status are
+# handled by the child or caller; this is used for short metadata commands.
+sub capture {
+    my (@command) = @_;
+    open my $pipe, '-|', @command or die "start $command[0]: $!\n";
+    my $value = do { local $/; <$pipe> // '' };
+    close $pipe or die "$command[0] failed (status $?)\n";
+    chomp $value;
+    return $value;
+}
+
+# Open inputs in binary mode so digests and copied archives are byte-exact.
+sub open_read {
+    my ($path) = @_;
+    open my $file, '<:raw', $path or die "open $path: $!\n";
+    return $file;
+}
+
+# Write generated metadata or checksums in binary mode and fail on any error.
+sub write_file {
+    my ( $path, $contents ) = @_;
+    open my $file, '>:raw', $path or die "open $path: $!\n";
+    print {$file} $contents or die "write $path: $!\n";
+    close $file             or die "close $path: $!\n";
+}
+
+# Bind artifacts to the requested OpenBSD target and channel. The build itself
+# must remain unprivileged so build products and temporary files are never owned
+# by root; release publication later expects regular, readable artifacts.
+die "OpenBSD is required\n"                   unless $^O eq 'openbsd';
+die "Run the build as an unprivileged user\n" unless $< != 0 && $> != 0;
+my $arch = capture('machine');
+die "Unsupported architecture: $arch\n" unless $arch =~ /\A(?:amd64|arm64)\z/;
+my $release = capture( 'uname', '-r' );
+die "Invalid OpenBSD release: $release\n"
+  unless $release =~ /\A[0-9]+\.[0-9]+\z/;
+my $kernel        = capture( 'sysctl', '-n', 'kern.version' );
+my ($kernel_line) = split /\n/, $kernel, 2;
+
+if ( $channel eq 'current' ) {
+    die "A current kernel is required\n"
+      unless $kernel_line =~ /\AOpenBSD \S+-current /;
+}
+else {
+    die "An OpenBSD 8.0 release or stable kernel is required\n"
+      unless $release eq '8.0' && $kernel_line =~ /\AOpenBSD 8\.0(?:-stable)? /;
+}
+
+# These tools come from official OpenBSD packages. They are looked up in the
+# scrubbed PATH set at startup so a user-controlled PATH cannot select tools.
+for my $tool (qw(ghc cabal pkgconf dos2unix)) {
+    die "Missing tool: $tool\n"
+      unless grep { -f "$_/$tool" && -x _ } split /:/, $ENV{PATH};
+}
+
+# PostgreSQL builds link the libpq from the official postgresql-client package
+# through libpq's pkg-config provider; fail early if its metadata is absent.
+for my $backend (@backends) {
+    die "Missing postgresql-client libpq.pc for the PostgreSQL build\n"
+      if $backend eq 'postgresql'
+      && !-f '/usr/local/lib/pkgconfig/libpq.pc';
+}
+
+make_path($output);
+$output = abs_path($output) // die "Cannot resolve output directory: $output\n";
+my $project = dirname($RealBin);
+
+# Build a sorted SHA-256 inventory of license and notice files in a prepared
+# source tree. Paths are relative to the tree root and prefixed by the profile
+# label; publish.pl enforces this exact line format and ordering.
+sub license_inventory {
+    my ( $root, $label ) = @_;
+    my @entries;
+    find(
+        {
+            no_chdir => 1,
+            wanted   => sub {
+                my $path = $File::Find::name;
+                return unless -f $path && !-l $path;
+                my ($name) = $path =~ m{([^/]+)\z};
+                return
+                  unless $name =~ /\A(?:LICENSE|COPYING|NOTICE)(?:\z|[._-])/i;
+                my $relative = substr( $path, length($root) + 1 );
+                push @entries, [ "$label/$relative", $path ];
+            }
+        },
+        $root
+    );
+    my @lines;
+    for my $entry ( sort { $a->[0] cmp $b->[0] } @entries ) {
+        my ( $relative, $path ) = @$entry;
+        my $digest =
+          Digest::SHA->new(256)->addfile( open_read($path) )->hexdigest;
+        push @lines, "$digest  $relative";
+    }
+    return @lines;
+}
+
+# Read the full upstream commit recorded for a manifest destination. build-info
+# records these pins and publish.pl checks them against the bundled manifests.
+sub source_pin {
+    my ( $profile, $target ) = @_;
+    open my $manifest, '<:raw', "$project/sources/$profile.tsv"
+      or die "open sources/$profile.tsv: $!\n";
+    while (<$manifest>) {
+        chomp;
+        my ( $name, $digest, $url ) = split /\t/;
+        next unless defined $name && $name eq $target;
+        my ($commit) = $url =~ m{/([0-9a-f]{40})\z};
+        die "Source $profile/$target is not pinned to a full commit\n"
+          unless defined $commit;
+        return $commit;
+    }
+    die "Missing $profile/$target in sources/$profile.tsv\n";
+}
+
+my $version = '7.2.0.0';
+
+# Track temporary trees and output lock directories so die() and signals still
+# clean up partially built variants. Helper children exit with POSIX::_exit so
+# they do not run END and remove the parent's work tree.
+my ( @cleanup_work, @cleanup_locks );
+
+END {
+    local $?;
+    remove_tree($_) for grep { defined } @cleanup_work;
+    remove_tree($_) for grep { defined } @cleanup_locks;
+}
+$SIG{$_} = sub { die "Interrupted\n" }
+  for qw(HUP INT TERM);
+my $cwd = getcwd() // die "Cannot resolve build directory: $!\n";
+
+# Each backend is an independent variant. Chat selects SQLite or PostgreSQL at
+# compile time, so mixing outputs or Cabal stores between backends is forbidden.
+for my $backend (@backends) {
+    my $name = "simplex-$version-openbsd-$release-$channel-$arch-$backend";
+    my $destination = "$output/$name";
+    my $lock        = "$output/.$name.lock";
+
+    # The lock also holds the staging directory. Keeping it beside the final
+    # destination lets the final rename happen on one output filesystem.
+    mkdir $lock or die "Output is locked ($lock): $!\n";
+    push @cleanup_locks, $lock;
+    die "Output already exists: $destination\n"
+      if -e $destination || -l $destination;
+
+    my $work = capture( 'mktemp', '-d', '/var/tmp/simplex-build-XXXXXXXXXX' );
+    push @cleanup_work, $work;
+
+    my $runtime  = "$work/runtime";
+    my $source   = "$work/source";
+    my $metadata = "$runtime/share/simplex";
+
+    # Drop host Cabal, GHC, pkg-config, loader, and XDG overrides so only the
+    # selected OpenBSD packages and the isolated work tree affect the build.
+    delete @ENV{
+        qw(CABAL_CONFIG GHC_ENVIRONMENT GHC_PACKAGE_PATH PKG_CONFIG_PATH PKG_CONFIG_LIBDIR
+          PKG_CONFIG_SYSROOT_DIR LD_PRELOAD LD_LIBRARY_PATH XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME)
+    };
+
+    # Official OpenBSD packages install libpq.pc under /usr/local/lib/pkgconfig;
+    # PostgreSQL builds use libpq through the pkg-config provider package.
+    $ENV{PKG_CONFIG_PATH} = '/usr/local/lib/pkgconfig'
+      if $backend eq 'postgresql';
+    $ENV{TMPDIR} = "$work/tmp";
+    $ENV{HOME}   = "$work/home";
+    make_path( "$runtime/bin", "$runtime/man/man1", $metadata, "$runtime/rc.d",
+        "$source/plans", "$source/hackage", $ENV{TMPDIR}, $ENV{HOME} );
+
+    # Build Chat and SimpleXMQ separately from fresh prepared trees. Their
+    # generated cabal.project.local files and Cabal stores stay per profile.
+    for my $profile (qw(chat mq)) {
+        my ( $package, @programs ) =
+          $profile eq 'chat'
+          ? ( 'simplex-chat', 'simplex-chat' )
+          : ( 'simplexmq', 'smp-server', 'xftp-server' );
+        my $tree = "$work/$profile";
+        run( $^X, "$project/scripts/prepare-sources.pl",
+            $profile, $tree, "$work/downloads", $backend );
+        my $manifest = open_read("$tree/main/$package.cabal");
+        my ($actual_version) = map { /^version:\s*(\S+)/i } <$manifest>;
+
+        # The version from the prepared upstream cabal file must match the
+        # version encoded in the artifact name and checked via exec --version.
+        die "Unexpected version of $package (expected $version)\n"
+          unless defined $actual_version && $actual_version eq $version;
+        run( 'cp', '-R', $tree, "$source/$profile" );
+
+        # Keep one Cabal directory per profile and backend. The local scope
+        # restores the environment before the next profile starts.
+        local $ENV{CABAL_DIR} = "$work/cabal-$profile-$backend";
+        make_path( $ENV{CABAL_DIR} );
+        chdir "$tree/main" or die "chdir $tree/main: $!\n";
+        run( 'cabal', 'update' );
+        run( 'cabal', 'v2-build', "-j$jobs", map { "exe:$_" } @programs );
+        for my $program (@programs) {
+            my $location = capture( 'cabal', 'list-bin', "exe:$program" );
+            my $binary   = "$runtime/bin/$program";
+            run( 'install', '-m', '755', $location, $binary );
+            run( 'install', '-m', '644', "$project/man/$program.1",
+                "$runtime/man/man1/$program.1" );
+
+            # Reject unresolved or temporary-tree libraries before packaging.
+            my @linkage = split /\n/, capture( 'ldd', $binary );
+            die "Unresolved library for $program\n"
+              if grep { /not found|cannot load/i } @linkage;
+            shift @linkage;
+            die "A library for $program comes from the temporary build tree\n"
+              if grep { index( $_, "$work/" ) >= 0 } @linkage;
+
+           # OpenBSD ldd prints ASLR addresses alongside the resolved libraries.
+s/^\s*(?:Start\s+End|(?:0x)?[[:xdigit:]]+\s+(?:0x)?[[:xdigit:]]+)\s+//
+              for @linkage;
+            write_file( "$metadata/$program.ldd",
+                join( "\n", "bin/$program:", @linkage ) . "\n" );
+
+            # Execute the packaged binary directly (no shell) and require it to
+            # report the expected release version.
+            my $pid = open my $stream, '-|';
+            die "fork $program: $!\n" unless defined $pid;
+            if ( $pid == 0 ) {
+                open STDERR, '>&', \*STDOUT or POSIX::_exit(126);
+                exec {$binary} $binary, '--version' or POSIX::_exit(127);
+            }
+            my $reported = do { local $/; <$stream> // '' };
+            close $stream or die "$program --version failed (status $?)\n";
+            die "Unexpected version reported by $program\n"
+              if index( $reported, $version ) < 0;
+            write_file( "$metadata/$program.version",
+                $reported =~ /\n\z/ ? $reported : "$reported\n" );
+        }
+        {
+            local $/;
+
+            # Preserve the resolved plan but rewrite the temporary work root to
+            # "." so release artifacts never leak local build paths.
+            my $plan_file = open_read('dist-newstyle/cache/plan.json');
+            my $plan      = <$plan_file>;
+            die "Missing Cabal plan for $profile\n" unless defined $plan;
+            $plan =~ s{\Q$work\E}{.}g;
+            write_file( "$source/plans/$profile.json", $plan );
+        }
+
+        # Copy package tarballs fetched by Cabal so the source bundle can be
+        # replayed without contacting Hackage.
+        make_path("$source/hackage/$profile");
+        my $packages = "$ENV{CABAL_DIR}/packages";
+        if ( -d $packages ) {
+            find(
+                {
+                    no_chdir => 1,
+                    wanted   => sub {
+                        return if -l $_ || !-f _;
+                        my $file = basename($_);
+                        return
+                          unless $file =~ /\.tar\.gz\z/ && $file !~ /index/;
+                        copy( $_, "$source/hackage/$profile/$file" )
+                          or die "copy $_: $!\n";
+                    }
+                },
+                $packages
+            );
+        }
+        chdir $cwd or die "chdir $cwd: $!\n";
+    }
+
+    # Copy the three main project license files under the names expected by
+    # the runtime allowlist in publish.pl.
+    for my $license (
+        [ 'chat/main',      'simplex-chat' ],
+        [ 'chat/simplexmq', 'simplexmq-chat' ],
+        [ 'mq/main',        'simplexmq' ]
+      )
+    {
+        copy( "$work/$license->[0]/LICENSE", "$metadata/LICENSE.$license->[1]" )
+          or die "copy $license->[0]/LICENSE: $!\n";
+    }
+
+    # The source bundle contains the build inputs needed for an independent
+    # replay: manifests, patches, scripts, manuals, services, and docs.
+    run(
+        'cp', '-R',
+        (
+            map { "$project/$_" }
+              qw(sources patches scripts man rc.d docs README.md AGENTS.md)
+        ),
+        $source
+    );
+
+    # Runtime archives carry executable rc.d scripts; source archives keep the
+    # non-executable repository copies as inputs.
+    for my $service (qw(smp_server xftp_server)) {
+        run( 'install', '-m', '755', "$project/rc.d/$service",
+            "$runtime/rc.d/$service" );
+    }
+
+  # Keep the original, digest-addressed archives and Cabal revisions for replay.
+    rename "$work/downloads", "$source/downloads"
+      or die "move download cache: $!\n";
+
+    # Duplicate manifests, README, and docs into runtime metadata. publish.pl
+    # checks that these copies match the source bundle.
+    run( 'cp', "$project/sources/chat.tsv", "$project/sources/mq.tsv",
+        "$project/sources/postgresql.tsv",
+        "$project/README.md", $metadata );
+    run( 'cp', '-R', "$project/docs", $metadata );
+    my @licenses = (
+        license_inventory( "$work/chat", 'chat' ),
+        license_inventory( "$work/mq",   'mq' )
+    );
+    die "Missing license files in prepared trees\n" unless @licenses;
+    write_file( "$metadata/licenses.txt", join( "\n", @licenses ) . "\n" );
+
+    # Record only known build toolchain and library packages installed on the
+    # host; filtering keeps unrelated host package metadata out of artifacts.
+    my $chat_commit    = source_pin( 'chat', 'main' );
+    my $chat_mq_commit = source_pin( 'chat', 'simplexmq' );
+    my $mq_commit      = source_pin( 'mq',   'main' );
+    my @packages       = map {
+/\A((?:ghc|cabal-install|pkgconf|gmp|libffi|libiconv|sqlcipher|postgresql-client|zstd|dos2unix)-[0-9]\S*)/
+      }
+      split /\n/, capture( 'pkg_info', '-a' );
+    write_file(
+        "$metadata/build-info.txt",
+        join( "\n",
+            "SimpleX: $version",
+            "Storage backend: $backend",
+            "Chat commit: $chat_commit",
+            "Chat SimpleXMQ commit: $chat_mq_commit",
+            "MQ commit: $mq_commit",
+            "OpenBSD: $release $channel",
+            "Architecture: $arch",
+            "Kernel: $kernel_line",
+            'GHC: ' . capture( 'ghc', '--numeric-version' ),
+            capture( 'cabal', '--version' ),
+            @packages )
+          . "\n"
+    );
+    run( 'cp', '-R', $metadata,       "$source/build-info" );
+    run( 'cp', '-R', "$source/plans", $metadata );
+
+    # Stage tarballs under the lock, hash exactly those files, then rename the
+    # complete staging directory into place as one publication step.
+    my $assets = "$lock/assets";
+    make_path($assets);
+    run( 'tar', '-czf', "$assets/$name.tar.gz",        '-C', $runtime, '.' );
+    run( 'tar', '-czf', "$assets/$name-source.tar.gz", '-C', $source,  '.' );
+    chdir $assets or die "chdir $assets: $!\n";
+    write_file( "$name.sha256",
+        capture( 'sha256', "$name.tar.gz", "$name-source.tar.gz" ) . "\n" );
+    chdir $cwd or die "chdir $cwd: $!\n";
+
+    # Publish the complete set with one rename on the output filesystem.
+    rename $assets, $destination or die "publish $destination: $!\n";
+
+    # The variant is visible now; release its build tree and output lock.
+    remove_tree($work);
+    @cleanup_work = grep { $_ ne $work } @cleanup_work;
+    remove_tree($lock);
+    @cleanup_locks = grep { $_ ne $lock } @cleanup_locks;
+}

@@ -1,0 +1,200 @@
+# OpenBSD static audit
+
+## Findings and decisions
+
+| Severity | Finding | Status |
+| --- | --- | --- |
+| High | The CI job ran Cabal and newly built binaries as root in the VM. | Guest provisioning keeps the privileges it needs. An unprivileged account builds the software and runs its version checks. |
+| High | Source preparation could reuse an old tree. Downloads used a predictable partial filename, and local configuration could survive a previous run. | Preparation requires a fresh destination, verifies cached files against SHA-256, uses private copies, checks overlay destinations, and cleans up on failure. Cabal revisions are applied before patch replay. |
+| High | The manuals described services that were missing, shared one service account, and included port 443 in the examples. | The distribution provides separate services and accounts, private configuration directories, umask 077, and examples with unprivileged ports. Service startup still needs native validation. |
+| High | Certificate generation selected its executable through PATH. | The patches for both SimpleXMQ pins pass arguments directly and select the base-system `openssl` on OpenBSD. |
+| High | The SMP and XFTP server `start` paths ran without pledge(2) or unveil(2). | The server start path now configures an allowlist of filesystem paths, rejects empty paths and invalid permissions, locks the allowlist, and reduces the initial promise set by dropping `unveil`. The base remaining promises are `stdio rpath wpath cpath inet dns`; PostgreSQL database mode also requests `unix` and reveals only the exact configured Unix socket file and explicit TLS/password paths. `exec`, `error`, `proc`, and `prot_exec` are absent. Native OpenBSD validation is still required. |
+| High | Chat was limited to SQLite/SQLCipher while upstream supports PostgreSQL as a compile-time exclusive backend, and the servers lacked optional PostgreSQL storage. | Builds now produce independent `sqlite` and `postgresql` variants with separate names, work directories, Cabal stores, plans, and metadata. Chat uses the upstream `client_postgres` flag; standalone servers use `server_postgres` and keep memory/store-log modes. Both backends are documented and statically validated; no native build or migration test has run. |
+| High | PostgreSQL adds database credentials, remote TLS files, and AF_UNIX socket access to the sandboxed server `start` path. | The server parses URI and keyword connection strings plus selected libpq environment variables, rejects libpq service files, reveals only explicit TLS/password paths and the exact Unix socket file, and adds `unix` only when database storage is active. The PostgreSQL data directory and socket directory itself are never revealed. Native connection, TLS, SCRAM, and sandbox validation is pending. |
+| Medium | PostgreSQL deployment adds runtime and server-side dependencies and cryptographic differences from SQLCipher. | PostgreSQL artifacts select pinned `postgresql-libpq`, provider, and query packages with Cabal metadata revisions and require `postgresql-client` at runtime. The standalone server PostgreSQL build retains the upstream SQLCipher agent dependency, while the Chat PostgreSQL build excludes SQLCipher. Server deployment requires `postgresql-contrib` for `pgcrypto` and separate least-privilege roles. Documentation states that PostgreSQL does not provide SQLCipher encryption at rest. No credential, extension, backup, or restore test has run. |
+| High | Local artifacts could appear one at a time. Remote publication verified checksums but skipped checks of archive contents, consistency across channels, and tag movement. | A completed local set becomes visible through one rename under a lock. Publication validates the complete member set, paths, types, modes, build metadata, Cabal plans, source manifests, and cross-channel consistency before checking the tag. |
+| High | Publication ignored unexpected archive members, accepted unsafe member types, and did not reject escaping source symlinks. | Runtime archives are checked against an exact file allowlist and safe directory set. Source archives allow only known top-level entries, regular files, directories, and relative in-tree symlinks. Duplicate members, setuid/setgid/sticky or world-writable entries, hardlinks, devices, and path traversal are rejected. |
+| Medium | Source extraction trusted archive paths, duplicate members, and symlinks. Unexpected files in patch directories were ignored. | Preparation lists archive members before extraction, rejects absolute paths, `..` components, duplicate members, and repeated separators, validates the extracted tree for escaping symlinks and special files, validates Cabal package paths, and rejects unexpected patch entries. |
+| Medium | Build metadata did not record the exact upstream commit pins it was built from. | `build-info.txt` now records the Chat and MQ main commits and the vendored Chat SimpleXMQ commit. Publication checks those values against the source manifests and checks the source bundle copy against the runtime copy. |
+| Medium | The publish job requested only `contents: write`, which removes unspecified token scopes. | The publish job now requests both `actions: read` for artifact download and `contents: write` for release creation. |
+| Medium | The stable-channel check accepted the release kernel's version string and rejected kernels identified as 8.0-stable. | The build and guest checks accept both forms for 8.0. |
+| Medium | The projects shared their Cabal configuration, cache, and store. Build metadata listed every package on the machine. | Each profile uses its own Cabal directories. The build metadata identifies the target system, relevant installed packages, and dynamic dependencies for each binary. |
+| Medium | `allow-newer: *` allows resolutions outside upstream API and ABI expectations. | The existing settings remain pending comparison of native plans. Local packages and TLS remain pinned. Use the resulting plans to narrow the relaxed bounds. |
+| Medium | The existing network, TLS, HTTP/2, and SQLite patches contain functional changes beyond portability. | The backports and their tests are preserved. Separating upstream backports, compatibility changes, and local fixes requires a baseline replay and functional tests. |
+| Medium | The VM image, -current snapshot, package repository, and runner can change between runs. | Every workflow is manually triggered with `workflow_dispatch` only; no automatic push, pull request, schedule, or workflow-run triggers are present. Each artifact records its target and resolution. Exact reproduction requires pinning the image, toolchain, system packages, and transitive revisions for each variant. |
+| Medium | License obligations for linked libraries depend on the resolved Cabal plan. | The source bundle includes the original archives and preserves their notices. The binary bundle includes the main project licenses and a sorted SHA-256 inventory of license and notice files from the prepared source trees. A complete legal review of linked components remains pending. |
+| Low | The service scripts left server diagnostics on the parent descriptor instead of the OpenBSD logger. | Both `rc.d` scripts set `daemon_logger="daemon.info"`. |
+| Low | The guest helper assumed `RUNNER_TEMP` was defined. | The helper now fails with a clear message when it is missing. |
+
+## Source and patch review
+
+The base manifests contain 31 Chat records and 20 MQ records. The Chat
+`cabal.project` patch removed 13 Git pins, and the MQ patch removed 7.
+All 20 pins appear in their respective manifests. The PostgreSQL overlay
+`sources/postgresql.tsv` adds seven records: five Hackage archives and two
+numbered Cabal metadata revisions (`postgresql-libpq` revision 2 and
+`hex-text` revision 3). Each base profile records three numbered Cabal
+metadata revisions; the PostgreSQL variants select the additional packages
+through separate `.postgresql.packages` and `.postgresql.project` files.
+The static review checked manifest structure, destinations, SHA-256 syntax,
+and the visible pins. The 34 distinct archives and five Cabal revision files
+(39 distinct SHA-256 records) were downloaded into a temporary cache and
+matched against all 58 manifest records. Both patch series then replayed
+against fresh extractions for both storage backends with zero fuzz and
+offsets. That replay used the host tools, so repeat it on OpenBSD with the
+base-system `tar` and `patch` before release. Comparing submodule pins with
+upstream gitlinks still requires access to the upstream Git trees. The four
+action references in the manual workflow were checked against their upstream
+tag objects and point to the immutable commits listed in the workflow.
+
+All 160 patch files passed syntax checks. The dependency patches shared
+between profiles are identical. The diffs cover these areas.
+
+- **Cryptography and FFI.** The crypton, ram, ASN.1, TLS 2.4, and HPKE
+  adaptations preserve the protocol checks visible in the diffs. The TLS
+  patch keeps the read lock during shutdown and handles cancellation
+  during record reads. Administrative operations use the LibreSSL utility
+  from the base system. The original blst, libbbs, and secp256k1 sources
+  still need review for ABI, failure paths, and instruction selection on
+  amd64 and arm64. The SQLCipher backend installed by each channel also
+  needs confirmation.
+- **Networking and file descriptors.** `network` uses static headers.
+  `unix-time` skips the configure step and declares the interfaces its C
+  bridge expects. The transport diff prefers IPv4 when opening a single
+  listening socket. Dual-stack behavior needs verification for each
+  listener. Remote discovery explicitly joins individual IPv4 interfaces
+  and ties the announcement source to the invitation. OpenBSD uses the
+  kernel's keepalive timers with `SO_KEEPALIVE`.
+- **Processes, threads, and SQLite.** The cancellation and shutdown
+  patches wait for actions and finalizers, preserve asynchronous
+  exceptions, and synchronize SQLite connections with transactions and
+  savepoints. Signal handling, blocked finalizers, and restart after an
+  interruption still need observation. `direct-sqlcipher` selects the
+  system library and a SQLCipher-specific header directory.
+- **Resource use.** The HTTP/2 diffs preserve flow control and write
+  backpressure. XFTP retains resumable downloads and receive deadlines
+  and distinguishes cancellation from ordinary disk errors. TLS shutdown
+  tests cover cancellation and invalid credentials. Global limits and
+  per-client peaks still need measurement, including SMP queues,
+  connections, flow-control windows, concurrent transfers, and XFTP
+  temporary files. Test full disks, log rotation, abrupt process
+  termination during writes, and file descriptor exhaustion. Changes
+  to protocol limits or retry behavior can affect legitimate clients.
+- **PostgreSQL storage.** Chat selects the upstream `client_postgres` flag,
+  which replaces the SQLite/SQLCipher dependencies with `postgresql-libpq`,
+  `postgresql-simple`, and `raw-strings-qq`. The standalone servers select
+  `server_postgres`, adding `hex-text` and the same client libraries while
+  leaving memory and store-log modes available at runtime; upstream's server
+  PostgreSQL build still compiles the agent SQLite modules, so the SQLCipher
+  packages remain selected for that variant. The build uses the OpenBSD
+  `postgresql-client` package through libpq's pkg-config provider rather than
+  a vendored library. `postgresql-libpq` revision 2, `hex-text`
+  revision 3, `postgresql-simple` 0.7.0.1, `postgresql-libpq-pkgconfig` 0.11,
+  and `raw-strings-qq` 1.1 are pinned in `sources/postgresql.tsv`. The Chat
+  and server PostgreSQL schemas come from upstream migrations; server schemas
+  require the `pgcrypto` extension, and deployment, migration, and backup
+  procedures are documented. No native build, database test, or migration was
+  executed in this audit.
+- **Sandboxing.** The server patches keep the policy in the existing CLI
+  module rather than adding a dependency or a new library module. They add a
+  PostgreSQL connection-string parser, expose a variant of `sandboxServer`
+  with an optional `unix` promise, and reject libpq service files. The
+  standalone SMP and XFTP `start` paths build a path list from the validated
+  INI file, configure `unveil(2)`, lock it, and then reduce the pledge set by
+  dropping `unveil`. Database mode adds only the exact configured Unix socket
+  file with `w` and explicit TLS/password file paths with `r` (or `rwc` for
+  `sslkeylogfile`). The same CLI patch is kept in the vendored Chat SimpleXMQ
+  tree for patch-series consistency, although the Chat build excludes the
+  server modules.
+
+## Sandboxing by phase
+
+The implemented policy applies only to the server `start` command. The
+administrative `init`, `cert`, `delete`, and database commands retain
+their original filesystem and process privileges because initialization
+and certificate renewal write keys and invoke the base-system `openssl`.
+Run those commands with the restricted administrative environment
+described in the service guide.
+
+| Phase | Implemented operations and justification |
+| --- | --- |
+| Argument and configuration parsing | Runs before the sandbox. Parses command-line options, reads the INI file, validates paths, and resolves the allowlist (including canonical targets of existing symlinks). `init` and `cert` cannot run under the daemon policy because they execute `openssl` and create keys. |
+| Promise setup | Calls `pledge(2)` with `stdio rpath wpath cpath inet dns unveil` (`unix` added as well only in the PostgreSQL server variant when database storage is enabled) after the path list is computed, before credentials, listeners, stores, or web pages are opened. |
+| Filesystem allowlist | SMP reveals the configuration directory for read, the state directory for read/write/create, `/dev/random` and `/dev/urandom` for read, configured `[WEB] static_path` for read/write/create, custom `[WEB] cert` and `key` files for read, and, when `[NAMES]` is enabled, `/etc/ssl/cert.pem` and `SYSTEM_CERTIFICATE_PATH` if set. XFTP reveals its configuration and state directories, the configured `[FILES] path` for read/write/create, the same entropy devices, and configured web static, certificate, and key paths. In PostgreSQL database mode, both servers additionally reveal only the configured Unix socket file derived from `db_connection` host/port with `w`, explicit libpq TLS files (`sslrootcert`, `sslcert`, `sslkey`, `sslcrl`, `sslcrldir`) and `passfile` with `r`, `sslkeylogfile` with `rwc`, and `/etc/ssl/cert.pem` plus `SSL_CERT_FILE`/`SSL_CERT_DIR` for `sslrootcert=system`. Service files are rejected; the PostgreSQL data directory is never revealed. Duplicate and covered paths are merged, and the list is locked with `unveil(NULL, NULL)`. |
+| Promise reduction | Calls `pledge(2)` again with `stdio rpath wpath cpath inet dns`, plus `unix` only for PostgreSQL database mode, dropping `unveil` after the path list is locked. The final set is the minimum that preserves configuration and certificate reload, state and log updates, web static files, XFTP uploads and expirations, IPv4/IPv6 listeners, SMP proxy connections, the public-name resolver, outbound HTTPS requests, and, when selected, PostgreSQL Unix-socket database connections. |
+| Initialization and serving | Runs under the final promise set and locked unveil list. `stdio` covers memory, timers, signals, and OpenBSD threads (`__tfork`), plus the runtime's approved `/etc/localtime` and `/dev/null` access. `dns` covers the resolver's `/etc/hosts`, `/etc/resolv.conf`, `/etc/services`, and `/etc/protocols` special access even with unveil locked. `unix` covers AF_UNIX PostgreSQL sockets when database mode is enabled; libpq connects over TCP/IP using `inet`, resolves names using `dns`, and reads only revealed TLS and password files. `proc`, `exec`, `error`, `prot_exec`, `flock`, and `fattr` are not requested. |
+
+Important native checks remain. Confirm that the GHC runtime and linked
+libraries do not open an unlisted path or require an executable mapping
+(which would need `prot_exec`) after the pledge call. Exercise normal
+startup, certificate reload while serving, web static regeneration,
+SMP proxy forwarding, `[NAMES]` resolution over HTTP and HTTPS, XFTP
+upload/download/delete/expiry, control ports, log rotation, full disks,
+signals, and shutdown. Check the `ps` pledge flag and `lastcomm` U/P
+flags after each test. The XFTP file store path must remain stable across
+restarts because the sandbox reveals only the configured path; old file
+paths stored in the state log outside it would become inaccessible.
+For PostgreSQL database mode, exercise local Unix-socket, TCP, and remote TLS
+connections, SCRAM authentication, `pgcrypto` extension use, role/schema
+permissions, migration confirmation and refusal of downgrades, import/export
+commands, `db_store_log`, wrong credentials, unreachable hosts, and sandbox
+rejection of service files and unconfigured paths. Verify that `unix` appears
+only in database mode and that `ps`/`lastcomm` report no unexpected paths.
+
+The Chat client is not sandboxed. It opens user-selected profile, export,
+download, backup, web-preview, and file paths; uses terminal ioctls,
+SQLCipher file locking or PostgreSQL libpq connections, proxies, transfers,
+and remote control; and its module set includes optional process launching
+for platform notifications. A static allowlist cannot cover those dynamic
+choices without breaking legitimate use, so a native trace and separate
+policy are needed before restricting Chat.
+
+## First native validation
+
+1. Recheck the source digests and both patch series on OpenBSD with the
+   base-system `tar` and `patch`, compare upstream gitlinks and versions,
+   and verify the pinned action commits and VM image provenance before
+   running the workflow.
+2. On amd64, record the kernel, GHC, Cabal, package versions, and plans
+   separately for 8.0-stable and -current and for both `sqlite` and
+   `postgresql` variants. Repeat on arm64. Inspect the ELF files and `ldd`
+   output for all three binaries in both variants, check SQLCipher, libpq,
+   and LibreSSL, and examine effective memory permissions. Keep the
+   system's W^X policy in effect during these tests. Confirm that the
+   PostgreSQL Chat variant does not link SQLCipher and that the SQLite
+   variant does not link libpq; record whether the standalone server
+   PostgreSQL binaries retain SQLCipher linkage.
+3. Exercise all three binaries as unprivileged users. Initialize and
+   renew certificates, start the services through `rcctl`, check IPv4
+   and IPv6 listeners, send messages, transfer files, and try paths
+   containing spaces. Verify permissions on keys, directories,
+   databases, WAL files, and logs.
+4. Install PostgreSQL from official packages with `postgresql-contrib`,
+   initialize it with `scram-sha-256`, create least-privilege roles,
+   databases, schemas, and `pgcrypto` extensions, and test local socket,
+   TCP, and TLS connections. Exercise SMP and XFTP memory/store-log and
+   database modes, first-run schema creation, forward migration and
+   downgrade refusal, import/export commands, backups, restores, and
+   rollback. Exercise the Chat PostgreSQL variant with `--create-schema`,
+   custom schema prefixes, migrations, backup/restore, and concurrent
+   access. Run these tests without using the `postgres` superuser for
+   SimpleX roles and confirm the sandbox allows only configured socket and
+   TLS/password paths.
+5. Validate the server sandbox: start SMP and XFTP, inspect `ps` and
+   `lastcomm`, test every configured feature and error path above, and
+   run `cert` while a server is serving to exercise credential reload.
+   Test custom `[WEB]` paths, `[NAMES]` over HTTPS, `filesPath` stability,
+   PostgreSQL service-file rejection, and `unix` presence only in
+   database mode. Treat any pledge violation, missing unveil path, or
+   unexpected library fallback as a release blocker.
+6. Test concurrent access, interruption and restart during transfers,
+   quotas, slow clients, full disks, file descriptor exhaustion, TLS
+   cancellation, and state recovery. Confirm that stopping SMP and XFTP
+   frees sockets and other resources and that an upgrade preserves
+   identity and data.
+7. Verify both tarballs for both variants on clean systems, review
+   `licenses.txt`, the main license texts, and the Cabal plan metadata,
+   and run the manual workflow with publication disabled before
+   considering a release. Perform a second build on each channel and
+   variant and compare the plans, toolchain, tar metadata, and binaries.
+   Bit-for-bit reproducibility remains unverified.

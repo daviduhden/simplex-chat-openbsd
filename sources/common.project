@@ -1,0 +1,17 @@
+-- Shared Cabal project settings for both build profiles and storage backends.
+-- prepare-sources.pl concatenates this file with the selected chat/mq project
+-- file to produce each prepared tree's isolated cabal.project.local.
+index-state: 2026-12-14T00:00:00Z
+tests: False
+benchmarks: False
+
+-- Use the OpenBSD system zstd library instead of the package's built-in copy.
+package zstd
+  flags: -standalone
+
+-- OpenBSD packages install headers and shared libraries under /usr/local.
+-- Silence upstream preprocessor expansion diagnostics under GHC's C preprocessor.
+package *
+  extra-include-dirs: /usr/local/include
+  extra-lib-dirs: /usr/local/lib
+  ghc-options: -optP-Wno-expansion-to-defined

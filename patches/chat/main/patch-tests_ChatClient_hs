@@ -1,0 +1,92 @@
+Collect Haskell query counters under the connection lock even when a
+maintenance test already closed the database, then dispose the agent.
+Never query a closed C handle to collect this metadata.
+
+Raise the terminal and server-start waits to 30 seconds. The release
+test build runs with debug assertions off, and the full suite on a
+loaded machine routinely needs more than the upstream five seconds
+before the client prints.
+
+Do not divide by zero when merging query statistics. A query that fails
+before it ever succeeds is recorded with count 0 (DB.updateQueryErrors),
+and the shared per-run maps are merged once per chat (chat and agent
+store) over the whole suite. When the same failing query is seen in two
+examples, both entries have count 0 and the weighted average divides by
+zero. Keep the average at 0 in that case; the failure itself is still
+reported through the errs map.
+
+Report the actual terminal timeout instead of a fixed expectation.
+
+Index: tests/ChatClient.hs
+--- tests/ChatClient.hs.orig
++++ tests/ChatClient.hs
+@@ -84,7 +84,8 @@ import System.FilePath (takeFileName)
+ import Data.ByteArray (ScrubbedBytes)
+ import qualified Data.Map.Strict as M
+ import Simplex.Messaging.Agent.Client (agentClientStore)
+-import Simplex.Messaging.Agent.Store.Common (withConnection)
++import Control.Concurrent.MVar (withMVar)
++import Simplex.Messaging.Agent.Store.SQLite.Common (DBStore (dbConnection))
+ #endif
+
+ #if defined(dbPostgres)
+@@ -412,17 +413,21 @@ startTestChat_ ps@TestParams {tmpPath, p
+
+ stopTestChat :: TestParams -> TestCC -> IO ()
+ stopTestChat ps TestCC {chatController = cc@ChatController {smpAgent, chatStore}, chatAsync} = do
++  -- Bound the shutdown so a stuck controller or agent cannot hang the suite.
+   stopped <- async $ do
+     stopChatController cc
+     cancel chatAsync
+-    disposeAgentClient smpAgent
+   r <- timeout 60000000 $ wait stopped
+ #if !defined(dbPostgres)
+-  chatStats <- withConnection chatStore $ readTVarIO . DB.slow
++  -- Archive/key-change tests may have closed the stores already. Read only
++  -- the Haskell query counters under their locks, never the closed C handles.
++  chatStats <- withMVar (dbConnection chatStore) $ readTVarIO . DB.slow
+   atomically $ modifyTVar' (chatQueryStats ps) $ M.unionWith combineStats chatStats
+-  agentStats <- withConnection (agentClientStore smpAgent) $ readTVarIO . DB.slow
++  agentStats <- withMVar (dbConnection $ agentClientStore smpAgent) $ readTVarIO . DB.slow
+   atomically $ modifyTVar' (agentQueryStats ps) $ M.unionWith combineStats agentStats
+ #endif
++  -- dispose only after the counters are read: the agent store may be closed
++  disposeAgentClient smpAgent
+   case r of
+     Just () -> closeDBStore chatStore
+     Nothing -> putStrLn "stopTestChat: chat did not stop in 60 seconds"
+@@ -435,7 +440,7 @@ stopTestChat ps TestCC {chatController =
+         DB.SlowQueryStats
+           { count = count + count',
+             timeMax = max timeMax timeMax',
+-            timeAvg = (timeAvg * count + timeAvg' * count') `div` (count + count'),
++            timeAvg = if count + count' == 0 then 0 else (timeAvg * count + timeAvg' * count') `div` (count + count'),
+             errs = M.unionWith (+) errs errs'
+           }
+ #endif
+@@ -544,7 +549,7 @@ getTermLine = getTermLine' Nothing
+
+ getTermLine' :: HasCallStack => Maybe String -> TestCC -> IO String
+ getTermLine' expected cc@TestCC {printOutput} =
+-  20000000 `timeout` atomically (readTQueue $ termQ cc) >>= \case
++  30000000 `timeout` atomically (readTQueue $ termQ cc) >>= \case
+     Just s -> do
+       -- remove condition to always echo virtual terminal
+       -- when True $ do
+@@ -557,7 +562,7 @@ getTermLine' expected cc@TestCC {printOu
+       let expectedMsg = case expected of
+             Just e -> ", expected: " <> show e
+             Nothing -> ""
+-      error $ name <> ": no output for 20 seconds" <> expectedMsg
++      error $ name <> ": no output for 30 seconds" <> expectedMsg
+
+ userName :: TestCC -> IO [Char]
+ userName TestCC {chatController = ChatController {currentUser}} =
+@@ -768,6 +773,6 @@ serverBracket server f = do
+     (\_ -> waitFor started "start" >> f)
+   where
+     waitFor started s =
+-      5000000 `timeout` atomically (takeTMVar started) >>= \case
++      30000000 `timeout` atomically (takeTMVar started) >>= \case
+         Nothing -> error $ "server did not " <> s
+         _ -> pure ()

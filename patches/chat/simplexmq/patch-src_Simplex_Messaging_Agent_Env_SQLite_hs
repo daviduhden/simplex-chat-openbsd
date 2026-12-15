@@ -1,0 +1,33 @@
+Associate each worker action with its completion signal and cancellation
+flag so shutdown joins it before closing the shared SQLite store. Track
+XFTP completion independently from network uploads and file preparation.
+
+Index: src/Simplex/Messaging/Agent/Env/SQLite.hs
+--- src/Simplex/Messaging/Agent/Env/SQLite.hs.orig
++++ src/Simplex/Messaging/Agent/Env/SQLite.hs
+@@ -320,6 +320,7 @@ data XFTPAgent = XFTPAgent
+     xftpWorkDir :: TVar (Maybe FilePath),
+     xftpRcvWorkers :: TMap (Maybe XFTPServer) Worker,
+     xftpSndWorkers :: TMap (Maybe XFTPServer) Worker,
++    xftpSndCompleteWorkers :: TMap () Worker,
+     xftpDelWorkers :: TMap XFTPServer Worker
+   }
+
+@@ -328,13 +329,15 @@ newXFTPAgent = do
+   xftpWorkDir <- newTVarIO Nothing
+   xftpRcvWorkers <- TM.emptyIO
+   xftpSndWorkers <- TM.emptyIO
++  xftpSndCompleteWorkers <- TM.emptyIO
+   xftpDelWorkers <- TM.emptyIO
+-  pure XFTPAgent {xftpWorkDir, xftpRcvWorkers, xftpSndWorkers, xftpDelWorkers}
++  pure XFTPAgent {xftpWorkDir, xftpRcvWorkers, xftpSndWorkers, xftpSndCompleteWorkers, xftpDelWorkers}
+
+ data Worker = Worker
+   { workerId :: Int,
+     doWork :: TMVar (),
+-    action :: TMVar (Maybe (Weak ThreadId)),
++    action :: TMVar (Maybe (Weak ThreadId, TMVar ())),
++    cancelled :: TVar Bool,
+     restarts :: TVar RestartCount
+   }
+
