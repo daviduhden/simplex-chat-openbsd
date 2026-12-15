@@ -245,10 +245,17 @@ for my $backend (@backends) {
         chdir "$tree/main" or die "chdir $tree/main: $!\n";
         run( 'cabal', 'update' );
         run( 'cabal', 'v2-build', "-j$jobs", map { "exe:$_" } @programs );
-        for my $program (@programs) {
-            my $location = capture( 'cabal', 'list-bin', "exe:$program" );
-            my $binary   = "$runtime/bin/$program";
-            run( 'install', '-m', '755', $location, $binary );
+        my @binaries =
+          map { [ $_, capture( 'cabal', 'list-bin', "exe:$_" ) ] } @programs;
+        for my $entry (@binaries) {
+            my ( $program, $location ) = @$entry;
+            my $binary = "$runtime/bin/$program";
+
+            # Move the linked executable rather than copying it so the small
+            # guest disk only stores one copy at a time.
+            rename $location, $binary
+              or die "move $location to $binary: $!\n";
+            chmod 0755, $binary or die "chmod $binary: $!\n";
             run( 'install', '-m', '644', "$project/man/$program.1",
                 "$runtime/man/man1/$program.1" );
 
@@ -311,6 +318,10 @@ for my $backend (@backends) {
             write_file( "$source/plans/$profile.json", $plan );
         }
 
+        # The compiled outputs are no longer needed once binaries and plan are
+        # copied; reclaim dist-newstyle before copying Hackage tarballs.
+        remove_tree("$work/$profile/main/dist-newstyle");
+
         # Copy package tarballs fetched by Cabal so the source bundle can be
         # replayed without contacting Hackage.
         make_path("$source/hackage/$profile");
@@ -333,9 +344,9 @@ for my $backend (@backends) {
         }
         chdir $cwd or die "chdir $cwd: $!\n";
 
-        # Drop per-profile build outputs before preparing the next profile so
-        # both Cabal stores and dist-newstyle trees never share the guest disk.
-        remove_tree("$work/$profile/main/dist-newstyle");
+        # Drop per-profile work and store trees before preparing the next
+        # profile so both profiles never share the guest disk.
+        remove_tree("$work/$profile");
         remove_tree("$work/cabal-$profile-$backend");
     }
 
@@ -347,8 +358,10 @@ for my $backend (@backends) {
         [ 'mq/main',        'simplexmq' ]
       )
     {
-        copy( "$work/$license->[0]/LICENSE", "$metadata/LICENSE.$license->[1]" )
-          or die "copy $license->[0]/LICENSE: $!\n";
+        copy(
+            "$source/$license->[0]/LICENSE",
+            "$metadata/LICENSE.$license->[1]"
+        ) or die "copy $license->[0]/LICENSE: $!\n";
     }
 
     # The source bundle contains the build inputs needed for an independent
@@ -380,8 +393,8 @@ for my $backend (@backends) {
         "$project/README.md", $metadata );
     run( 'cp', '-R', "$project/docs", $metadata );
     my @licenses = (
-        license_inventory( "$work/chat", 'chat' ),
-        license_inventory( "$work/mq",   'mq' )
+        license_inventory( "$source/chat", 'chat' ),
+        license_inventory( "$source/mq",   'mq' )
     );
     die "Missing license files in prepared trees\n" unless @licenses;
     write_file( "$metadata/licenses.txt", join( "\n", @licenses ) . "\n" );
