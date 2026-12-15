@@ -52,7 +52,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
  
 +import Foreign.C.Error (throwErrno)
 +import Foreign.C.String (CString, withCString)
-+import Foreign.C.Types (CInt)
++import Foreign.C.Types (CInt (..))
 +import Foreign.Ptr (nullPtr)
 +import System.Directory (canonicalizePath, makeAbsolute)
 +import System.IO.Error (tryIOError)
@@ -104,7 +104,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
      c = combine cfgPath . ($ x509cfg)
      createOpensslCaConf =
        writeFile
-@@ -476,3 +501,288 @@
+@@ -476,3 +501,296 @@
  
  getEnvPath :: String -> FilePath -> IO FilePath
  getEnvPath name def = maybe def (\case "" -> def; f -> f) <$> lookupEnv name
@@ -127,22 +127,23 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +
 +sandboxServerWith :: [String] -> [(FilePath, String)] -> IO ()
 +sandboxServerWith extraPromises paths = do
-+  unless (all (`elem` ["unix"]) extraPromises) $
++  unless (all (`elem` (["unix"] :: [String])) extraPromises) $
 +    ioError $ userError "Invalid sandbox promise"
 +  let extra = concatMap (" " ++) extraPromises
 +      finalPromises = "stdio rpath wpath cpath inet dns" ++ extra
 +      initialPromises = finalPromises ++ " unveil"
-+  merged <- mergeRules . concat <$> mapM resolve paths
++  merged <- mergeRules . concat =<< mapM resolve paths
 +  let rules = sortOn (negate . length . fst) $ filter (notCovered merged) merged
 +  setPledge initialPromises
 +  mapM_ (uncurry unveilPath) rules
 +  lockUnveil
 +  setPledge finalPromises
 +  where
++    resolve :: (FilePath, String) -> IO [(FilePath, String)]
 +    resolve (path, perms) = do
 +      when (null path) $ ioError $ userError "Empty sandbox path"
 +      when (null perms) $ ioError $ userError "Empty sandbox permissions"
-+      unless (all (`elem` "rwcx") perms) $
++      unless (all (`elem` ("rwcx" :: String)) perms) $
 +        ioError $ userError "Invalid sandbox permissions"
 +      absPath <- makeAbsolute path
 +      canonical <- tryIOError $ canonicalizePath absPath
@@ -153,26 +154,33 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +    -- Merge identical paths and drop paths already covered by a directory rule
 +    -- with at least the same permissions. unveil(2) does not allow increasing
 +    -- permissions by calling it again for the same path.
++    mergeRules :: [(FilePath, String)] -> IO [(FilePath, String)]
 +    mergeRules [] = pure []
 +    mergeRules ((path, perms) : rest) = do
 +      let (same, other) = partition ((== path) . fst) rest
 +          union = nub $ sort $ perms <> concatMap snd same
 +      ((path, union) :) <$> mergeRules other
++    notCovered :: [(FilePath, String)] -> (FilePath, String) -> Bool
 +    notCovered merged (path, perms) =
 +      not $ any (\(dir, dirPerms) -> isParent dir path && all (`elem` dirPerms) perms) merged
++    isParent :: FilePath -> FilePath -> Bool
 +    isParent dir path = dir /= path && (dir ++ "/") `isPrefixOf` path
++    setPledge :: String -> IO ()
 +    setPledge promises =
 +      withCString promises $ \cPromises -> do
 +        rc <- c_pledge cPromises nullPtr
 +        check rc ("pledge " ++ promises)
++    unveilPath :: FilePath -> String -> IO ()
 +    unveilPath path perms =
 +      withCString path $ \cPath ->
 +        withCString perms $ \cPerms -> do
 +          rc <- c_unveil cPath cPerms
 +          check rc ("unveil " ++ path)
++    lockUnveil :: IO ()
 +    lockUnveil = do
 +      rc <- c_unveil nullPtr nullPtr
 +      check rc "unveil lock"
++    check :: CInt -> String -> IO ()
 +    check rc action = when (rc /= 0) (throwErrno action)
 +
 +foreign import ccall unsafe "pledge"
