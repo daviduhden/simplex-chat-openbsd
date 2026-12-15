@@ -170,6 +170,9 @@ my ( @cleanup_work, @cleanup_locks );
 
 END {
     local $?;
+    # A failed build may have left the current directory inside the work tree;
+    # leave it before recursive cleanup so remove_tree does not abort.
+    chdir '/';
     remove_tree($_) for grep { defined } @cleanup_work;
     remove_tree($_) for grep { defined } @cleanup_locks;
 }
