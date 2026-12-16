@@ -2,7 +2,7 @@
 
 Builds the SimpleX Chat 7.2.0.0 terminal client and the SimpleXMQ 7.2.0.0 SMP
 and XFTP servers independently of the OpenBSD Ports tree. Chat uses snapshot
-`676efa9b` with its vendored SimpleXMQ snapshot `ab2e289d`. The standalone
+`f596a3ca` with its vendored SimpleXMQ snapshot `ab2e289d`. The standalone
 servers use snapshot `ab2e289d`. Full commit IDs and checksums are recorded
 in `sources/chat.tsv`, `sources/mq.tsv`, and the PostgreSQL overlay
 `sources/postgresql.tsv`.
