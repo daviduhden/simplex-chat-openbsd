@@ -1,0 +1,32 @@
+Accept a dedicated client-service credential in notification service
+tests. The server fixture is restricted to the serverAuth EKU and cannot
+be used as a TLS client certificate with tls 2.4. Each test generates
+one unrestricted credential through the production helper and reuses it
+for all reconnects, preserving the certificate fingerprint and SMP
+service identity.
+
+Index: tests/SMPClient.hs
+--- tests/SMPClient.hs.orig
++++ tests/SMPClient.hs
+@@ -178,15 +178,14 @@ runSMPClient _ test' = testSMPClient tes
+ runSMPServiceClient :: (HasTestEnv, Transport c) => TProxy c 'TServer -> (TLS.Credential, C.KeyPairEd25519) -> (THandleSMP c 'TClient -> IO a) -> IO a
+ runSMPServiceClient _ serviceCreds test' = testSMPServiceClient serviceCreds test'
+
+-testNtfServiceClient :: (HasTestEnv, Transport c) => TProxy c 'TServer -> C.KeyPairEd25519 -> (THandleSMP c 'TClient -> IO a) -> IO a
+-testNtfServiceClient _ keys client = do
+-  tlsNtfServerCreds <- loadServerCredential ntfTestServerCredentials
+-  serviceCertHash <- loadFingerprint ntfTestServerCredentials
+-  Right serviceSignKey <- pure $ C.x509ToPrivate' $ snd tlsNtfServerCreds
+-  let service = ServiceCredentials {serviceRole = SRNotifier, serviceCreds = tlsNtfServerCreds, serviceCertHash, serviceSignKey}
++testNtfServiceClient :: (HasTestEnv, Transport c) => TProxy c 'TServer -> (C.KeyHash, TLS.Credential) -> C.KeyPairEd25519 -> (THandleSMP c 'TClient -> IO a) -> IO a
++testNtfServiceClient _ (C.KeyHash kh, serviceCreds) keys client = do
++  Right serviceSignKey <- pure $ C.x509ToPrivate' $ snd serviceCreds
++  let serviceCertHash = XV.Fingerprint kh
++      service = ServiceCredentials {serviceRole = SRNotifier, serviceCreds, serviceCertHash, serviceSignKey}
+       tcConfig =
+         defaultTransportClientConfig
+-          { clientCredentials = Just tlsNtfServerCreds,
++          { clientCredentials = Just serviceCreds,
+             clientALPN = Just alpnSupportedSMPHandshakes
+           }
+   runTransportClient tcConfig Nothing "localhost" testPort (Just testKeyHash) $ \h ->

@@ -317,7 +317,7 @@ for my $group ( entries($patches) ) {
     die "Unexpected patch entries directory: $profile/$group\n"
       unless -d $group_path && !-l $group_path;
 
-    # The Chat yesod-wai and MQ simplex-wai archives contain warp under a
+    # The simplex-wai archives used by Chat and MQ contain warp under a
     # subdirectory; patches for that package are grouped under the local name
     # "warp".
     my $target = $group eq 'warp' ? 'simplex-wai/warp' : $group;

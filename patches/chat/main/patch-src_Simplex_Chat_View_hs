@@ -1,0 +1,23 @@
+Adapt GHC 9.14 data namespace specifiers and PatternSynonyms pragmas
+for GHC 9.10.
+
+Index: src/Simplex/Chat/View.hs
+--- src/Simplex/Chat/View.hs.orig
++++ src/Simplex/Chat/View.hs
+@@ -8,6 +8,7 @@
+ {-# LANGUAGE MultiWayIf #-}
+ {-# LANGUAGE NamedFieldPuns #-}
+ {-# LANGUAGE OverloadedStrings #-}
++{-# LANGUAGE PatternSynonyms #-}
+ {-# LANGUAGE RankNTypes #-}
+ {-# LANGUAGE ScopedTypeVariables #-}
+ {-# LANGUAGE TemplateHaskell #-}
+@@ -51,7 +52,7 @@ import Simplex.Chat.Messages hiding (New
+ import Simplex.Chat.Messages.CIContent
+ import Simplex.Chat.Operators
+ import Simplex.Chat.Protocol
+-import Simplex.Chat.Remote.AppVersion (AppVersion (..), data AppVersionRange)
++import Simplex.Chat.Remote.AppVersion (AppVersion (..), pattern AppVersionRange)
+ import Simplex.Chat.Remote.Types
+ import Simplex.Chat.Store (AddressSettings (..), AutoAccept (..), StoreError (..), UserContactLink (..))
+ import Simplex.Chat.Styled

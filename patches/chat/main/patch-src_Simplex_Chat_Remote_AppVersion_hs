@@ -1,0 +1,18 @@
+Adapt GHC 9.14 data namespace specifiers and PatternSynonyms pragmas
+for GHC 9.10.
+
+Index: src/Simplex/Chat/Remote/AppVersion.hs
+--- src/Simplex/Chat/Remote/AppVersion.hs.orig
++++ src/Simplex/Chat/Remote/AppVersion.hs
+@@ -5,9 +5,9 @@
+
+ module Simplex.Chat.Remote.AppVersion
+   ( AppVersionRange (minVersion, maxVersion),
+-    data AppVersionRange,
++    pattern AppVersionRange,
+     AppVersion (..),
+-    data AppCompatible,
++    pattern AppCompatible,
+     mkAppVersionRange,
+     compatibleAppVersion,
+     isAppCompatible,

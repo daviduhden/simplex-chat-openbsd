@@ -19,8 +19,8 @@
 | Medium | The publish job requested only `contents: write`, which removes unspecified token scopes. | The publish job now requests both `actions: read` for artifact download and `contents: write` for release creation. |
 | Medium | The stable-channel check accepted the release kernel's version string and rejected kernels identified as 8.0-stable. | The build and guest checks accept both forms for 8.0. |
 | Medium | The projects shared their Cabal configuration, cache, and store. Build metadata listed every package on the machine. | Each profile uses its own Cabal directories. The build metadata identifies the target system, relevant installed packages, and dynamic dependencies for each binary. |
-| Medium | `allow-newer: *` allows resolutions outside upstream API and ABI expectations. | The Chat profile still uses `allow-newer: *` and the TLS 2.4 pin pending comparison of native plans. The standalone MQ profile removes `allow-newer` and relaxes only the GHC boot-package bounds in `simplexmq.cabal`, so upstream constraints select the intended dependency set. Use the resulting plans to narrow the Chat bounds. |
-| Medium | The existing network, TLS, HTTP/2, and SQLite patches contain functional changes beyond portability. | The Chat dependency backports and their tests are preserved; the standalone MQ profile follows upstream TLS 2.6 and HTTP/2 4.2 and keeps only portability and shutdown fixes. Separating upstream backports, compatibility changes, and local fixes requires a baseline replay and functional tests. |
+| Medium | `allow-newer: *` allows resolutions outside upstream API and ABI expectations. | Both Chat and MQ profiles remove `allow-newer` and relax only the GHC boot-package bounds in `simplex-chat.cabal` and `simplexmq.cabal`, so upstream constraints select the intended dependency set. Compare the resulting plans on each OpenBSD channel. |
+| Medium | The existing network, TLS, HTTP/2, and SQLite patches contain functional changes beyond portability. | Both profiles follow upstream TLS 2.6 and HTTP/2 4.2; the former aeson, cryptostore, HTTP/2, and TLS 2.4 dependency patch sets were removed. The shared source patches keep shutdown, cancellation, ownership, and portability fixes. Separating upstream fixes, compatibility changes, and local fixes still requires a baseline replay and functional tests. |
 | Medium | The VM image, -current snapshot, package repository, and runner can change between runs. | Every workflow is manually triggered with `workflow_dispatch` only; no automatic push, pull request, schedule, or workflow-run triggers are present. Each artifact records its target and resolution. Exact reproduction requires pinning the image, toolchain, system packages, and transitive revisions for each variant. |
 | Medium | License obligations for linked libraries depend on the resolved Cabal plan. | The source bundle includes the original archives and preserves their notices. The binary bundle includes the main project licenses and a sorted SHA-256 inventory of license and notice files from the prepared source trees. A complete legal review of linked components remains pending. |
 | Low | The service scripts left server diagnostics on the parent descriptor instead of the OpenBSD logger. | Both `rc.d` scripts set `daemon_logger="daemon.info"`. |
@@ -28,40 +28,43 @@
 
 ## Source and patch review
 
-The base manifests contain 31 Chat records and 15 MQ records. The Chat
-`cabal.project` patch removed 13 Git pins. The MQ patch removed 8: seven fork
-pins are in `sources/mq.tsv` and the `postgresql-simple` fork pin is in
-`sources/postgresql.tsv`. The PostgreSQL overlay `sources/postgresql.tsv`
-adds five records: four archives (three from Hackage and the
-`postgresql-simple` fork) and one numbered Cabal metadata revision
-(`postgresql-libpq` revision 2). The Chat manifest records three numbered
-Cabal metadata revisions and the MQ manifest one; the PostgreSQL variants
-select the additional packages through separate `.postgresql.packages` and
-`.postgresql.project` files. The static review checked manifest structure,
-destinations, SHA-256 syntax, and the visible pins. The 38 distinct archives
-and four Cabal revision files (42 distinct SHA-256 records) were downloaded
-into a temporary cache and matched against all 51 manifest records. Both
-patch series then replayed against fresh extractions for both storage
-backends with zero fuzz and offsets. That replay used the host tools, so
-repeat it on OpenBSD with the base-system `tar` and `patch` before release.
-Comparing submodule pins with upstream gitlinks still requires access to the
-upstream Git trees. The four action references in the manual workflow were
-checked against their upstream tag objects and point to the immutable commits
-listed in the workflow.
+The base manifests contain 23 Chat records and 15 MQ records. The Chat
+`cabal.project` patch removed 12 Git pins: eleven are in `sources/chat.tsv`
+and the `postgresql-simple` fork pin is in `sources/postgresql.tsv`. The MQ
+patch removed 8: seven fork pins are in `sources/mq.tsv` and the
+`postgresql-simple` fork pin is in `sources/postgresql.tsv`. The PostgreSQL
+overlay `sources/postgresql.tsv` adds five records: four archives (three
+from Hackage and the `postgresql-simple` fork) and one numbered Cabal
+metadata revision (`postgresql-libpq` revision 2). The Chat manifest records
+one numbered Cabal metadata revision and the MQ manifest one; the PostgreSQL
+variants select the additional packages through separate
+`.postgresql.packages` and `.postgresql.project` files. The static review
+checked manifest structure, destinations, SHA-256 syntax, and the visible
+pins. The 26 distinct archives and two Cabal revision files (28 distinct
+SHA-256 records) were downloaded into a temporary cache and matched against
+all 43 manifest records. Both patch series then replayed against fresh
+extractions for both storage backends with zero fuzz and offsets. That
+replay used the host tools, so repeat it on OpenBSD with the base-system
+`tar` and `patch` before release. Comparing submodule pins with upstream
+gitlinks still requires access to the upstream Git trees. The four action
+references in the manual workflow were checked against their upstream tag
+objects and point to the immutable commits listed in the workflow.
 
-All 154 patch files replayed without fuzz or offsets, and the four static
-configure headers were installed verbatim. The dependency patches shared
-between profiles are identical, apart from the separate Chat and MQ
-`cabal.project` patches. The diffs cover these areas.
+All 178 patch files replayed without fuzz or offsets, and the four static
+configure headers were installed verbatim. The dependency patches and the
+vendored SimpleXMQ source patches shared between profiles are identical,
+apart from the separate Chat and MQ `cabal.project` patches. The diffs cover
+these areas.
 
-- **Cryptography and FFI.** The Chat dependency patches carry the crypton,
-  ram, ASN.1, TLS 2.4, and HPKE adaptations; the standalone MQ profile
-  follows upstream TLS 2.6 and crypton-x509 1.11, and its compatibility
-  patches convert GHC 9.14 `data` namespace import and export specifiers back
-  to `pattern` synonyms for GHC 9.10. The MQ transport patch aborts incomplete
-  TLS contexts and falls back from TLS unique channel binding to tls-exporter.
-  The Chat TLS patch keeps the read lock during shutdown and handles
-  cancellation during record reads. Administrative operations use the
+- **Cryptography and FFI.** Both profiles follow upstream crypton 2.3,
+  crypton-x509 1.11, ram 0.22, time-hourglass 0.3, TLS 2.6, and HTTP/2
+  4.2; the former Chat aeson, cryptostore, HTTP/2, and TLS 2.4 dependency
+  backports were removed. Compatibility patches convert GHC 9.14 `data`
+  namespace import and export specifiers back to `pattern` synonyms for
+  GHC 9.10, and Chat keeps `(:<>:)` CPP compatibility for GHC 9.10/9.14.
+  The shared transport patch aborts incomplete TLS contexts and falls back
+  from TLS unique channel binding to tls-exporter; the transport client
+  patch keeps TLS shutdown interruptible. Administrative operations use the
   LibreSSL utility from the base system. The original blst, libbbs, and
   secp256k1 sources still need review for ABI, failure paths, and instruction
   selection on amd64 and arm64. The SQLCipher backend installed by each
@@ -79,15 +82,18 @@ between profiles are identical, apart from the separate Chat and MQ
   savepoints. Signal handling, blocked finalizers, and restart after an
   interruption still need observation. `direct-sqlcipher` selects the
   system library and a SQLCipher-specific header directory.
-- **Resource use.** The Chat HTTP/2 diffs preserve flow control and write
-  backpressure. XFTP retains resumable downloads and receive deadlines
-  and distinguishes cancellation from ordinary disk errors. Chat TLS shutdown
-  tests cover cancellation and invalid credentials. Global limits and
-  per-client peaks still need measurement, including SMP queues,
-  connections, flow-control windows, concurrent transfers, and XFTP
-  temporary files. Test full disks, log rotation, abrupt process
-  termination during writes, and file descriptor exhaustion. Changes
-  to protocol limits or retry behavior can affect legitimate clients.
+- **Resource use.** Shared transport, client, agent, and store patches
+  preserve cancellation and shutdown ownership, wait for workers and
+  finalizers, and distinguish cancellation from ordinary disk errors. XFTP
+  retains resumable downloads and receive deadlines. The former Chat
+  HTTP/2 flow-control backport and TLS 2.4 shutdown tests were removed with
+  those dependency patch sets; upstream HTTP/2 and TLS behavior needs
+  native verification. Global limits and per-client peaks still need
+  measurement, including SMP queues, connections, flow-control windows,
+  concurrent transfers, and XFTP temporary files. Test full disks, log
+  rotation, abrupt process termination during writes, and file descriptor
+  exhaustion. Changes to protocol limits or retry behavior can affect
+  legitimate clients.
 - **PostgreSQL storage.** Chat selects the upstream `client_postgres` flag,
   which replaces the SQLite/SQLCipher dependencies with `postgresql-libpq`,
   `postgresql-simple`, and `raw-strings-qq`. The standalone servers select

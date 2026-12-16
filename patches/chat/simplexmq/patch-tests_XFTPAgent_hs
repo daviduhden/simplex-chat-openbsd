@@ -1,0 +1,309 @@
+Bound the wrong-certificate test and exercise the advertised version
+matrix. Synchronize interrupted sends with persisted encryption state
+and a full one-element event queue, keeping chunks pending for restart
+and AUTH cleanup. Read prefix paths from the file record instead of
+partial directory lookups.
+
+Require durable completion and source cleanup when SFDONE is received.
+Also interrupt a fully uploaded file before final progress and recover
+its completion without a server, then download it to verify the
+descriptions.
+
+Access the added SndFile fields with OverloadedRecordDot and give the
+local helpers explicit types so GHC 9.10 does not infer ambiguous
+qualified duplicate record fields in patterns.
+
+Adapt GHC 9.14 data namespace specifiers to pattern synonyms for GHC
+9.10.
+
+Index: tests/XFTPAgent.hs
+--- tests/XFTPAgent.hs.orig
++++ tests/XFTPAgent.hs
+@@ -5,6 +5,7 @@
+ {-# LANGUAGE GADTs #-}
+ {-# LANGUAGE LambdaCase #-}
+ {-# LANGUAGE NamedFieldPuns #-}
++{-# LANGUAGE OverloadedRecordDot #-}
+ {-# LANGUAGE OverloadedStrings #-}
+ {-# LANGUAGE PatternSynonyms #-}
+ {-# LANGUAGE RankNTypes #-}
+@@ -12,7 +13,7 @@
+
+ module XFTPAgent where
+
+-import AgentTests.FunctionalAPITests (get, nGet, pGet, rfGet, runRight, runRight_, sfGet, withAgent, testServerInformation)
++import AgentTests.FunctionalAPITests (get, nGet, pGet, rfGet, runRight, runRight_, sfGet, shouldRespond, withAgent, testServerInformation)
+
+ import Control.Logger.Simple
+ import Control.Monad
+@@ -22,32 +23,33 @@ import qualified Data.ByteString.Char8 a
+ import qualified Data.ByteString.Lazy as LB
+ import Data.Either (isLeft)
+ import Data.Int (Int64)
+-import Data.List (find, isSuffixOf)
+ import qualified Data.Map.Strict as M
+-import Data.Maybe (fromJust)
+ import qualified Data.Set as S
+ import Data.Time.Clock (addUTCTime, getCurrentTime, nominalDay)
+ import Data.Time.Clock.System (getSystemTime, systemSeconds)
+ import SMPAgentClient (agentCfg, initAgentServers, testDB, testDB2, testDB3)
+ import Simplex.FileTransfer.Client (XFTPClientConfig (..))
+-import Simplex.FileTransfer.Description (FileChunk (..), FileDescription (..), FileDescriptionURI (..), ValidFileDescription, fileDescriptionURI, kb, mb, qrSizeLimit, data ValidFileDescription)
++import Simplex.FileTransfer.Description (FileChunk (..), FileDescription (..), FileDescriptionURI (..), ValidFileDescription, fileDescriptionURI, kb, mb, qrSizeLimit, pattern ValidFileDescription)
+ import Simplex.FileTransfer.Protocol (FileParty (..), GrantedStorageTime (..))
+ import Simplex.FileTransfer.Server.Env (AFStoreType, XFTPServerConfig (..), defaultFileExpiration)
+ import Simplex.FileTransfer.Server.Store (STMFileStore)
+ import Simplex.FileTransfer.Transport (XFTPErrorType (AUTH))
++import qualified Simplex.FileTransfer.Types as FT
+ import Simplex.FileTransfer.Types (FileErrorType (NO_FILE), RcvFileId, SndFileId)
+-import Simplex.Messaging.Agent (AgentClient, testProtocolServer, xftpDeleteRcvFile, xftpDeleteSndFileInternal, xftpDeleteSndFileRemote, xftpPrepareReceiveFile, xftpPrepareSendFile, xftpReceiveFile, xftpSendDescription, xftpStartReceiveFile, xftpStartSendFile, xftpStartWorkers)
++import Simplex.Messaging.Agent (AgentClient, testProtocolServer, withAgentEnv, xftpDeleteRcvFile, xftpDeleteSndFileInternal, xftpDeleteSndFileRemote, xftpPrepareReceiveFile, xftpPrepareSendFile, xftpReceiveFile, xftpSendDescription, xftpSendFile, xftpStartReceiveFile, xftpStartSendFile, xftpStartWorkers)
+ import qualified Simplex.Messaging.Agent as XA
+-import Simplex.Messaging.Agent.Client (AgentClient (xftpServersStats), AgentOpState (..), AgentOperation (..), ProtocolTestFailure (..), ProtocolTestStep (..), agentClientStore, beginAgentOperation, endAgentOperation)
+-import Simplex.Messaging.Agent.Env.SQLite (AgentConfig, xftpCfg)
++import Simplex.Messaging.Agent.Client (AgentClient (xftpServersStats), AgentOpState (..), AgentOperation (..), ProtocolTestFailure (..), ProtocolTestStep (..), agentClientStore, beginAgentOperation, endAgentOperation, subQ)
++import qualified Simplex.Messaging.Agent.Client as AC
++import Simplex.Messaging.Agent.Env.SQLite (AgentConfig, tbqSize, xftpCfg)
+ import qualified Simplex.Messaging.Agent.Env.SQLite as AEnv
+ import Simplex.Messaging.Agent.Protocol hiding (SFDONE)
+ import qualified Simplex.Messaging.Agent.Protocol as A
++import Simplex.Messaging.Agent.Store.AgentStore (getSndFileByEntityId)
+ import Simplex.Messaging.Agent.Stats (AgentXFTPServerStats (downloadAttempts, uploadAttempts))
+ import Simplex.Messaging.Agent.Store.Common (withTransaction)
+ import qualified Simplex.Messaging.Agent.Store.DB as DB
+ import Simplex.Messaging.Agent.Store.Interface (closeDBStore)
+-import Simplex.Messaging.Client (data NRMInteractive)
++import Simplex.Messaging.Client (pattern NRMInteractive)
+ import qualified Simplex.Messaging.Crypto as C
+ import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
+ import Simplex.Messaging.Crypto.Entitlement (Entitlement (..), MasterKey (..), signEntitlement)
+@@ -93,6 +95,7 @@ xftpAgentTests =
+       it "should cleanup rcv tmp path after permanent error" $ \_ -> testXFTPAgentReceiveCleanup
+       it "should report permanent error even when rcv tmp path cannot be removed" $ \_ -> testXFTPAgentReceiveCleanupError
+       it "should resume sending file after restart" $ \_ -> testXFTPAgentSendRestore
++      it "should finalize an uploaded file after restart" $ \_ -> testXFTPAgentSendCompleteRestore
+       it "should cleanup snd prefix path after permanent error" $ \_ -> testXFTPAgentSendCleanup
+       it "should delete sent file on server" testXFTPAgentDelete
+       it "should resume deleting file after restart" $ \_ -> testXFTPAgentDeleteRestore
+@@ -134,7 +137,7 @@ xftpAgentTests =
+         let srv1 :: HasTestEnv => XFTPServer
+             srv1 = testXFTPServer2 {keyHash = "1234"}
+         it "should fail with incorrect fingerprint" $ \_ -> do
+-          testXFTPServerTest Nothing (noAuthSrv srv1) `shouldReturn` Left (ProtocolTestFailure TSConnect $ BROKER (B.unpack $ strEncode srv1) $ NETWORK NEUnknownCAError)
++          testXFTPServerTest Nothing (noAuthSrv srv1) `shouldRespond` Left (ProtocolTestFailure TSConnect $ BROKER (B.unpack $ strEncode srv1) $ NETWORK NEUnknownCAError)
+         describe "server with password" $ do
+           let auth = Just "abcd"
+               srv :: HasTestEnv => Maybe BasicAuth -> XFTPServerWithAuth
+@@ -394,12 +397,12 @@ testXFTPAgentSendReceiveMatrix :: Spec
+ testXFTPAgentSendReceiveMatrix = do
+   describe "old server" $ do
+     it "new clients" $ run oldServer newClient newClient
+-    it "new sender, old recipient" $ run oldServer newClient newClient
++    it "new sender, old recipient" $ run oldServer newClient oldClient
+     it "old sender, new recipient" $ run oldServer oldClient newClient
+     it "old clients" $ run oldServer oldClient oldClient
+   describe "new server" $ do
+     it "new clients" $ run newServer newClient newClient
+-    it "new sender, old recipient" $ run newServer newClient newClient
++    it "new sender, old recipient" $ run newServer newClient oldClient
+     it "old sender, new recipient" $ run newServer oldClient newClient
+     it "old clients" $ run newServer oldClient oldClient
+   where
+@@ -634,27 +637,22 @@ testXFTPAgentSendRestore = withGlobalLog
+   filePath <- createRandomFile
+
+   -- send file - should not succeed with server down
+-  sfId <- withAgent 1 agentCfg initAgentServers testDB $ \sndr -> runRight $ do
+-    xftpStartWorkers sndr (Just senderFiles)
+-    sfId <- xftpSendFile sndr 1 (CF.plain filePath) 2
+-    liftIO $ timeout 1000000 (get sndr) `shouldReturn` Nothing -- wait for worker to encrypt and attempt to create file
+-    pure sfId
++  (sfId, prefixPath, encPath) <- withAgent 1 agentCfg initAgentServers testDB $ \sndr -> do
++    sfId <- runRight $ do
++      xftpStartWorkers sndr (Just senderFiles)
++      xftpSendFile sndr 1 (CF.plain filePath) 2
++    waitSndFileState sndr sfId $ \sf -> sf.status == FT.SFSEncrypted
++    (prefixPath, encPath) <- sndFilePaths sndr sfId
++    pure (sfId, prefixPath, encPath)
+
+-  dirEntries <- listDirectory senderFiles
+-  let prefixDir = fromJust $ find (isSuffixOf "_snd.xftp") dirEntries
+-      prefixPath = senderFiles </> prefixDir
+-      encPath = prefixPath </> "xftp.encrypted"
+   doesDirectoryExist prefixPath `shouldReturn` True
+   doesFileExist encPath `shouldReturn` True
+
+   withXFTPServerStoreLogOn $ \_ ->
+     -- send file - should start uploading with server up
+-    withAgent 2 agentCfg initAgentServers testDB $ \sndr' -> do
++    withAgent 2 agentCfg {tbqSize = 1} initAgentServers testDB $ \sndr' -> do
+       runRight_ $ xftpStartWorkers sndr' (Just senderFiles)
+-      ("", sfId', SFPROG _ _) <- sfGet sndr'
+-      liftIO $ sfId' `shouldBe` sfId
+-
+-  threadDelay 200000
++      holdSndProgress sndr' sfId
+
+   withXFTPServerStoreLogOn $ \_ -> do
+     -- send file - should continue uploading with server up
+@@ -665,10 +663,13 @@ testXFTPAgentSendRestore = withGlobalLog
+       liftIO $ testNoRedundancy rfd1
+       liftIO $ testNoRedundancy rfd2
+       liftIO $ sfId' `shouldBe` sfId
++      -- Completion must already be durable when SFDONE is observed.
++      assertSndComplete sndr' sfId
++      doesDirectoryExist prefixPath `shouldReturn` False
++      doesFileExist encPath `shouldReturn` False
+       pure rfd1
+
+     -- prefix path should be removed after sending file
+-    threadDelay 500000
+     doesDirectoryExist prefixPath `shouldReturn` False
+     doesFileExist encPath `shouldReturn` False
+
+@@ -680,34 +681,26 @@ testXFTPAgentSendCleanup :: (HasCallStac
+ testXFTPAgentSendCleanup = withGlobalLogging logCfgNoLogs $ do
+   filePath <- createRandomFile
+
+-  sfId <- withXFTPServerStoreLogOn $ \_ ->
+-    -- send file
+-    withAgent 1 agentCfg initAgentServers testDB $ \sndr -> runRight $ do
+-      xftpStartWorkers sndr (Just senderFiles)
+-      sfId <- xftpSendFile sndr 1 (CF.plain filePath) 2
+-      -- wait for progress events for 5 out of 6 chunks - at this point all chunks should be created on the server
+-      forM_ [1 .. 5 :: Integer] $ \_ -> do
+-        (_, _, SFPROG _ _) <- sfGet sndr
+-        pure ()
+-      pure sfId
++  (sfId, prefixPath, encPath) <- withXFTPServerStoreLogOn $ \_ ->
++    withAgent 1 agentCfg {tbqSize = 1} initAgentServers testDB $ \sndr -> do
++      sfId <- runRight $ do
++        xftpStartWorkers sndr (Just senderFiles)
++        xftpSendFile sndr 1 (CF.plain filePath) 2
++      -- All chunk IDs exist, but leave progress queued so uploads cannot
++      -- finish before shutdown and the restart must contact the empty server.
++      holdSndProgress sndr sfId
++      (prefixPath, encPath) <- sndFilePaths sndr sfId
++      pure (sfId, prefixPath, encPath)
+
+-  dirEntries <- listDirectory senderFiles
+-  let prefixDir = fromJust $ find (isSuffixOf "_snd.xftp") dirEntries
+-      prefixPath = senderFiles </> prefixDir
+-      encPath = prefixPath </> "xftp.encrypted"
+   doesDirectoryExist prefixPath `shouldReturn` True
+   doesFileExist encPath `shouldReturn` True
+
+   withXFTPServerThreadOn $ \_ ->
+-    -- send file - should fail with AUTH error
+     withAgent 2 agentCfg initAgentServers testDB $ \sndr' -> do
+       runRight_ $ xftpStartWorkers sndr' (Just senderFiles)
+-      ("", sfId', SFERR (XFTP srv AUTH)) <-
+-        sfGet sndr'
+-      sfId' `shouldBe` sfId
+-      srv `shouldBe` testXFTPServerStr
++      let srv = testXFTPServerStr
++      sfGet sndr' `shouldRespond` ("", sfId, SFERR (XFTP srv AUTH))
+
+-  -- prefix path should be removed after permanent error
+   doesDirectoryExist prefixPath `shouldReturn` False
+   doesFileExist encPath `shouldReturn` False
+
+@@ -914,6 +907,98 @@ waitSuspended sndr sfId =
+     ("", sfId', AEvt SAESndFile _) | sfId' == sfId -> waitSuspended sndr sfId
+     t -> expectationFailure $ "unexpected event: " <> show t
+
++
++-- Leave the fifth of six progress events queued. The last replica is then
++-- committed, but final progress and completion cannot fit in subQ.
++testXFTPAgentSendCompleteRestore :: (HasCallStack, HasTestEnv) => IO ()
++testXFTPAgentSendCompleteRestore = withGlobalLogging logCfgNoLogs $ do
++  filePath <- createRandomFile
++  (sfId, prefixPath, encPath) <- withXFTPServerStoreLogOn $ \_ ->
++    withAgent 1 agentCfg {tbqSize = 1} initAgentServers testDB $ \sndr -> do
++      sfId <- runRight $ do
++        xftpStartWorkers sndr (Just senderFiles)
++        xftpSendFile sndr 1 (CF.plain filePath) 2
++      replicateM_ 4 $ holdSndProgress sndr sfId >> atomically (readTBQueue $ subQ sndr)
++      holdSndProgress sndr sfId
++      waitSndFileState sndr sfId $ \sf ->
++        sf.status == FT.SFSUploading && length sf.chunks == 6 && all chunkUploaded sf.chunks
++      (prefixPath, encPath) <- sndFilePaths sndr sfId
++      pure (sfId, prefixPath, encPath)
++
++  -- Completing an already uploaded file must not need the server.
++  rfd <- withAgent 2 agentCfg initAgentServers testDB $ \sndr -> do
++    runRight_ $ xftpStartWorkers sndr (Just senderFiles)
++    sfGet sndr `shouldRespond` ("", sfId, SFPROG (mb 18) (mb 18))
++    ("", sfId', SFDONE _ [rfd, _]) <- sfGet sndr
++    sfId' `shouldBe` sfId
++    assertSndComplete sndr sfId
++    doesDirectoryExist prefixPath `shouldReturn` False
++    doesFileExist encPath `shouldReturn` False
++    pure rfd
++
++  withXFTPServerStoreLogOn $ \_ ->
++    withAgent 3 agentCfg initAgentServers testDB2 $ \rcp ->
++      runRight_ . void $ testReceive rcp rfd filePath
++  where
++    chunkUploaded :: FT.SndFileChunk -> Bool
++    chunkUploaded chunk = any uploaded chunk.replicas
++    uploaded :: FT.SndFileChunkReplica -> Bool
++    uploaded rep = rep.replicaStatus == FT.SFRSUploaded
++
++getSndFileState :: HasCallStack => AgentClient -> SndFileId -> IO FT.SndFile
++getSndFileState c sfId = runRight $ withAgentEnv c $ AC.withStore c $ \db -> getSndFileByEntityId db sfId
++
++waitSndFileState :: HasCallStack => AgentClient -> SndFileId -> (FT.SndFile -> Bool) -> IO ()
++waitSndFileState c sfId ready = loop `shouldRespond` ()
++  where
++    loop = do
++      f <- getSndFileState c sfId
++      f.status `shouldNotBe` FT.SFSError
++      unless (ready f) $ threadDelay 10000 >> loop
++
++sndFilePaths :: HasCallStack => AgentClient -> SndFileId -> IO (FilePath, FilePath)
++sndFilePaths c sfId = do
++  sf <- getSndFileState c sfId
++  case sf.prefixPath of
++    Just p -> do
++      let path = senderFiles </> p
++          encPath = path </> "xftp.encrypted"
++      doesDirectoryExist path `shouldReturn` True
++      doesFileExist encPath `shouldReturn` True
++      pure (path, encPath)
++    Nothing -> expectationFailure "pending send has no prefix path in the store" >> fail "missing send prefix"
++
++assertSndComplete :: HasCallStack => AgentClient -> SndFileId -> IO ()
++assertSndComplete c sfId = do
++  sf <- getSndFileState c sfId
++  sf.status `shouldBe` FT.SFSComplete
++  sf.prefixPath `shouldBe` Nothing
++
++-- With a one-element queue, leaving progress queued blocks the uploader at
++-- its next notification. Use a bounded wait and retain the event until stop.
++holdSndProgress :: HasCallStack => AgentClient -> SndFileId -> IO ()
++holdSndProgress c sfId = loop `shouldRespond` ()
++  where
++    loop = do
++      (_, sfId', AEvt _ event) <- atomically $ peekTBQueue (subQ c)
++      if skipped event
++        then atomically (readTBQueue $ subQ c) >> loop
++        else case event of
++          SFPROG sent total -> do
++            sfId' `shouldBe` sfId
++            sent `shouldSatisfy` (\n -> n > 0 && n < total)
++          _ -> expectationFailure $ "expected partial upload progress, got " <> show event
++    -- Same benign events the shared test helper filters (removed upstream).
++    skipped :: AEvent e -> Bool
++    skipped = \case
++      CONNECT {} -> True
++      DISCONNECT {} -> True
++      ERR (BROKER _ (NETWORK _)) -> True
++      MWARN {} -> True
++      RFWARN {} -> True
++      SFWARN {} -> True
++      _ -> False
++
+ testXFTPAgentDelete :: (HasCallStack, HasTestEnv) => AFStoreType -> IO ()
+ testXFTPAgentDelete = withGlobalLogging logCfgNoLogs . withXFTPServer test
+   where

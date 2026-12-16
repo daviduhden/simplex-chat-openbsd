@@ -1,13 +1,11 @@
 
 -- PostgreSQL Chat variant: Chat and its vendored SimpleXMQ both replace
 -- SQLite/SQLCipher with the PostgreSQL stores at compile time.
-index-state: 2026-12-14T00:00:00Z
-
 package simplex-chat
   flags: -swift +client_postgres -client_library
 
 package simplexmq
-  flags: +use_crypton -swift +client_postgres -server_postgres +client_library
+  flags: -swift +client_postgres -server_postgres +client_library
 
 -- OpenBSD postgresql-client provides libpq.pc and headers under
 -- /usr/local/include/postgresql. The provider package resolves link flags
