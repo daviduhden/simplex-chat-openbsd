@@ -38,7 +38,7 @@ if find scripts sources patches tests man rc.d docs -type l -print | grep -q .; 
 fi
 
 set --
-if [ "$channel" = current ]; then set -- -Dsnap; fi
+if [ "$channel" = current ]; then set -- -Dsnap -U; fi
 if [ "$stage" = build ]; then
     # Python, GNU make/tar, autoconf/automake, and the OpenBSD GHC 9.10.3
     # bootstrap package are build-time dependencies; the final GHC and

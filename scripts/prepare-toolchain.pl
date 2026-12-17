@@ -417,7 +417,7 @@ for my $component (qw(ghc cabal-install)) {
                 open STDIN, '<&', $patch or die "redirect patch input: $!\n";
                 open STDERR, '>&', \*STDOUT
                   or die "redirect patch diagnostics: $!\n";
-                exec 'patch', '-f', '-F', '0', '-p0', '-d', $dest;
+                exec 'patch', '-f', '-F', '0', '-p0', '-V', 'none', '-d', $dest;
                 die "exec patch: $!\n";
             }
             my $log     = read_all($output);

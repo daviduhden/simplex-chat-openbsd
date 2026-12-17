@@ -26,7 +26,7 @@ case "$backend" in sqlite | postgresql | all) ;; *) exit 2 ;; esac
 # packages; the workflow-built toolchain archive supplies them in a private
 # prefix.
 set --
-if [ "$channel" = current ]; then set -- -Dsnap; fi
+if [ "$channel" = current ]; then set -- -Dsnap -U; fi
 set -- "$@" gmp libffi libiconv sqlcipher zstd dos2unix
 case "$backend" in
 sqlite) ;;
