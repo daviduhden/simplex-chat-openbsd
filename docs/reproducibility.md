@@ -53,7 +53,8 @@ directories, and an `input-sha256.txt` digest list into the prefix, and writes
 marker bound to the build-info digest; `package-toolchain.sh` refuses to
 package a stale or unvalidated prefix and writes an OpenBSD `sha256(1)`
 manifest beside the compressed archive. `scripts/restore-toolchain.sh` checks
-the single archive/manifest pair and safe member names before extraction.
+the single archive/manifest pair with `sha256 -C`, validates archive member
+names, and extracts into a new prefix.
 
 The GHC binary distribution is installed as relocatable sibling `bin/` and
 `lib/` directories with relative symlinks. Validation is repeated on a fresh

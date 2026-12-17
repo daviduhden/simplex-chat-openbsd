@@ -148,7 +148,8 @@ directories are siblings with relative symlinks, so the extracted tree works
 under a different directory and does not contain wrapper scripts tied to the
 build prefix. `scripts/restore-toolchain.sh` verifies exactly one archive and
 manifest, checks archive member names, and extracts into a new prefix; verify
-with `sha256 -C` on OpenBSD before extraction.
+the archive against its manifest with `sha256 -C MANIFEST ARCHIVE` on OpenBSD
+before extraction.
 
 ## Restoring and using a packaged toolchain
 

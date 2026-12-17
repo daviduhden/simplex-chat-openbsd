@@ -130,7 +130,7 @@ the variant directory.
 
 ```ksh
 set -- ./*.sha256
-test "$#" -eq 1 && test -f "$1" && sha256 -C "$1"
+test "$#" -eq 1 && test -f "$1" && sha256 -C "$1" ./*.tar.gz
 ```
 
 Check the OpenBSD channel, architecture, and dynamic libraries before

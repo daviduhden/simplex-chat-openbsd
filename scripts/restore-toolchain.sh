@@ -41,7 +41,7 @@ done
 
 (
     cd "$artifact_dir"
-    sha256 -C "$(basename "$manifest")"
+    sha256 -C "$(basename "$manifest")" "$(basename "$archive")"
 )
 
 listing=$(tar -tzf "$archive")
