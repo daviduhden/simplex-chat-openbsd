@@ -37,8 +37,6 @@ SOURCE_OFFLINE=$TOOLCHAIN_OFFLINE
 export SOURCE_OFFLINE
 perl "$script_dir/prepare-toolchain.pl" \
     "$source_tree" "$TOOLCHAIN_CACHE" "$TOOLCHAIN_CHANNEL" "$TOOLCHAIN_ARCH"
-rm -rf "$tmpdir"
-trap - EXIT HUP INT TERM
 
 cat >"$TOOLCHAIN_WORKDIR/prepared.info" <<EOF
 GHC: $GHC_VERSION
@@ -47,5 +45,7 @@ Bootstrap GHC: $GHC_BOOTSTRAP_VERSION
 OpenBSD: $TOOLCHAIN_RELEASE $TOOLCHAIN_CHANNEL
 Architecture: $TOOLCHAIN_ARCH
 EOF
+rm -rf "$tmpdir"
+trap - EXIT HUP INT TERM
 
 printf 'Prepared toolchain sources in %s\n' "$source_tree"
