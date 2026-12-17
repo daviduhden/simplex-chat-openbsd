@@ -32,7 +32,7 @@ for path in scripts sources patches tests man rc.d docs README.md AGENTS.md; do
         exit 1
     }
 done
-if find scripts sources patches man rc.d docs -type l -print | grep -q .; then
+if find scripts sources patches tests man rc.d docs -type l -print | grep -q .; then
     print -u2 -- "Refusing symlinks inside input directories"
     exit 1
 fi
@@ -43,7 +43,7 @@ if [ "$stage" = build ]; then
     # Python, GNU make/tar, autoconf/automake, and the OpenBSD GHC 9.10.3
     # bootstrap package are build-time dependencies; the final GHC and
     # cabal-install are installed only into the private prefix.
-    set -- "$@" ghc%9.10 python%3.14 gmake gtar autoconf%2.71 automake%1.16 metaauto gmp libffi \
+    set -- "$@" ghc python%3 gmake gtar-- autoconf%2.71 automake%1.16 metaauto gmp libffi \
         libiconv dos2unix xz bash
 else
     # Validation only needs the runtime libraries used by the built compiler

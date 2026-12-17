@@ -50,7 +50,7 @@ network and environment assumptions and for `SIMPLEX_OFFLINE=1`. See
 Build and validate the toolchain as an unprivileged OpenBSD user:
 
 ```ksh
-doas pkg_add python%3.14 gmake gtar autoconf%2.71 automake%1.16 metaauto ghc%9.10 \
+doas pkg_add python%3 gmake gtar-- autoconf%2.71 automake%1.16 metaauto ghc \
     gmp libffi libiconv dos2unix xz bash
 export TOOLCHAIN_PREFIX="$HOME/simplex-toolchain"
 sh scripts/build-toolchain.sh

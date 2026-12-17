@@ -26,9 +26,9 @@ does not validate arm64.
 
 Build-time packages on the OpenBSD host are:
 
-- `ghc%9.10` (the OpenBSD 9.10.3 bootstrap package)
-- `python%3.14` (Hadrian and cabal-install bootstrap scripts)
-- `gmake`, `gtar`, `autoconf%2.71`, `automake%1.16`, `metaauto` (Hadrian tools and binary
+- `ghc` (the OpenBSD 9.10.3 bootstrap package)
+- `python%3` (Hadrian and cabal-install bootstrap scripts)
+- `gmake`, `gtar--`, `autoconf%2.71`, `automake%1.16`, `metaauto` (Hadrian tools and binary
   distribution configure generation; the OpenBSD `metaauto` wrappers receive
   `AUTOCONF_VERSION=2.71` and `AUTOMAKE_VERSION=1.16`)
 - `gmp`, `libffi`, `libiconv` (headers and shared libraries)
@@ -75,7 +75,7 @@ first.
 Run as an unprivileged OpenBSD user:
 
 ```ksh
-doas pkg_add python%3.14 gmake gtar autoconf%2.71 automake%1.16 metaauto ghc%9.10 \
+doas pkg_add python%3 gmake gtar-- autoconf%2.71 automake%1.16 metaauto ghc \
     gmp libffi libiconv dos2unix xz bash
 export TOOLCHAIN_PREFIX="$HOME/simplex-toolchain"
 sh scripts/build-toolchain.sh

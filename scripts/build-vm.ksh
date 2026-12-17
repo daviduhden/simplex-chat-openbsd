@@ -44,7 +44,7 @@ for path in scripts sources patches tests man rc.d docs README.md AGENTS.md; do
         exit 1
     }
 done
-if find scripts sources patches man rc.d docs -type l -print | grep -q .; then
+if find scripts sources patches tests man rc.d docs -type l -print | grep -q .; then
     print -u2 -- "Refusing symlinks inside input directories"
     exit 1
 fi
