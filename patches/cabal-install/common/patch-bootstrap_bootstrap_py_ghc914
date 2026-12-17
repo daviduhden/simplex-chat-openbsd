@@ -1,0 +1,21 @@
+Allow HTTP 4000.4.1 to build with GHC 9.14.2 (base 4.22, time 1.15).
+Adapted from the OpenBSD ports cabal-install bootstrap plan.
+
+--- bootstrap/bootstrap.py.orig
++++ bootstrap/bootstrap.py
+@@ -201,6 +201,15 @@
+         if dep.revision is not None:
+             shutil.copyfile(cabal_file, sdist_dir / f'{dep.package}.cabal')
+ 
++        # GHC 9.14.2 ships base 4.22.1.0 and time 1.15, but the pinned
++        # HTTP 4000.4.1 revision excludes both; relax the bounds locally.
++        if dep.package == 'HTTP' and dep.version == '4000.4.1':
++            http_cabal = sdist_dir / 'HTTP.cabal'
++            cabal_text = http_cabal.read_text(encoding='utf-8')
++            cabal_text = cabal_text.replace('&& < 4.22', '&& < 4.23')
++            cabal_text = cabal_text.replace('&& < 1.15', '&& < 1.16')
++            http_cabal.write_text(cabal_text, encoding='utf-8')
++
+         # We rely on the presence of Setup.hs
+         if len(list(sdist_dir.glob('Setup.*hs'))) == 0:
+             with open(sdist_dir / 'Setup.hs', 'w') as f:
