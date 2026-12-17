@@ -21,8 +21,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  static:
+    name: Static validation and script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run static validation and unit tests
+        shell: sh
+        run: sh scripts/check-static.sh
+
   build-toolchain:
     name: Build and package toolchain on OpenBSD ${{ matrix.channel }} (amd64)
+    needs: static
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
@@ -34,55 +48,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      # Boot a fresh OpenBSD 8.0 amd64 guest. sync/copyback transfer workspace
-      # files between runner and guest; cache is disabled for clean package state.
-      - name: Boot the OpenBSD VM
-        # v1.4.9
-        uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
+      # The local composite action boots the guest, runs upgrade/check and
+      # toolchain-build inside it, and uploads the packaged toolchain artifact.
+      - name: Build and package private toolchain in OpenBSD
+        uses: ./.github/actions/build-toolchain
         with:
-          release: "8.0"
-          arch: x86_64
-          sync: scp
-          copyback: true
-          cpu: 3
-          mem: 8192
-          disable-cache: true
-      # upgrade-vm.ksh applies syspatch (stable) or sysupgrade -s (current)
-      # and schedules a reboot inside the disposable guest.
-      - name: Prepare the selected channel and reboot
-        env:
-          CHANNEL: ${{ matrix.channel }}
-        shell: perl {0}
-        run: |
-          exec 'perl', 'scripts/run-in-guest.pl', 'upgrade', $ENV{CHANNEL}
-              or die "exec perl: $!";
-      # Poll until the rebooted guest matches the requested channel/kernel.
-      - name: Verify the guest after reboot
-        env:
-          CHANNEL: ${{ matrix.channel }}
-        shell: perl {0}
-        run: |
-          exec 'perl', 'scripts/run-in-guest.pl', 'check', $ENV{CHANNEL}
-              or die "exec perl: $!";
-      # Bootstrap Hadrian with the OpenBSD GHC 9.10.3 package, build GHC
-      # 9.14.2 and cabal-install 3.16.1.0 from pinned sources, validate the
-      # private prefix, and package it without a global install.
-      - name: Build, validate, and package toolchain in OpenBSD
-        env:
-          CHANNEL: ${{ matrix.channel }}
-        shell: perl {0}
-        run: |
-          exec 'perl', 'scripts/run-in-guest.pl', 'toolchain-build',
-              $ENV{CHANNEL}, 'amd64'
-              or die "exec perl: $!";
-      # Artifact name encodes channel and architecture; the validation job
-      # downloads exactly this toolchain package.
-      # v7.0.2
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: toolchain-openbsd-${{ matrix.channel }}-amd64
-          path: out/
-          if-no-files-found: error
+          channel: ${{ matrix.channel }}
+          arch: amd64
+          artifact_name: toolchain-openbsd-${{ matrix.channel }}-amd64
 
   validate-toolchain:
     name: Validate packaged toolchain on fresh OpenBSD ${{ matrix.channel }} (amd64)

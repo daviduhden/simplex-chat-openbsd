@@ -124,7 +124,11 @@ cleanly before rotating any state log that it keeps open.
 The PostgreSQL variant lets Chat store its chat and agent databases in
 PostgreSQL instead of SQLCipher files. The standalone SMP and XFTP servers in
 that variant keep memory and store-log storage and can select PostgreSQL for
-queue and message storage or file metadata storage with `store_* = database`.
+file metadata storage with `store_files = database` (or the corresponding
+server setting). SMP PostgreSQL queue/message storage requires both
+`store_queues = database` and `store_messages = database` together; upstream
+rejects mixing database storage with memory or journal storage, and the
+sandbox only adds PostgreSQL socket/TLS paths when both are set to `database`.
 The `sqlite` variant rejects PostgreSQL storage settings; install the
 `postgresql` variant to use them.
 
@@ -308,7 +312,8 @@ sandboxed because they create files, invoke `openssl`, or perform
 administrative database work. The provided `rc.d` scripts pass
 `--confirm-migrations up` so unattended PostgreSQL service starts can apply
 forward migrations and refuse downgrades; back up the database before
-restarting after an upgrade.
+restarting after an upgrade. The flag is accepted by the CLI in both variants
+and has no effect when PostgreSQL storage is not selected.
 
 Empty sandbox paths and invalid sandbox permissions reject startup instead
 of widening access. If a `start` fails with a permissions error, check that

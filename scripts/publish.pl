@@ -2,8 +2,39 @@
 use strict;
 use warnings;
 use Archive::Tar;
+use Cwd qw(abs_path);
 use Digest::SHA;
+use File::Basename qw(basename dirname);
+use File::Spec;
+use FindBin qw($RealBin);
 use JSON::PP;
+
+my $project = abs_path( dirname($RealBin) )
+  // die "Cannot resolve repository root\n";
+my %versions;
+{
+    open my $versions_file, '<:raw', "$project/sources/versions.tsv"
+      or die "open sources/versions.tsv: $!\n";
+    while (<$versions_file>) {
+        chomp;
+        my ( $key, $value, @extra ) = split /\t/, $_, -1;
+        die "Invalid sources/versions.tsv record\n"
+          unless !@extra
+          && defined $value
+          && $key =~ /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
+          && $value =~ /\A[0-9][A-Za-z0-9._-]*\z/;
+        die "Duplicate version key: $key\n" if exists $versions{$key};
+        $versions{$key} = $value;
+    }
+    close $versions_file or die "close sources/versions.tsv: $!\n";
+}
+for my $key (qw(simplex ghc cabal-install openbsd-stable)) {
+    die "Missing $key in sources/versions.tsv\n" unless defined $versions{$key};
+}
+my $simplex_version = $versions{simplex};
+my $expected_ghc    = $versions{ghc};
+my $expected_cabal  = $versions{'cabal-install'};
+my $stable_release  = $versions{'openbsd-stable'};
 
 # Verify and publish a complete set of OpenBSD build artifacts.
 #
@@ -110,8 +141,11 @@ sub symlink_escapes {
 # symlinks. Duplicate members, unsafe modes (setuid/setgid/sticky or
 # world-writable), special files, and missing expected members are rejected.
 sub inspect_archive {
-    my ( $path, $expected, $mode ) = @_;
+    my ( $path, $expected, $mode, $capture ) = @_;
     my ( %contents, %seen, %file_seen, %dirs );
+    $capture->{files} = {} if $capture;
+    $capture->{hackage_digests} = {} if $capture;
+    $capture->{loaded_bytes} = 0 if $capture;
     if ( $mode eq 'runtime' ) {
         for my $file ( keys %$expected ) {
             my @parts = split m{/}, $file;
@@ -123,7 +157,7 @@ sub inspect_archive {
         }
     }
     my %source_roots = map { $_ => 1 }
-      qw(chat mq plans hackage downloads sources patches scripts man rc.d docs build-info README.md AGENTS.md);
+      qw(chat mq plans hackage downloads sources patches scripts tests man rc.d docs build-info README.md AGENTS.md);
     local $Archive::Tar::WARN = 0;
     my $next = Archive::Tar->iter( $path, 1 )
       or die "Cannot open archive: $path\n";
@@ -150,17 +184,48 @@ sub inspect_archive {
             my $kind = $expected->{$name};
             die "Unexpected member in $path: $name\n"
               if $mode eq 'runtime' && !defined $kind;
+            if ( $mode eq 'source' && $capture ) {
+                $capture->{files}{$name} = 1;
+            }
             if ( defined $kind ) {
                 die "Empty member in $path: $name\n" unless $member->size;
                 die "Invalid executable mode in $path: $name\n"
-                  if $kind eq 'exe' && !( $bits & oct('0111') );
+                  if ( $kind eq 'exe' || $kind eq 'exe-read' )
+                  && !( $bits & oct('0111') );
                 $file_seen{$name} = 1;
-                $contents{$name}  = $member->get_content if $kind eq 'read';
+            }
+            my $load_content = defined $kind
+              && ( $kind eq 'read' || $kind eq 'exe-read' );
+            if ( $mode eq 'source' ) {
+                $load_content = 1
+                  if $name =~ m{\A(?:sources|patches|scripts|tests|man|rc\.d|docs)/}
+                  || $name eq 'README.md'
+                  || $name eq 'AGENTS.md'
+                  || $name =~ m{(?:\A|/)(?:LICENSE|COPYING|NOTICE)(?:\z|[._-])}i;
+            }
+            if ($load_content) {
+                my $content = $member->get_content;
+                die "Artifact member is too large to inspect: $name\n"
+                  if length($content) > 16 * 1024 * 1024;
+                if ($capture) {
+                    $capture->{loaded_bytes} += length $content;
+                    die "Source artifact contains too much static content\n"
+                      if $capture->{loaded_bytes} > 64 * 1024 * 1024;
+                }
+                $contents{$name} = $content;
+            }
+            if ( $mode eq 'source' && $capture
+                && $name =~ m{\Ahackage/(?:chat|mq)/[^/]+\.tar\.gz\z} )
+            {
+                my $content = $member->get_content;
+                $capture->{hackage_digests}{$name} =
+                  Digest::SHA->new(256)->add($content)->hexdigest;
             }
         }
         elsif ( $member->is_symlink && $mode eq 'source' ) {
             die "Unexpected symlink in $path: $name\n"
               if exists $expected->{$name};
+            $capture->{files}{$name} = 'symlink' if $capture;
             my $target = $member->linkname;
             die "Unsafe symlink in $path: $name -> " . ( $target // '' ) . "\n"
               if symlink_escapes( $name, $target );
@@ -201,6 +266,8 @@ my %source = (
     'sources/cabal-install.tsv'        => 'read',
     'sources/ghc.tsv'                  => 'read',
     'sources/toolchain.tsv'            => 'read',
+    'sources/versions.tsv'             => 'read',
+    'tests/run-tests.pl'                => 'read',
     'sources/common.project'           => 'file',
     'sources/postgresql.tsv'           => 'read',
     'sources/chat.postgresql.packages' => 'file',
@@ -210,13 +277,13 @@ my %source = (
 );
 for my $program (qw(simplex-chat smp-server xftp-server)) {
     $runtime{"bin/$program"}                   = 'exe';
-    $runtime{"man/man1/$program.1"}            = 'file';
-    $runtime{"share/simplex/$program.ldd"}     = 'file';
+    $runtime{"man/man1/$program.1"}            = 'read';
+    $runtime{"share/simplex/$program.ldd"}     = 'read';
     $runtime{"share/simplex/$program.version"} = 'file';
-    $source{"man/$program.1"}                  = 'file';
+    $source{"man/$program.1"}                  = 'read';
 }
-$runtime{"rc.d/$_"}                  = 'exe'  for qw(smp_server xftp_server);
-$source{"rc.d/$_"}                   = 'file' for qw(smp_server xftp_server);
+$runtime{"rc.d/$_"}                  = 'exe-read' for qw(smp_server xftp_server);
+$source{"rc.d/$_"}                   = 'read'     for qw(smp_server xftp_server);
 $runtime{"share/simplex/LICENSE.$_"} = 'file'
   for qw(simplex-chat simplexmq simplexmq-chat);
 $source{"scripts/$_"} = 'file'
@@ -224,18 +291,64 @@ $source{"scripts/$_"} = 'file'
        run-in-guest.pl build-vm.ksh check-vm.ksh upgrade-vm.ksh
        toolchain-vm.ksh toolchain-common.sh bootstrap-toolchain.sh
        build-ghc.sh build-cabal.sh build-toolchain.sh validate-toolchain.sh
-       package-toolchain.sh);
+       package-toolchain.sh restore-toolchain.sh check-static.sh
+       check-manifests.pl run-native-tests.sh);
 $source{"docs/$_"} = 'read'
   for qw(audit.md bootstrap.md openbsd-patches.md reproducibility.md services.md
        toolchain.md);
 for my $profile (qw(chat mq)) {
     $source{"sources/$profile.tsv"}               = 'read';
+    $source{"hackage/$profile/SHA256SUMS"}        = 'read';
     $source{"sources/$profile.packages"}          = 'file';
     $source{"sources/$profile.project"}           = 'file';
     $source{"plans/$profile.json"}                = 'read';
     $source{"$profile/main/LICENSE"}              = 'file';
     $runtime{"share/simplex/$profile.tsv"}        = 'read';
     $runtime{"share/simplex/plans/$profile.json"} = 'read';
+}
+
+# Enumerate regular files from the trusted repository checkout for the static
+# source-bundle folders and files. Symlinks and unexpected entries are rejected
+# so the published source bundle matches the dispatched commit.
+sub repo_static_files {
+    my ($root) = @_;
+    my %files;
+    my $walk;
+    $walk = sub {
+        my ( $full, $relative ) = @_;
+        my @stat = lstat $full;
+        die "Missing static repository input: $full\n" unless @stat;
+        if ( -l _ ) {
+            die "Symbolic link in static repository input: $full\n";
+        }
+        elsif ( -d _ ) {
+            opendir my $dir, $full or die "opendir $full: $!\n";
+            my @entries = sort grep { $_ ne '.' && $_ ne '..' } readdir $dir;
+            closedir $dir or die "closedir $full: $!\n";
+            for my $entry (@entries) {
+                $walk->( "$full/$entry", "$relative/$entry" );
+            }
+        }
+        elsif ( -f _ ) {
+            $files{$relative} = $full;
+        }
+        else {
+            die "Unsupported static repository entry: $full\n";
+        }
+    };
+    for my $path (qw(sources patches scripts tests man rc.d docs README.md AGENTS.md)) {
+        my @stat = lstat "$root/$path";
+        die "Missing static repository input: $root/$path\n" unless @stat;
+        if ( -d _ ) {
+            $walk->( "$root/$path", $path );
+        }
+        else {
+            warn "Unexpected non-directory static root in repository: $path\n"
+              unless $path eq 'README.md' || $path eq 'AGENTS.md';
+            $walk->( "$root/$path", $path );
+        }
+    }
+    return %files;
 }
 
 # Validate the four expected artifact directories produced by the build matrix:
@@ -275,7 +388,7 @@ for my $channel (qw(stable current)) {
         my ($sums)    = @sums;
         my ($release) = $sums =~ /-openbsd-([0-9]+\.[0-9]+)-/;
         die "Unexpected release for stable: $release\n"
-          if $channel eq 'stable' && $release ne '8.0';
+          if $channel eq 'stable' && $release ne $stable_release;
         ( my $name = $sums ) =~ s/\.sha256\z//;
         my @archives = ( "$name.tar.gz", "$name-source.tar.gz" );
         my $expected = '';
@@ -291,10 +404,48 @@ for my $channel (qw(stable current)) {
         }
         die "Checksum mismatch for $label\n"
           unless read_all( open_file("$dir/$sums") ) eq $expected;
+        my %source_capture;
         my $runtime =
           inspect_archive( "$dir/$archives[0]", \%runtime, 'runtime' );
-        my $source = inspect_archive( "$dir/$archives[1]", \%source, 'source' );
+        my $source = inspect_archive( "$dir/$archives[1]", \%source, 'source',
+            \%source_capture );
         my $build_info = $runtime->{'share/simplex/build-info.txt'};
+
+        # The source bundle's static repository inputs must equal the trusted
+        # checkout at the dispatched commit, with no extra or missing files.
+        my %repo_files = repo_static_files($project);
+        for my $file ( sort keys %repo_files ) {
+            die "Missing static file in source archive for $label: $file\n"
+              unless exists $source->{$file};
+            open my $repo_in, '<:raw', $repo_files{$file}
+              or die "open $repo_files{$file}: $!\n";
+            my $repo_content = read_all($repo_in);
+            close $repo_in or die "close $repo_files{$file}: $!\n";
+            die "Static file differs from repository for $label: $file\n"
+              unless $source->{$file} eq $repo_content;
+        }
+        for my $file ( sort keys %{ $source_capture{files} } ) {
+            next if exists $source->{$file};
+            next
+              unless $file =~ m{\A(?:sources|patches|scripts|tests|man|rc\.d|docs)/}
+              || $file eq 'README.md'
+              || $file eq 'AGENTS.md';
+            die "Unexpected static file in source archive for $label: $file\n"
+              unless exists $repo_files{$file};
+        }
+        for my $file (
+            'man/simplex-chat.1', 'man/smp-server.1', 'man/xftp-server.1',
+            'rc.d/smp_server',    'rc.d/xftp_server'
+          )
+        {
+            my $runtime_name =
+              $file =~ m{\Aman/([^/]+)\z}
+              ? "man/man1/$1"
+              : $file;
+            die "Runtime/source content mismatch for $label: $file\n"
+              unless defined $runtime->{$runtime_name}
+              && $runtime->{$runtime_name} eq $source->{$file};
+        }
 
         # Metadata, docs, licenses, manifests, and plans appear in both bundles;
         # require identical copies before trusting either one.
@@ -329,6 +480,17 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
           sort { substr( $a, 66 ) cmp substr( $b, 66 ) } @license_lines;
         die "Unsorted license inventory for $label\n"
           unless join( "\n", @sorted_licenses ) . "\n" eq $licenses;
+        my @expected_licenses;
+        for my $file ( sort keys %$source ) {
+            next
+              unless $file =~ m{\A(?:chat|mq)/}
+              && $file =~ m{(?:\A|/)(?:LICENSE|COPYING|NOTICE)(?:\z|[._-])}i;
+            my $digest = Digest::SHA->new(256)->add( $source->{$file} )
+              ->hexdigest;
+            push @expected_licenses, "$digest  $file";
+        }
+        die "License inventory disagrees with source files for $label\n"
+          unless join( "\n", @expected_licenses ) . "\n" eq $licenses;
         die "README mismatch for $label\n"
           unless $source->{'README.md'} eq
           $runtime->{'share/simplex/README.md'};
@@ -337,6 +499,69 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
             die "$doc mismatch for $label\n"
               unless $source->{"docs/$doc"} eq
               $runtime->{"share/simplex/docs/$doc"};
+        }
+
+        # Validate the Hackage tarball checksum manifest against the actual
+        # package tarballs included in the source bundle and build metadata.
+        for my $profile (qw(chat mq)) {
+            my $manifest = $source->{"hackage/$profile/SHA256SUMS"};
+            my ($recorded_digest) = $build_info =~
+              /^Hackage \Q$profile\E package manifest SHA256: ([0-9a-f]{64})$/m;
+            my $actual_manifest_digest =
+              Digest::SHA->new(256)->add($manifest)->hexdigest;
+            die "Hackage checksum manifest digest mismatch for $label/$profile\n"
+              unless defined $recorded_digest
+              && $recorded_digest eq $actual_manifest_digest;
+            die "Missing Hackage checksum manifest for $label/$profile\n"
+              unless defined $manifest;
+            my %listed;
+            for my $line ( split /\n/, $manifest ) {
+                next unless length $line;
+                die "Invalid Hackage checksum line for $label/$profile: $line\n"
+                  unless $line =~ m{\A([0-9a-f]{64})  ([^/]+\.tar\.gz)\z};
+                my ( $digest, $file ) = ( $1, $2 );
+                die "Duplicate Hackage tarball for $label/$profile: $file\n"
+                  if exists $listed{$file};
+                $listed{$file} = $digest;
+                my $actual_digest =
+                     $source_capture{hackage_digests}
+                     {"hackage/$profile/$file"} // '';
+                die "Hackage archive digest mismatch for $label/$profile/$file\n"
+                  unless $actual_digest eq $digest;
+            }
+            my @actual =
+              grep { m{\Ahackage/\Q$profile\E/[^/]+\.tar\.gz\z} }
+              keys %{ $source_capture{files} };
+            for my $file (@actual) {
+                my $base = $file;
+                $base =~ s{\Ahackage/\Q$profile\E/}{};
+                die "Unlisted Hackage archive for $label/$profile: $base\n"
+                  unless exists $listed{$base};
+            }
+            for my $file ( keys %listed ) {
+                die "Missing Hackage archive for $label/$profile: $file\n"
+                  unless exists $source_capture{files}
+                  {"hackage/$profile/$file"};
+            }
+        }
+        # Validate dynamic linkage reports and backend-specific invariants.
+        for my $program (qw(simplex-chat smp-server xftp-server)) {
+            my $ldd = $runtime->{"share/simplex/$program.ldd"};
+            die "Temporary build path leaked into $program.ldd for $label\n"
+              if $ldd =~ m{(?:/var/tmp|/tmp)/simplex-build-};
+            die "Unresolved or malformed ldd report for $program in $label\n"
+              unless $ldd =~ m{^\Qbin/$program\E:\nType Open Ref GrpRef Name\n}m
+              && $ldd !~ /not found|cannot load/i;
+            if ( $program eq 'simplex-chat' ) {
+                if ( $backend eq 'sqlite' ) {
+                    die "SQLite Chat unexpectedly links libpq in $label\n"
+                      if $ldd =~ /\blibpq\b/;
+                }
+                else {
+                    die "PostgreSQL Chat does not link libpq in $label\n"
+                      unless $ldd =~ /\blibpq\b/;
+                }
+            }
         }
 
         # Plans and build metadata must not leak temporary build directories.
@@ -353,12 +578,12 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
         die "Build metadata disagrees with archive name: $name\n"
           unless $metadata{"OpenBSD: $release $channel"}
           && $metadata{'Architecture: amd64'}
-          && $metadata{'SimpleX: 7.2.0.0'};
+          && $metadata{"SimpleX: $simplex_version"};
         die "Unexpected OpenBSD GHC or cabal-install package in build metadata for $label\n"
           if $build_info =~ /^(?:ghc-9\.(?:10|14)|cabal-install)-/m;
         die "Unexpected toolchain version metadata for $label\n"
-          unless $build_info =~ /^GHC: 9\.14\.2$/m
-          && $build_info =~ /^Cabal: 3\.16\.1\.0$/m;
+          unless $build_info =~ /^GHC: \Q$expected_ghc\E$/m
+          && $build_info =~ /^Cabal: \Q$expected_cabal\E$/m;
         my %commit_checks = (
             'Chat commit'           => [ chat => 'main' ],
             'Chat SimpleXMQ commit' => [ chat => 'simplexmq' ],

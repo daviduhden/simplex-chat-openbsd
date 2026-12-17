@@ -42,9 +42,10 @@ records exactly match every Hackage dependency and Cabal revision in both
 pinned plans, including `src_sha256` and `cabal_sha256`.
 
 During `build-ghc.sh` and `build-cabal.sh`, the bootstrap scripts only see
-existing tarballs and the build environment blocks network downloads for the
-bootstrap invocation by setting invalid `http_proxy`/`https_proxy` values. If
-an input were missing, bootstrap would fail instead of silently downloading.
+existing tarballs and the build environment clears proxy bypass variables and
+sets invalid `http_proxy`/`https_proxy` values for the bootstrap invocation.
+The tarball inventory and file count are verified before and after bootstrap.
+If an input were missing, bootstrap would fail instead of silently downloading.
 `TOOLCHAIN_OFFLINE=1` additionally makes source preparation fail rather than
 fetching missing pinned inputs.
 
@@ -98,4 +99,6 @@ build-cabal.sh
 
 The bootstrap compiler is never copied into `TOOLCHAIN_PREFIX`; only the built
 GHC 9.14.2 and cabal-install 3.16.1.0 executables and libraries are installed
-there.
+there. `build-ghc.sh` validates the target marker and installs under a prefix
+lock; `build-cabal.sh` verifies GHC before compiling and validates cabal only
+after installation.

@@ -176,21 +176,23 @@ sub destination {
     return "$parent/$name";
 }
 
-# Inspect an archive listing before extraction. Reject absolute paths, traversal
-# components, repeated separators, duplicate members, and multi-root layouts.
-# Symlink targets are checked after extraction by validate_tree() before the
-# extracted root is moved into the prepared tree.
+# Inspect an archive listing before extraction. Reject absolute paths,
+# traversal components, repeated separators, duplicate members, control
+# characters in names, and multi-root layouts. Symlink and special-file checks
+# are repeated on the extracted tree by validate_tree().
 sub validate_archive_paths {
     my ( $archive, $url ) = @_;
     my $listing = capture( 'tar', '-tzf', $archive );
     my @members = split /\n/, $listing;
     die "Empty archive: $url\n" unless @members;
-    my %roots;
-    my %seen_members;
+    my ( %roots, %seen_members );
     for my $member (@members) {
-        die "Absolute archive member: $url ($member)\n" if $member =~ m{\A/};
+        die "Invalid archive member name in $url\n"
+          if $member =~ /[\0\r]/;
+        die "Absolute archive member: $url ($member)\n"
+          if $member =~ m{\A/};
         my $clean = $member;
-        $clean =~ s{\A\./}{};
+        $clean =~ s{\A(?:\./)+}{};
         next if $clean eq '' || $clean eq '.';
         die "Unsafe archive member: $url ($member)\n"
           if $clean =~ m{(?:\A|/)\.{1,2}(?:/|$)} || $clean =~ m{//};
@@ -256,7 +258,16 @@ for my $record (@sources) {
     die "Cache entry is a symbolic link: $archive\n" if -l $archive;
     if ( !-e $archive ) {
         die "Missing cached archive: $digest ($url)\n" if $offline;
-        run( 'ftp', '-o', "$unpack/download", $url );
+        my $downloaded = 0;
+        for my $attempt ( 1 .. 3 ) {
+            my $status = system( 'ftp', '-o', "$unpack/download", $url );
+            if ( $status == 0 ) {
+                $downloaded = 1;
+                last;
+            }
+            sleep 5 if $attempt < 3;
+        }
+        die "ftp failed for $url\n" unless $downloaded;
         verify_hash( "$unpack/download", $digest );
         my $file;
         ( $file, $pending ) = tempfile( '.download.XXXXXXXXXX', DIR => $cache );
@@ -302,9 +313,11 @@ for my $record (@sources) {
 # cannot make context matching depend on the source platform.
 run(
     'find',  $tree, '-type', 'f',        '(',  '-name',
-    '*.hs',  '-o',  '-name', '*.cabal',  '-o', '-name',
-    '*.sql', '-o',  '-name', '*.h',      '-o', '-name',
-    '*.c',   ')',   '-exec', 'dos2unix', '-q', '{}',
+    '*.hs',    '-o', '-name', '*.hsc',    '-o', '-name',
+    '*.cabal', '-o', '-name', '*.project', '-o', '-name',
+    '*.sql',   '-o', '-name', '*.h',      '-o', '-name',
+    '*.c',     '-o', '-name', '*.py',     '-o', '-name',
+    '*.T',     ')',  '-exec', 'dos2unix', '-q', '{}',
     '+'
 );
 
@@ -350,7 +363,9 @@ for my $group ( entries($patches) ) {
         my $applied = close $output;
         print $log;
         die "Patch failed or applied with an offset: $profile/$group/$name\n"
-          unless $applied && $log !~ /offset|fuzz/i;
+          unless $applied
+          && $log !~ /offset|fuzz/i
+          && $log !~ /FAILED|Reversed/i;
     }
 }
 

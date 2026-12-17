@@ -77,6 +77,34 @@ sub write_file {
 # Bind artifacts to the requested OpenBSD target and channel. The build itself
 # must remain unprivileged so build products and temporary files are never owned
 # by root; release publication later expects regular, readable artifacts.
+my $project = dirname($RealBin);
+my %versions;
+{
+    open my $versions_file, '<:raw', "$project/sources/versions.tsv"
+      or die "open sources/versions.tsv: $!\n";
+    while (<$versions_file>) {
+        chomp;
+        my ( $key, $value, @extra ) = split /\t/, $_, -1;
+        die "Invalid sources/versions.tsv record\n"
+          unless !@extra
+          && defined $value
+          && $key =~ /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
+          && $value =~ /\A[0-9][A-Za-z0-9._-]*\z/;
+        die "Duplicate version key: $key\n" if exists $versions{$key};
+        $versions{$key} = $value;
+    }
+    close $versions_file or die "close sources/versions.tsv: $!\n";
+}
+for my $key (qw(simplex ghc cabal-install openbsd-stable)) {
+    die "Missing $key in sources/versions.tsv\n" unless defined $versions{$key};
+}
+my $version             = $versions{simplex};
+my $expected_ghc        = $versions{ghc};
+my $expected_cabal      = $versions{'cabal-install'};
+my $stable_release      = $versions{'openbsd-stable'};
+my $offline_build       = $ENV{SIMPLEX_OFFLINE} // 0;
+die "SIMPLEX_OFFLINE must be 0 or 1\n" unless $offline_build =~ /\A[01]\z/;
+
 die "OpenBSD is required\n"                   unless $^O eq 'openbsd';
 die "Run the build as an unprivileged user\n" unless $< != 0 && $> != 0;
 my $arch = capture('machine');
@@ -92,8 +120,9 @@ if ( $channel eq 'current' ) {
       unless $kernel_line =~ /\AOpenBSD \S+-current /;
 }
 else {
-    die "An OpenBSD 8.0 release or stable kernel is required\n"
-      unless $release eq '8.0' && $kernel_line =~ /\AOpenBSD 8\.0(?:-stable)? /;
+    die "An OpenBSD $stable_release release or stable kernel is required\n"
+      unless $release eq $stable_release
+      && $kernel_line =~ /\AOpenBSD \Q$stable_release\E(?:-stable)? /;
 }
 
 # Resolve a required tool from the scrubbed PATH set at startup so a
@@ -124,11 +153,11 @@ for my $tool (qw(ghc cabal)) {
       unless dirname($found) eq $toolchain_bin;
 }
 my $toolchain_ghc_version = capture( 'ghc', '--numeric-version' );
-die "Private toolchain GHC 9.14.2 is required, found $toolchain_ghc_version\n"
-  unless $toolchain_ghc_version eq '9.14.2';
+die "Private toolchain GHC $expected_ghc is required, found $toolchain_ghc_version\n"
+  unless $toolchain_ghc_version eq $expected_ghc;
 my $toolchain_cabal_version = capture( 'cabal', '--numeric-version' );
-die "Private toolchain cabal-install 3.16.1.0 is required, found $toolchain_cabal_version\n"
-  unless $toolchain_cabal_version eq '3.16.1.0';
+die "Private toolchain cabal-install $expected_cabal is required, found $toolchain_cabal_version\n"
+  unless $toolchain_cabal_version eq $expected_cabal;
 
 # PostgreSQL builds link the libpq from the official postgresql-client package
 # through libpq's pkg-config provider; fail early if its metadata is absent.
@@ -140,7 +169,6 @@ for my $backend (@backends) {
 
 make_path($output);
 $output = abs_path($output) // die "Cannot resolve output directory: $output\n";
-my $project = dirname($RealBin);
 
 # Build a sorted SHA-256 inventory of license and notice files in a prepared
 # source tree. Paths are relative to the tree root and prefixed by the profile
@@ -208,7 +236,6 @@ sub source_digest {
     die "Missing $profile/$target in sources/$profile.tsv\n";
 }
 
-my $version = '7.2.0.0';
 
 # Track temporary trees and output lock directories so die() and signals still
 # clean up partially built variants. Helper children exit with POSIX::_exit so
@@ -226,6 +253,12 @@ END {
 }
 $SIG{$_} = sub { die "Interrupted\n" }
   for qw(HUP INT TERM);
+sub file_digest {
+    my ($path) = @_;
+    return Digest::SHA->new(256)->addfile( open_read($path) )->hexdigest;
+}
+
+my %hackage_manifests;
 my $cwd = getcwd() // die "Cannot resolve build directory: $!\n";
 
 # Each backend is an independent variant. Chat selects SQLite or PostgreSQL at
@@ -253,8 +286,11 @@ for my $backend (@backends) {
     # Drop host Cabal, GHC, pkg-config, loader, and XDG overrides so only the
     # selected OpenBSD packages and the isolated work tree affect the build.
     delete @ENV{
-        qw(CABAL_CONFIG GHC_ENVIRONMENT GHC_PACKAGE_PATH PKG_CONFIG_PATH PKG_CONFIG_LIBDIR
-          PKG_CONFIG_SYSROOT_DIR LD_PRELOAD LD_LIBRARY_PATH XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME)
+        qw(CABAL_CONFIG CABAL_DIR CABAL_STORE_DIR CABAL_BUILDDIR CABAL_PROJECT
+          GHC_ENVIRONMENT GHC_PACKAGE_PATH GHC_TOP_DIR GHC_CHARENC
+          CC CXX CFLAGS CXXFLAGS CPPFLAGS LDFLAGS CPATH LIBRARY_PATH
+          PKG_CONFIG PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR
+          LD_PRELOAD LD_LIBRARY_PATH XDG_CACHE_HOME XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME)
     };
 
     # Official OpenBSD packages install libpq.pc under /usr/local/lib/pkgconfig;
@@ -290,8 +326,14 @@ for my $backend (@backends) {
         local $ENV{CABAL_DIR} = "$work/cabal-$profile-$backend";
         make_path( $ENV{CABAL_DIR} );
         chdir "$tree/main" or die "chdir $tree/main: $!\n";
-        run( 'cabal', 'update' );
-        run( 'cabal', 'v2-build', "-j$jobs", map { "exe:$_" } @programs );
+        if ($offline_build) {
+            run( 'cabal', 'v2-build', '--offline', "-j$jobs",
+                map { "exe:$_" } @programs );
+        }
+        else {
+            run( 'cabal', 'update' );
+            run( 'cabal', 'v2-build', "-j$jobs", map { "exe:$_" } @programs );
+        }
         my @binaries =
           map { [ $_, capture( 'cabal', 'list-bin', "exe:$_" ) ] } @programs;
         for my $entry (@binaries) {
@@ -340,16 +382,28 @@ for my $backend (@backends) {
 
             # Execute the packaged binary directly (no shell) and require it to
             # report the expected release version.
+            my $version_stderr = "$work/$program.version.stderr";
             my $pid = open my $stream, '-|';
             die "fork $program: $!\n" unless defined $pid;
             if ( $pid == 0 ) {
-                open STDERR, '>&', \*STDOUT or POSIX::_exit(126);
+                open STDERR, '>', $version_stderr or POSIX::_exit(126);
                 exec {$binary} $binary, '--version' or POSIX::_exit(127);
             }
             my $reported = do { local $/; <$stream> // '' };
-            close $stream or die "$program --version failed (status $?)\n";
-            die "Unexpected version reported by $program\n"
-              if index( $reported, $version ) < 0;
+            my $closed = close $stream;
+            my $status = $?;
+            my $stderr = '';
+            if ( -f $version_stderr ) {
+                open my $err, '<:raw', $version_stderr
+                  or die "open $version_stderr: $!\n";
+                $stderr = do { local $/; <$err> // '' };
+                close $err or die "close $version_stderr: $!\n";
+            }
+            unlink $version_stderr;
+            die "$program --version failed (status $status): $stderr\n"
+              unless $closed;
+            die "Unexpected version reported by $program: $reported $stderr\n"
+              unless $reported =~ /(?<![0-9.])\Q$version\E(?![0-9.])/;
             write_file( "$metadata/$program.version",
                 $reported =~ /\n\z/ ? $reported : "$reported\n" );
         }
@@ -373,6 +427,7 @@ for my $backend (@backends) {
         # replayed without contacting Hackage.
         make_path("$source/hackage/$profile");
         my $packages = "$ENV{CABAL_DIR}/packages";
+        my @hackage;
         if ( -d $packages ) {
             find(
                 {
@@ -382,13 +437,19 @@ for my $backend (@backends) {
                         my $file = basename($_);
                         return
                           unless $file =~ /\.tar\.gz\z/ && $file !~ /index/;
-                        copy( $_, "$source/hackage/$profile/$file" )
-                          or die "copy $_: $!\n";
+                        my $dest = "$source/hackage/$profile/$file";
+                        copy( $_, $dest ) or die "copy $_: $!\n";
+                        my $digest = Digest::SHA->new(256)
+                          ->addfile( open_read($dest) )->hexdigest;
+                        push @hackage, "$digest  $file\n";
                     }
                 },
                 $packages
             );
         }
+        write_file( "$source/hackage/$profile/SHA256SUMS", join '', sort @hackage );
+        $hackage_manifests{$profile} = file_digest(
+            "$source/hackage/$profile/SHA256SUMS" );
         chdir $cwd or die "chdir $cwd: $!\n";
 
         # Drop per-profile work and store trees before preparing the next
@@ -417,7 +478,7 @@ for my $backend (@backends) {
         'cp', '-R',
         (
             map { "$project/$_" }
-              qw(sources patches scripts man rc.d docs README.md AGENTS.md)
+              qw(sources patches scripts tests man rc.d docs README.md AGENTS.md)
         ),
         $source
     );
@@ -474,6 +535,8 @@ for my $backend (@backends) {
             "Toolchain GHC source SHA256: $ghc_digest",
             "Toolchain cabal-install commit: $cabal_commit",
             "Toolchain cabal-install source SHA256: $cabal_digest",
+            "Hackage chat package manifest SHA256: $hackage_manifests{chat}",
+            "Hackage mq package manifest SHA256: $hackage_manifests{mq}",
             @packages )
           . "\n"
     );

@@ -1,0 +1,49 @@
+---
+name: Build private OpenBSD toolchain
+description: Boot an OpenBSD guest, build and package the private toolchain, and upload it as a workflow artifact.
+inputs:
+  channel:
+    description: OpenBSD channel (stable or current)
+    required: true
+  arch:
+    description: Guest architecture (amd64 or arm64)
+    required: true
+  artifact_name:
+    description: Workflow artifact name for the packaged toolchain
+    required: true
+runs:
+  using: composite
+  steps:
+    # v1.4.9
+    - name: Boot the OpenBSD VM
+      uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
+      with:
+        release: "8.0"
+        arch: x86_64
+        sync: scp
+        copyback: true
+        cpu: 3
+        mem: 8192
+        disable-cache: true
+    - name: Prepare the selected channel and reboot
+      shell: bash
+      env:
+        CHANNEL: ${{ inputs.channel }}
+      run: perl scripts/run-in-guest.pl upgrade "$CHANNEL"
+    - name: Verify the guest after reboot
+      shell: bash
+      env:
+        CHANNEL: ${{ inputs.channel }}
+      run: perl scripts/run-in-guest.pl check "$CHANNEL"
+    - name: Build, validate, and package toolchain in OpenBSD
+      shell: bash
+      env:
+        CHANNEL: ${{ inputs.channel }}
+        ARCH: ${{ inputs.arch }}
+      run: perl scripts/run-in-guest.pl toolchain-build "$CHANNEL" "$ARCH"
+    # v7.0.2
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+      with:
+        name: ${{ inputs.artifact_name }}
+        path: out/
+        if-no-files-found: error

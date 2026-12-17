@@ -43,6 +43,9 @@ The GHC build keeps OpenBSD's linker/RTS port flags from `lang/ghc`:
 
 SimpleX snapshots are pinned at Chat `0777fb0d` (with its upstream-declared
 vendored SimpleXMQ `ab2e289d`) and standalone SimpleXMQ `63690e6c`.
+`scripts/check-manifests.pl` permits the known `patch-simplexmq_cabal` offset
+difference and the standalone `patch-cabal_project` extra file, and rejects
+other divergence between both series.
 Their upstream code targets GHC 9.14 (`data` namespace specifiers, `base-4.22`
 bounds, and related syntax). The previous OpenBSD build used the GHC 9.10.3
 package from ports and carried compatibility patches for GHC 9.10. With the
@@ -64,13 +67,16 @@ The resulting series contains:
 - 16 Chat main patches (`patches/chat/main`), including the functional
   controller/terminal/cancellation fixes, schema snapshot update, and test
   timing/cleanup patches. The GHC 9.10 namespace-only patches were removed.
-- 47 vendored SimpleXMQ patches (`patches/chat/simplexmq`), identical to the
-  standalone MQ series except that the standalone series also has its own
+- 47 vendored SimpleXMQ patches (`patches/chat/simplexmq`), of which 46 are
+  identical to the standalone MQ series; `patch-simplexmq_cabal` differs by a
+  line offset because Chat's vendored SimpleXMQ pin is still `ab2e289d` while
+  standalone MQ is `63690e6c`, and the standalone series has its own
   `patch-cabal_project`.
 - 48 standalone MQ patches (`patches/mq/main`).
 
-Both profiles also retain six dependency group patches each
-(`direct-sqlcipher`, `entropy`, `network`, `unix-time`, and `warp`). In total,
+Both profiles also retain six dependency patch files across five groups
+(`direct-sqlcipher`, `entropy`, `network`, `unix-time` with two files, and
+`warp`). In total,
 all 69 Chat patch files and 54 MQ patch files were replayed from fresh pinned
 upstream extractions with zero fuzz and offsets for both SQLite and PostgreSQL
 profiles, together with the 11 toolchain patches. The replayed patch trees are

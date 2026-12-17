@@ -24,6 +24,19 @@ case "$arch" in amd64 | arm64) ;; *) exit 2 ;; esac
 
 build_home=/home/simplexbuild
 
+# Reject symlinks in files copied from the checkout before handing them to the
+# builder account.
+for path in scripts sources patches tests man rc.d docs README.md AGENTS.md; do
+    [ ! -L "$path" ] || {
+        print -u2 -- "Refusing symlinked input: $path"
+        exit 1
+    }
+done
+if find scripts sources patches man rc.d docs -type l -print | grep -q .; then
+    print -u2 -- "Refusing symlinks inside input directories"
+    exit 1
+fi
+
 set --
 if [ "$channel" = current ]; then set -- -Dsnap; fi
 if [ "$stage" = build ]; then
@@ -41,20 +54,29 @@ pkg_add "$@"
 
 id simplexbuild >/dev/null 2>&1 ||
     useradd -m -s /bin/ksh -L pbuild simplexbuild
-cp -R scripts sources patches man rc.d docs README.md AGENTS.md "$build_home/"
+rm -rf "$build_home/artifact" "$build_home/out" "$build_home/toolchain" \
+    "$build_home/toolchain-work" "$build_home/validated-toolchain" \
+    "$build_home/validate-work"
+cp -RPp scripts sources patches tests man rc.d docs README.md AGENTS.md "$build_home/"
 
 if [ "$stage" = build ]; then
     chown -R simplexbuild "$build_home"
     su -l simplexbuild -c "cd '$build_home' && env TOOLCHAIN_CHANNEL='$channel' TOOLCHAIN_ARCH='$arch' TOOLCHAIN_PREFIX='$build_home/toolchain' TOOLCHAIN_WORKDIR='$build_home/toolchain-work' TOOLCHAIN_CACHE='$build_home/toolchain-cache' TOOLCHAIN_OUTPUT='$build_home/out' GHC_BUILD_JOBS='2' CABAL_BUILD_JOBS='2' sh -c 'sh scripts/build-toolchain.sh && sh scripts/validate-toolchain.sh && sh scripts/package-toolchain.sh'"
     mkdir -p out
-    cp "$build_home"/out/toolchain-openbsd-* out/
+    rm -f out/toolchain-openbsd-*
+    set -- "$build_home"/out/toolchain-openbsd-*.tar.gz
+    [ "$#" -eq 1 ] && [ -f "$1" ] || {
+        print -u2 -- "Expected exactly one packaged toolchain archive"
+        exit 1
+    }
+    cp "$1" "$1.sha256" out/
 else
     [ -d toolchain ] || {
         print -u2 -- "Missing toolchain artifact directory"
         exit 1
     }
     mkdir -p "$build_home/artifact"
-    cp -R toolchain/. "$build_home/artifact/"
+    cp -RPp toolchain/. "$build_home/artifact/"
     chown -R simplexbuild "$build_home"
-    su -l simplexbuild -c "cd '$build_home/artifact' && set -- *.sha256 && [ \"\$#\" -eq 1 ] && sha256 -C \"\$1\" && mkdir -p '$build_home/validated-toolchain' && tar -xzf toolchain-*.tar.gz -C '$build_home/validated-toolchain' && cd '$build_home' && env TOOLCHAIN_CHANNEL='$channel' TOOLCHAIN_ARCH='$arch' TOOLCHAIN_PREFIX='$build_home/validated-toolchain' TOOLCHAIN_WORKDIR='$build_home/validate-work' TOOLCHAIN_CACHE='$build_home/toolchain-cache' sh scripts/validate-toolchain.sh"
+    su -l simplexbuild -c "cd '$build_home' && env TOOLCHAIN_CHANNEL='$channel' TOOLCHAIN_ARCH='$arch' TOOLCHAIN_PREFIX='$build_home/validated-toolchain' TOOLCHAIN_WORKDIR='$build_home/validate-work' TOOLCHAIN_CACHE='$build_home/toolchain-cache' sh -c 'sh scripts/restore-toolchain.sh "$build_home/artifact" "$build_home/validated-toolchain" && sh scripts/validate-toolchain.sh'"
 fi

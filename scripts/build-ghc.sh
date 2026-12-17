@@ -21,27 +21,24 @@ done
 check_bootstrap_ghc
 
 source_tree="$TOOLCHAIN_WORKDIR/source/ghc"
+check_prepared_info
 [ -d "$source_tree" ] ||
     die "Missing prepared GHC source tree; run bootstrap-toolchain.sh first"
-[ -f "$TOOLCHAIN_WORKDIR/prepared.info" ] ||
-    die "Missing prepared.info; run bootstrap-toolchain.sh first"
 [ ! -e "$TOOLCHAIN_PREFIX" ] && [ ! -L "$TOOLCHAIN_PREFIX" ] ||
     die "Toolchain prefix already exists: $TOOLCHAIN_PREFIX"
+lock="$TOOLCHAIN_PREFIX.lock"
+mkdir "$lock" 2>/dev/null || die "Toolchain prefix is locked: $lock"
+stage=
+cleanup_stage() {
+    [ -z "$stage" ] || rm -rf "$stage"
+    rmdir "$lock" 2>/dev/null || true
+}
+trap cleanup_stage EXIT HUP INT TERM
 
 # The bootstrap script must consume only the verified tarballs staged by
 # prepare-toolchain.pl. Every Hadrian dependency must already be present.
 tarballs="$source_tree/_build/tarballs"
-[ -d "$tarballs" ] || die "Missing prepared bootstrap tarballs: $tarballs"
-missing=
-while IFS= read -r destination; do
-    case $destination in
-    hadrian/*)
-        name=${destination#hadrian/}
-        [ -f "$tarballs/$name" ] || missing="$missing $name"
-        ;;
-    esac
-done <"$script_dir/../sources/bootstrap.tsv"
-[ -z "$missing" ] || die "Missing Hadrian bootstrap tarballs:$missing"
+verify_bootstrap_tarballs hadrian "$tarballs"
 
 cd "$source_tree"
 TMPDIR=$TOOLCHAIN_WORKDIR/tmp
@@ -71,6 +68,8 @@ http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \
     python3 hadrian/bootstrap/bootstrap.py --no-archive \
     -w "$(command -v ghc)" \
     -d hadrian/bootstrap/plan-bootstrap-9_10_3.json
+
+verify_bootstrap_tarballs hadrian "$tarballs"
 
 env -i \
     PATH="$PATH" \
@@ -103,10 +102,6 @@ bindist=$1
 prefix_parent=$(dirname "$TOOLCHAIN_PREFIX")
 mkdir -p "$prefix_parent"
 stage="$TOOLCHAIN_PREFIX.stage.$$"
-cleanup_stage() {
-    rm -rf "$stage"
-}
-trap cleanup_stage EXIT HUP INT TERM
 mkdir "$stage"
 cp -RPp "$bindist/bin" "$bindist/lib" "$stage/"
 for extra in share docs man; do
@@ -115,7 +110,11 @@ for extra in share docs man; do
     fi
 done
 mkdir -p "$stage/share/simplex-toolchain"
+[ ! -e "$TOOLCHAIN_PREFIX" ] && [ ! -L "$TOOLCHAIN_PREFIX" ] ||
+    die "Toolchain prefix appeared while building: $TOOLCHAIN_PREFIX"
 mv "$stage" "$TOOLCHAIN_PREFIX"
+stage=
+rmdir "$lock" || die "Cannot release toolchain lock: $lock"
 trap - EXIT HUP INT TERM
 
 installed_version=$("$TOOLCHAIN_PREFIX/bin/ghc" --numeric-version)

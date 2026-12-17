@@ -7,7 +7,7 @@ set -eu
 # Installs official packages for the requested backend, restores the packaged
 # private GHC 9.14.2 and cabal-install 3.16.1.0 toolchain produced by the
 # workflow's toolchain job into the unprivileged simplexbuild account, copies
-# the repository inputs listed below (scripts, sources, patches, man, rc.d,
+# the repository inputs listed below (scripts, sources, patches, tests, man, rc.d,
 # docs, README, AGENTS) into that account, validates the toolchain, runs
 # scripts/build.pl there, and flattens the resulting variant files into out/
 # for upload-artifact. No OpenBSD ghc or cabal-install package is installed.
@@ -38,20 +38,48 @@ pkg_add "$@"
 id simplexbuild >/dev/null 2>&1 ||
     useradd -m -s /bin/ksh -L pbuild simplexbuild
 build_home=/home/simplexbuild
-cp -R scripts sources patches man rc.d docs README.md AGENTS.md "$build_home/"
+for path in scripts sources patches tests man rc.d docs README.md AGENTS.md; do
+    [ ! -L "$path" ] || {
+        print -u2 -- "Refusing symlinked input: $path"
+        exit 1
+    }
+done
+if find scripts sources patches man rc.d docs -type l -print | grep -q .; then
+    print -u2 -- "Refusing symlinks inside input directories"
+    exit 1
+fi
+rm -rf "$build_home/artifact" "$build_home/out" "$build_home/toolchain" \
+    "$build_home/validate-work"
+cp -RPp scripts sources patches tests man rc.d docs README.md AGENTS.md "$build_home/"
 [ -d toolchain ] || {
     print -u2 -- "Missing packaged toolchain artifact directory"
     exit 1
 }
 mkdir -p "$build_home/artifact"
-cp -R toolchain/. "$build_home/artifact/"
+cp -RPp toolchain/. "$build_home/artifact/"
 chown -R simplexbuild "$build_home"
 # Verify the archive checksum, restore the relocatable prefix under the
 # unprivileged account, validate the compiler and package manager, then build
 # SimpleX using only that private toolchain. BUILD_JOBS=1 keeps large Chat
 # modules within guest RAM.
-su -l simplexbuild -c "cd '$build_home/artifact' && set -- *.sha256 && [ \"\$#\" -eq 1 ] && sha256 -C \"\$1\" && mkdir -p '$build_home/toolchain' && tar -xzf toolchain-*.tar.gz -C '$build_home/toolchain' && cd '$build_home' && env TOOLCHAIN_PREFIX='$build_home/toolchain' TOOLCHAIN_WORKDIR='$build_home/validate-work' TOOLCHAIN_CACHE='$build_home/toolchain-cache' sh scripts/validate-toolchain.sh && env TOOLCHAIN_PREFIX='$build_home/toolchain' BUILD_JOBS=1 perl scripts/build.pl $channel out $backend"
-# Flatten each variant directory so upload-artifact receives the three assets
-# directly in out/, matching publish.pl's per-artifact layout.
+su -l simplexbuild -c "cd '$build_home' && env TOOLCHAIN_PREFIX='$build_home/toolchain' TOOLCHAIN_WORKDIR='$build_home/validate-work' TOOLCHAIN_CACHE='$build_home/toolchain-cache' sh -c 'sh scripts/restore-toolchain.sh "$build_home/artifact" "$build_home/toolchain" && sh scripts/validate-toolchain.sh' && env TOOLCHAIN_PREFIX='$build_home/toolchain' BUILD_JOBS=1 perl scripts/build.pl $channel out $backend"
+# For a single backend flatten the variant directory so upload-artifact receives
+# the three assets directly in out/, matching publish.pl's per-artifact layout.
+# For the local "all" mode preserve one subdirectory per variant.
+rm -rf out
 mkdir out
-cp "$build_home"/out/simplex-*/* out/
+if [ "$backend" = all ]; then
+    for dir in "$build_home"/out/simplex-*; do
+        [ -d "$dir" ] || exit 1
+        name=$(basename "$dir")
+        mkdir -p "out/$name"
+        cp "$dir"/* "out/$name/"
+    done
+else
+    set -- "$build_home"/out/simplex-*
+    [ "$#" -eq 1 ] && [ -d "$1" ] || {
+        print -u2 -- "Expected exactly one SimpleX variant directory"
+        exit 1
+    }
+    cp "$1"/* out/
+fi

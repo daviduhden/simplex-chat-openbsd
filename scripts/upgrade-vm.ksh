@@ -12,7 +12,7 @@ set -eu
 [ "$(id -u)" -eq 0 ] && [ "$(uname -s)" = OpenBSD ] || exit 1
 case "$1" in stable | current) ;; *) exit 2 ;; esac
 umask 077
-mkdir /root/.simplex-upgrade
+mkdir -p /root/.simplex-upgrade
 # Record the previous boot time so the post-reboot check can prove a new boot.
 sysctl -n kern.boottime >/root/.simplex-upgrade/boottime
 # The builder image starts /usr/libexec/reorder_kernel in the background on
@@ -24,7 +24,7 @@ while pgrep -U 0 -qxf '/bin/ksh .*reorder_kernel$'; do
 		echo "reorder_kernel did not finish within 300 seconds" >&2
 		exit 1
 	}
-	waited=$((waited + 2))
+	((waited += 2))
 	sleep 2
 done
 case "$1" in

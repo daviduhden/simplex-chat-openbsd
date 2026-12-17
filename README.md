@@ -13,8 +13,10 @@ Two build variants are produced for each channel and architecture:
   memory and append-only store-log storage and are built without PostgreSQL.
 - `postgresql`: Chat is compiled with PostgreSQL storage instead of
   SQLite/SQLCipher. The servers support memory and store-log storage and can
-  optionally use PostgreSQL for queue, message, or file metadata storage at
-  runtime.
+  optionally use PostgreSQL for queue and message storage together
+  (`store_queues = database` and `store_messages = database`), or for file
+  metadata storage at runtime. Upstream rejects mixing one database store
+  with one memory/journal store.
 
 Chat selects its storage backend at compile time, so the two Chat executables
 are independent variants. The standalone server PostgreSQL variant keeps all
@@ -32,10 +34,15 @@ channels.
 SimpleX is built with a private GHC 9.14.2 and cabal-install 3.16.1.0
 toolchain pinned in `sources/ghc.tsv`, `sources/cabal-install.tsv`,
 `sources/bootstrap.tsv`, and `sources/toolchain.tsv`, with adapted OpenBSD
-patches in `patches/ghc` and `patches/cabal-install`. The OpenBSD GHC 9.10.3
-package is used only as the bootstrap compiler; the final toolchain is
+patches in `patches/ghc` and `patches/cabal-install`. Pinned versions and the
+OpenBSD release are centralized in `sources/versions.tsv`. The OpenBSD GHC
+9.10.3 package is used only as the bootstrap compiler; the final toolchain is
 installed only under `TOOLCHAIN_PREFIX`. No GHCup, global install, or unpinned
-download is used. See [docs/toolchain.md](docs/toolchain.md),
+download is used for the toolchain sources. SimpleX project dependencies are
+resolved by Cabal subject to the dated `index-state` in each `cabal.project`;
+see [docs/reproducibility.md](docs/reproducibility.md) for the remaining
+network and environment assumptions and for `SIMPLEX_OFFLINE=1`. See
+[docs/toolchain.md](docs/toolchain.md),
 [docs/bootstrap.md](docs/bootstrap.md),
 [docs/openbsd-patches.md](docs/openbsd-patches.md), and
 [docs/reproducibility.md](docs/reproducibility.md).
@@ -51,7 +58,9 @@ sh scripts/validate-toolchain.sh
 TOOLCHAIN_OUTPUT="$HOME/toolchain-out" sh scripts/package-toolchain.sh
 ```
 
-The toolchain scripts honor `TOOLCHAIN_PREFIX`, `TOOLCHAIN_WORKDIR`,
+`package-toolchain.sh` refuses to package a prefix until
+`validate-toolchain.sh` has written a current validation marker. The toolchain
+scripts honor `TOOLCHAIN_PREFIX`, `TOOLCHAIN_WORKDIR`,
 `TOOLCHAIN_CACHE`, `TOOLCHAIN_OUTPUT`, `TOOLCHAIN_CHANNEL`,
 `TOOLCHAIN_ARCH`, `TOOLCHAIN_OFFLINE`, `GHC_BUILD_JOBS`, `CABAL_BUILD_JOBS`,
 and `KEEP_BUILD_DIR`. A packaged archive can also be checksum-verified and
@@ -138,10 +147,13 @@ no automatic push, pull request, schedule, or workflow-run triggers. The
 `Build private OpenBSD toolchain` workflow builds, validates, and packages the
 private GHC 9.14.2 and cabal-install 3.16.1.0 toolchain for the stable and
 current amd64 guests, then validates the packaged archive in fresh guests.
-`Build native OpenBSD binaries` first runs a per-channel toolchain preparation
-job, restores that archived toolchain into each build guest's unprivileged
-private prefix, validates it, and builds the four SimpleX variants without
-installing `ghc` or `cabal-install` packages.
+`Build native OpenBSD binaries` first runs a `preflight` job with static
+validation, script tests, and optional early tag validation, then a
+per-channel toolchain preparation job, restores that archived toolchain into
+each build guest's unprivileged private prefix, validates it, and builds the
+four SimpleX variants without installing `ghc` or `cabal-install` packages.
+The toolchain build steps are shared through the local composite action
+`.github/actions/build-toolchain/action.yml`.
 
 The stable variants apply `syspatch`. The -current variants install a snapshot
 with `sysupgrade`. All jobs verify the kernel after reboot and build as an
@@ -175,7 +187,9 @@ does not already exist. Each action reference is pinned to a full commit ID.
    revisions. Both the Chat and standalone MQ builds retain the upstream
    `cabal.project` index state of 2026-11-28. The PostgreSQL packages enable
    libpq's pkg-config provider on OpenBSD.
-4. Replay the toolchain and SimpleX series against fresh extractions. On
+4. Run `sh scripts/check-static.sh` (and `STRICT_TOOLS=1 sh scripts/check-static.sh` when `shellcheck` and `actionlint` are installed) before replaying or building.
+
+   Replay the toolchain and SimpleX series against fresh extractions. On
    OpenBSD, use caches you control with entries named by their SHA-256 digest.
    The toolchain inputs and adapted bootstrap plan are replayed first:
 

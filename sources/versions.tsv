@@ -1,0 +1,5 @@
+simplex	7.2.0.0
+ghc	9.14.2
+ghc-bootstrap	9.10.3
+cabal-install	3.16.1.0
+openbsd-stable	8.0

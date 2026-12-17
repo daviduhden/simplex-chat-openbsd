@@ -17,7 +17,20 @@ clean_toolchain_env
 for tool in python3 install; do
     require_tool "$tool"
 done
-check_toolchain_tools
+check_ghc_tool
+check_prepared_info
+lock="$TOOLCHAIN_PREFIX.lock"
+mkdir "$lock" 2>/dev/null || die "Toolchain prefix is locked: $lock"
+bin_tmp=
+man_tmp=
+manpage=
+cleanup_install() {
+    [ -z "$bin_tmp" ] || rm -f "$bin_tmp"
+    [ -z "$man_tmp" ] || rm -f "$man_tmp"
+    [ -z "$manpage" ] || rm -f "$manpage"
+    rmdir "$lock" 2>/dev/null || true
+}
+trap cleanup_install EXIT HUP INT TERM
 
 source_tree="$TOOLCHAIN_WORKDIR/source/cabal-install"
 [ -d "$source_tree" ] ||
@@ -28,17 +41,7 @@ source_tree="$TOOLCHAIN_WORKDIR/source/cabal-install"
     die "Missing cabal-install bootstrap script"
 
 tarballs="$source_tree/_build/tarballs"
-[ -d "$tarballs" ] || die "Missing prepared bootstrap tarballs: $tarballs"
-missing=
-while IFS= read -r destination; do
-    case $destination in
-    cabal-install/*)
-        name=${destination#cabal-install/}
-        [ -f "$tarballs/$name" ] || missing="$missing $name"
-        ;;
-    esac
-done <"$script_dir/../sources/bootstrap.tsv"
-[ -z "$missing" ] || die "Missing cabal-install bootstrap tarballs:$missing"
+verify_bootstrap_tarballs cabal-install "$tarballs"
 
 cd "$source_tree"
 TMPDIR=$TOOLCHAIN_WORKDIR/tmp
@@ -54,6 +57,7 @@ http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \
     -d bootstrap/openbsd.json \
     --no-archive \
     -j "$CABAL_BUILD_JOBS"
+verify_bootstrap_tarballs cabal-install "$tarballs"
 
 built_cabal="$source_tree/_build/bin/cabal"
 [ -x "$built_cabal" ] || die "Missing built cabal executable: $built_cabal"
@@ -62,14 +66,23 @@ built_version=$("$built_cabal" --numeric-version)
     die "Built cabal-install $CABAL_VERSION expected, found $built_version"
 
 mkdir -p "$TOOLCHAIN_PREFIX/bin" "$TOOLCHAIN_PREFIX/man/man1"
-install -m 755 "$built_cabal" "$TOOLCHAIN_PREFIX/bin/cabal"
 manpage="$TOOLCHAIN_WORKDIR/cabal.1"
-"$TOOLCHAIN_PREFIX/bin/cabal" man --raw >"$manpage"
-[ -s "$manpage" ] || die "cabal man --raw produced an empty manual page"
-install -m 644 "$manpage" "$TOOLCHAIN_PREFIX/man/man1/cabal.1"
 rm -f "$manpage"
-
+"$built_cabal" man --raw >"$manpage"
+[ -s "$manpage" ] || die "cabal man --raw produced an empty manual page"
+bin_tmp="$TOOLCHAIN_PREFIX/bin/.cabal.$$"
+man_tmp="$TOOLCHAIN_PREFIX/man/man1/.cabal.1.$$"
+install -m 755 "$built_cabal" "$bin_tmp"
+install -m 644 "$manpage" "$man_tmp"
+mv "$bin_tmp" "$TOOLCHAIN_PREFIX/bin/cabal"
+bin_tmp=
+mv "$man_tmp" "$TOOLCHAIN_PREFIX/man/man1/cabal.1"
+man_tmp=
+rm -f "$manpage"
+manpage=
 check_toolchain_tools
+rmdir "$lock" || die "Cannot release toolchain lock: $lock"
+trap - EXIT HUP INT TERM
 
 if [ "$KEEP_BUILD_DIR" -eq 0 ]; then
     case $source_tree in

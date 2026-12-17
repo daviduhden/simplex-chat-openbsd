@@ -21,7 +21,25 @@ check_toolchain_tools
     die "Missing toolchain metadata; run build-toolchain.sh first"
 
 output=${TOOLCHAIN_OUTPUT:-$TOOLCHAIN_WORKDIR/output}
-require_absolute_path TOOLCHAIN_OUTPUT "$output"
+output=$(canonical_path TOOLCHAIN_OUTPUT "$output") || exit 1
+case $output in
+"$TOOLCHAIN_PREFIX" | "$TOOLCHAIN_PREFIX"/*)
+    die "TOOLCHAIN_OUTPUT must not be inside TOOLCHAIN_PREFIX"
+    ;;
+esac
+marker="$TOOLCHAIN_PREFIX/share/simplex-toolchain/validated.info"
+[ -f "$marker" ] ||
+    die "Missing validation marker; run validate-toolchain.sh before packaging"
+for expected in \
+    "GHC: $GHC_VERSION" \
+    "cabal-install: $CABAL_VERSION" \
+    "Bootstrap GHC: $GHC_BOOTSTRAP_VERSION" \
+    "OpenBSD: $TOOLCHAIN_RELEASE $TOOLCHAIN_CHANNEL" \
+    "Architecture: $TOOLCHAIN_ARCH" \
+    "Build-info SHA256: $(file_sha256 "$TOOLCHAIN_PREFIX/share/simplex-toolchain/build-info.txt")"; do
+    grep -Fqx "$expected" "$marker" ||
+        die "Toolchain validation marker is stale or incomplete"
+done
 mkdir -p "$output"
 name="toolchain-openbsd-$TOOLCHAIN_RELEASE-$TOOLCHAIN_CHANNEL-$TOOLCHAIN_ARCH-ghc-$GHC_VERSION-cabal-install-$CABAL_VERSION"
 archive="$name.tar.gz"
@@ -37,7 +55,10 @@ tar -czf "$stage/$archive" -C "$TOOLCHAIN_PREFIX" .
     sha256 "$archive" >"$archive.sha256"
 )
 mv "$stage/$archive" "$output/$archive"
-mv "$stage/$archive.sha256" "$output/$archive.sha256"
+if ! mv "$stage/$archive.sha256" "$output/$archive.sha256"; then
+    rm -f "$output/$archive"
+    die "Failed to publish toolchain checksum manifest"
+fi
 rmdir "$stage"
 trap - EXIT HUP INT TERM
 

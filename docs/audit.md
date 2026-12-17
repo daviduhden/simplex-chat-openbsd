@@ -4,6 +4,9 @@
 
 | Severity | Finding | Status |
 | --- | --- | --- |
+| High | `build-cabal.sh` validated the complete toolchain before cabal-install existed, so a clean private-prefix build failed deterministically. | The bootstrap precheck now validates only GHC (and the prepared target marker); the full GHC/cabal check runs after installation. `tests/run-tests.pl` guards the ordering statically; native execution remains pending. |
+| High | Publication validation trusted manifests embedded in the artifact and did not validate linkage, license, man/rc.d, or Hackage bundle content. | `publish.pl` now compares static source-bundle inputs with the dispatched checkout, rejects extra static files, recomputes license inventory hashes, verifies Hackage `SHA256SUMS`, checks ldd backend invariants, and compares runtime/source man pages and `rc.d` files. |
+| High | No automated static checks or script tests ran before expensive VM jobs. | Added `scripts/check-static.sh`, `scripts/check-manifests.pl`, and `tests/run-tests.pl`; both manual workflows run a read-only preflight/static job, and toolchain steps are shared through a local composite action. |
 | High | SimpleX builds used OpenBSD's GHC 9.10.3 and cabal-install packages, while the pinned upstream snapshots target GHC 9.14 and needed GHC 9.10 compatibility patches. | The project now builds a private GHC 9.14.2 and cabal-install 3.16.1.0 toolchain from pinned sources with adapted OpenBSD patches and installs it only under `TOOLCHAIN_PREFIX`; the OpenBSD GHC 9.10.3 package is used only as bootstrap. `build.pl` rejects any `ghc` or `cabal` outside that prefix and records the toolchain versions and source digests. GHC 9.10-only namespace, `PatternSynonyms`, `(:<>:)`, and boot-bound patches were removed from the SimpleX series. Native OpenBSD toolchain and SimpleX builds remain pending. |
 | High | Toolchain source preparation could accept unpinned or missing bootstrap inputs or silently download during a build. | `sources/ghc.tsv`, `sources/cabal-install.tsv`, `sources/bootstrap.tsv`, and `sources/toolchain.tsv` pin every archive and Cabal revision; `prepare-toolchain.pl` verifies SHA-256 digests, archive members, symlinks, zero-fuzz/zero-offset patch replay, and that the bootstrap manifest exactly matches both pinned plans. `_build/tarballs` is prepopulated for offline bootstrap, `SOURCE_OFFLINE=1` requires a complete cache, and build jobs block bootstrap network access. |
 | Medium | Hosted GitHub workflows can run only amd64 OpenBSD guests, while the target matrix includes arm64. | The manual workflow matrices cover stable/current amd64 only. Scripts check and support amd64 and arm64, and arm64 requires an operator-provided OpenBSD host; amd64 validation is never reported as arm64 validation. |
@@ -43,25 +46,29 @@ one numbered Cabal metadata revision and the MQ manifest one; the PostgreSQL
 variants select the additional packages through separate
 `.postgresql.packages` and `.postgresql.project` files. The static review
 checked manifest structure, destinations, SHA-256 syntax, and the visible
-pins. The 26 distinct archives and two Cabal revision files (28 distinct
-SHA-256 records) were downloaded into a temporary cache and matched against
-all 43 manifest records. All three patch series then replayed against fresh
-extractions for both storage backends with zero fuzz and offsets. That
+pins. The combined SimpleX manifests contain 43 records: 40 archives and 3
+Cabal revision files, with 27 distinct archive hashes, 29 distinct SHA-256
+records overall, and 32 distinct destination+hash pairs. All 43 records were
+matched against a temporary cache. All three patch series then replayed against
+fresh extractions for both storage backends with zero fuzz and offsets. That
 replay used the host tools, so repeat it on OpenBSD with the base-system
 `tar` and `patch` before release. Comparing submodule pins with upstream
 gitlinks still requires access to the upstream Git trees. The action
 references in both manual workflows are pinned to immutable commits.
 
 The Chat main series contains 16 patches, the vendored SimpleXMQ series 47,
-and the standalone MQ series 48 (the 47 SimpleXMQ patches are identical, plus
-the standalone `cabal.project` patch). Each profile also has six dependency
-group patches (`direct-sqlcipher`, `entropy`, `network`, `unix-time`, and
-`warp`), giving 69 Chat patch files and 54 MQ patch files replayed without
-fuzz or offsets for both storage backends; the four static configure headers
-were installed verbatim. The 11 toolchain patches, 102 bootstrap records, GHC
-source and testsuite archives, and cabal-install archive were also verified
-against the pinned plans and replayed with zero fuzz and offsets. The diffs
-cover these areas.
+and the standalone MQ series 48. Of the 47 vendored patches, 46 are identical
+to the standalone series; `patch-simplexmq_cabal` differs by a line offset
+because Chat still pins its upstream-declared vendored SimpleXMQ snapshot
+`ab2e289d` while standalone MQ is `63690e6c`, and standalone MQ adds
+`patch-cabal_project`. Each profile also has six dependency patch files across
+five groups (`direct-sqlcipher`, `entropy`, `network`, `unix-time` with two
+files, and `warp`), giving 69 Chat patch files and 54 MQ patch files replayed
+without fuzz or offsets for both storage backends; the four static configure
+headers were installed verbatim. The 11 toolchain patch files and 102 bootstrap
+records, GHC source and testsuite archives, and cabal-install archive were also
+verified against the pinned plans and replayed with zero fuzz and offsets. The
+diffs cover these areas.
 
 - **Cryptography and FFI.** Both profiles follow upstream crypton 2.3,
   crypton-x509 1.11, ram 0.22, time-hourglass 0.3, TLS 2.6, and HTTP/2

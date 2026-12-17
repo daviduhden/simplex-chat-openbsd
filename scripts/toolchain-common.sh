@@ -3,9 +3,31 @@
 # toolchain scripts. This file is sourced by the bootstrap, build, validation,
 # and packaging scripts; it is not intended to be executed directly.
 
-GHC_VERSION=9.14.2
-GHC_BOOTSTRAP_VERSION=9.10.3
-CABAL_VERSION=3.16.1.0
+# Resolve the pinned versions from the repository manifest. Every caller sets
+# script_dir to its absolute directory before sourcing this file.
+if [ -z "${script_dir:-}" ]; then
+    printf '%s\n' "toolchain-common.sh requires script_dir to be set" >&2
+    exit 1
+fi
+versions_file="$script_dir/../sources/versions.tsv"
+[ -f "$versions_file" ] || {
+    printf 'Missing version manifest: %s\n' "$versions_file" >&2
+    exit 1
+}
+
+version_value() {
+    awk -F '\t' -v key="$1" '
+        $1 == key { print $2; found = 1 }
+        END { if (!found) exit 1 }
+    ' "$versions_file"
+}
+
+# shellcheck disable=SC2034
+SIMPLEX_VERSION=$(version_value simplex) || exit 1
+GHC_VERSION=$(version_value ghc) || exit 1
+GHC_BOOTSTRAP_VERSION=$(version_value ghc-bootstrap) || exit 1
+CABAL_VERSION=$(version_value cabal-install) || exit 1
+OPENBSD_STABLE_RELEASE=$(version_value openbsd-stable) || exit 1
 
 die() {
     printf '%s\n' "$*" >&2
@@ -35,6 +57,39 @@ require_absolute_path() {
     [ "$value" != / ] || die "$name must not be the filesystem root"
 }
 
+# Validate an absolute path lexically and reject "." / ".." components,
+# trailing slashes, repeated slashes, and symlinks on any existing path
+# component. Prints the canonical lexical path.
+canonical_path() {
+    name=$1
+    value=$2
+    require_absolute_path "$name" "$value"
+    perl -e '
+        my ($name, $path) = @ARGV;
+        die "$name must not contain repeated separators: $path\n"
+          if $path =~ m{//};
+        die "$name must not end with a separator: $path\n"
+          if $path =~ m{/\z};
+        my @parts;
+        for my $part (split m{/}, $path) {
+            next if $part eq "";
+            die "$name must not contain . or .. components: $path\n"
+              if $part eq "." || $part eq "..";
+            push @parts, $part;
+        }
+        die "$name must name a path below the filesystem root: $path\n"
+          unless @parts;
+        my $canonical = "/" . join("/", @parts);
+        my $current = "";
+        for my $part (@parts) {
+            $current .= "/$part";
+            die "$name must not contain a symlink component: $current\n"
+              if -l $current;
+        }
+        print $canonical;
+    ' "$name" "$value"
+}
+
 file_sha256() {
     perl -MDigest::SHA -e '
         open my $fh, "<:raw", $ARGV[0] or die "open $ARGV[0]: $!\n";
@@ -44,10 +99,14 @@ file_sha256() {
 
 clean_toolchain_env() {
     unset GHC_ENVIRONMENT GHC_PACKAGE_PATH GHC_TOP_DIR GHC_CHARENC \
-        CABAL_CONFIG CABAL_DIR CABAL_STORE_DIR CABAL_BUILDDIR \
-        PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR \
+        CABAL_CONFIG CABAL_DIR CABAL_STORE_DIR CABAL_BUILDDIR CABAL_PROJECT \
+        CABAL_HTTP_PROXY CABAL_HTTPS_PROXY \
+        PKG_CONFIG PKG_CONFIG_PATH PKG_CONFIG_LIBDIR PKG_CONFIG_SYSROOT_DIR \
+        CPATH LIBRARY_PATH CC CXX CFLAGS CXXFLAGS CPPFLAGS LDFLAGS \
+        HTTP_PROXY http_proxy HTTPS_PROXY https_proxy ALL_PROXY all_proxy \
+        NO_PROXY no_proxy \
         LD_PRELOAD LD_LIBRARY_PATH XDG_CACHE_HOME XDG_CONFIG_HOME \
-        XDG_DATA_HOME XDG_STATE_HOME || true
+        XDG_DATA_HOME XDG_STATE_HOME TMPDIR || true
     PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
     export PATH
     LC_ALL=en_US.UTF-8
@@ -59,6 +118,7 @@ clean_toolchain_env() {
 
 toolchain_env() {
     [ -n "${HOME:-}" ] || die "HOME is not set"
+    umask 077
     TOOLCHAIN_PREFIX=${TOOLCHAIN_PREFIX:-$HOME/simplex-toolchain}
     TOOLCHAIN_WORKDIR=${TOOLCHAIN_WORKDIR:-/var/tmp/simplex-toolchain-$(id -un)}
     TOOLCHAIN_CACHE=${TOOLCHAIN_CACHE:-$HOME/simplex-toolchain-cache}
@@ -66,9 +126,12 @@ toolchain_env() {
     CABAL_BUILD_JOBS=${CABAL_BUILD_JOBS:-2}
     KEEP_BUILD_DIR=${KEEP_BUILD_DIR:-0}
     TOOLCHAIN_OFFLINE=${TOOLCHAIN_OFFLINE:-0}
-    require_absolute_path TOOLCHAIN_PREFIX "$TOOLCHAIN_PREFIX"
-    require_absolute_path TOOLCHAIN_WORKDIR "$TOOLCHAIN_WORKDIR"
-    require_absolute_path TOOLCHAIN_CACHE "$TOOLCHAIN_CACHE"
+    TOOLCHAIN_PREFIX=$(canonical_path TOOLCHAIN_PREFIX "$TOOLCHAIN_PREFIX") ||
+        exit 1
+    TOOLCHAIN_WORKDIR=$(canonical_path TOOLCHAIN_WORKDIR "$TOOLCHAIN_WORKDIR") ||
+        exit 1
+    TOOLCHAIN_CACHE=$(canonical_path TOOLCHAIN_CACHE "$TOOLCHAIN_CACHE") ||
+        exit 1
     case $TOOLCHAIN_WORKDIR in
     "$TOOLCHAIN_PREFIX" | "$TOOLCHAIN_PREFIX"/*)
         die "TOOLCHAIN_WORKDIR must not be inside TOOLCHAIN_PREFIX"
@@ -77,6 +140,14 @@ toolchain_env() {
     case $TOOLCHAIN_PREFIX in
     "$TOOLCHAIN_WORKDIR" | "$TOOLCHAIN_WORKDIR"/*)
         die "TOOLCHAIN_PREFIX must not be inside TOOLCHAIN_WORKDIR"
+        ;;
+    esac
+    case $TOOLCHAIN_CACHE in
+    "$TOOLCHAIN_PREFIX" | "$TOOLCHAIN_PREFIX"/*)
+        die "TOOLCHAIN_CACHE must not be inside TOOLCHAIN_PREFIX"
+        ;;
+    "$TOOLCHAIN_WORKDIR" | "$TOOLCHAIN_WORKDIR"/*)
+        die "TOOLCHAIN_CACHE must not be inside TOOLCHAIN_WORKDIR"
         ;;
     esac
     require_integer GHC_BUILD_JOBS "$GHC_BUILD_JOBS"
@@ -121,13 +192,13 @@ toolchain_target() {
     *-current*)
         detected_channel=current
         ;;
-    "OpenBSD 8.0"*)
-        [ "$release" = 8.0 ] ||
-            die "OpenBSD 8.0 stable is required for release $release"
+    "OpenBSD $OPENBSD_STABLE_RELEASE"*)
+        [ "$release" = "$OPENBSD_STABLE_RELEASE" ] ||
+            die "OpenBSD $OPENBSD_STABLE_RELEASE stable is required for release $release"
         detected_channel=stable
         ;;
     *)
-        die "An OpenBSD 8.0 release/stable or -current kernel is required"
+        die "An OpenBSD $OPENBSD_STABLE_RELEASE release/stable or -current kernel is required"
         ;;
     esac
     TOOLCHAIN_CHANNEL=${TOOLCHAIN_CHANNEL:-$detected_channel}
@@ -145,17 +216,59 @@ check_bootstrap_ghc() {
         die "Bootstrap GHC $GHC_BOOTSTRAP_VERSION is required, found $bootstrap_version"
 }
 
-check_toolchain_tools() {
+check_ghc_tool() {
     [ -x "$TOOLCHAIN_PREFIX/bin/ghc" ] ||
         die "Missing toolchain compiler: $TOOLCHAIN_PREFIX/bin/ghc"
     [ -x "$TOOLCHAIN_PREFIX/bin/ghc-pkg" ] ||
         die "Missing toolchain ghc-pkg: $TOOLCHAIN_PREFIX/bin/ghc-pkg"
-    [ -x "$TOOLCHAIN_PREFIX/bin/cabal" ] ||
-        die "Missing toolchain cabal: $TOOLCHAIN_PREFIX/bin/cabal"
     ghc_version=$("$TOOLCHAIN_PREFIX/bin/ghc" --numeric-version)
     [ "$ghc_version" = "$GHC_VERSION" ] ||
         die "Toolchain GHC $GHC_VERSION is required, found $ghc_version"
+}
+
+check_toolchain_tools() {
+    check_ghc_tool
+    [ -x "$TOOLCHAIN_PREFIX/bin/cabal" ] ||
+        die "Missing toolchain cabal: $TOOLCHAIN_PREFIX/bin/cabal"
     cabal_version=$("$TOOLCHAIN_PREFIX/bin/cabal" --numeric-version)
     [ "$cabal_version" = "$CABAL_VERSION" ] ||
         die "Toolchain cabal-install $CABAL_VERSION is required, found $cabal_version"
+}
+
+verify_bootstrap_tarballs() {
+    consumer=$1
+    directory=$2
+    manifest="$script_dir/../sources/bootstrap.tsv"
+    [ -d "$directory" ] || die "Missing bootstrap tarball directory: $directory"
+    expected=$(awk -F '\t' -v prefix="$consumer/" '
+        index($1, prefix) == 1 { count++ }
+        END { print count + 0 }
+    ' "$manifest")
+    [ "$expected" -gt 0 ] || die "No bootstrap records for $consumer"
+    actual=$(find "$directory" -type f | wc -l | tr -d ' ')
+    [ "$actual" -eq "$expected" ] ||
+        die "Unexpected file count in $directory: expected $expected, found $actual"
+    while IFS= read -r destination; do
+        case $destination in
+        "$consumer"/*)
+            name=${destination#"$consumer"/}
+            [ -f "$directory/$name" ] ||
+                die "Missing bootstrap tarball: $directory/$name"
+            ;;
+        esac
+    done <"$manifest"
+}
+
+check_prepared_info() {
+    info="$TOOLCHAIN_WORKDIR/prepared.info"
+    [ -f "$info" ] || die "Missing prepared.info; run bootstrap-toolchain.sh first"
+    for expected in \
+        "GHC: $GHC_VERSION" \
+        "cabal-install: $CABAL_VERSION" \
+        "Bootstrap GHC: $GHC_BOOTSTRAP_VERSION" \
+        "OpenBSD: $TOOLCHAIN_RELEASE $TOOLCHAIN_CHANNEL" \
+        "Architecture: $TOOLCHAIN_ARCH"; do
+        grep -Fqx "$expected" "$info" ||
+            die "prepared.info does not match this build target: expected '$expected'"
+    done
 }

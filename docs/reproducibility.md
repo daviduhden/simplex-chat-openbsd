@@ -9,8 +9,10 @@ All downloaded inputs are declared in strict tab-separated manifests:
 - `sources/cabal-install.tsv`: cabal-install 3.16.1.0 GitHub tag archive at
   commit `8d1f5a33662be0db0654061fb53fb00e3f4417e0`, SHA-256 and codeload URL.
 - `sources/bootstrap.tsv`: every Hackage tarball and numbered Cabal revision
-  needed by both pinned bootstrap plans (102 records, including shared
-  duplicates deduplicated across Hadrian and cabal-install destinations).
+  needed by both pinned bootstrap plans (102 records, with shared packages
+  represented under both `hadrian/` and `cabal-install/` destinations).
+- `sources/versions.tsv`: shared SimpleX, GHC, bootstrap GHC, cabal-install,
+  and OpenBSD stable release versions consumed by the scripts.
 - `sources/toolchain.tsv`: toolchain versions, source digests/commits, and
   reference OpenBSD ports snapshot audit metadata.
 - `sources/chat.tsv`, `sources/mq.tsv`, and `sources/postgresql.tsv`: pinned
@@ -39,15 +41,19 @@ the same replay contract. Patch files contain normalized relative paths and
 explicit preambles describing functional intent.
 
 Both bootstrap scripts consume only the prepopulated `_build/tarballs`
-directories created by source preparation. Build jobs set invalid proxy
-environment values around the bootstrap invocations so a missing tarball
-fails rather than being downloaded. `build-toolchain.sh` records the pinned
-GHC source digest, cabal-install source digest and commit, bootstrap GHC
-version, OpenBSD release/channel, architecture, and kernel in
-`share/simplex-toolchain/build-info.txt`, and copies the manifests, adapted
-cabal-install plan, and both toolchain patch directories into the prefix before
-packaging. `package-toolchain.sh` writes an OpenBSD `sha256(1)` manifest beside
-the compressed archive.
+directories created by source preparation. Build jobs clear proxy bypass
+variables, set invalid proxy environment values around the bootstrap
+invocations, and verify the tarball inventory before and after bootstrap.
+`build-toolchain.sh` records the pinned GHC source digest, cabal-install source
+digest and commit, bootstrap GHC version, OpenBSD release/channel,
+architecture, and kernel in `share/simplex-toolchain/build-info.txt`, copies
+the manifests, versions, adapted cabal-install plan, both toolchain patch
+directories, and an `input-sha256.txt` digest list into the prefix, and writes
+`build-info.txt` before validation. `validate-toolchain.sh` writes a validation
+marker bound to the build-info digest; `package-toolchain.sh` refuses to
+package a stale or unvalidated prefix and writes an OpenBSD `sha256(1)`
+manifest beside the compressed archive. `scripts/restore-toolchain.sh` checks
+the single archive/manifest pair and safe member names before extraction.
 
 The GHC binary distribution is installed as relocatable sibling `bin/` and
 `lib/` directories with relative symlinks. Validation is repeated on a fresh
@@ -85,11 +91,22 @@ not implied by amd64 runs.
 
 ## Static validation performed
 
-The local host is Linux, not OpenBSD. Local validation covers syntax and
-static checks, Perl script compilation, shell syntax, shellcheck, actionlint,
-manifest parsing, SHA-256 verification, full source extraction, zero-fuzz and
-zero-offset patch replay for both toolchain components and both SimpleX
-profiles/backends, and parser/JSON checks for the pinned bootstrap plans. No
-GHC, cabal-install, or SimpleX build was run locally. Native GHC/cabal builds,
-OpenBSD validation, SimpleX runtime tests, and release publication must be
-reported only when those stages actually run on OpenBSD.
+The local host is Linux, not OpenBSD. `scripts/check-static.sh` runs syntax
+checks, Perl script compilation, manifest checks, and the synthetic script
+tests in `tests/run-tests.pl`; it also runs `shellcheck` and `actionlint` when
+installed (`STRICT_TOOLS=1` requires them). Manual workflows run the same
+static script in a read-only preflight job. Other local validation covers
+SHA-256 verification, full source extraction, zero-fuzz and zero-offset patch
+replay for both toolchain components and both SimpleX profiles/backends, and
+parser/JSON checks for the pinned bootstrap plans. No GHC, cabal-install, or
+SimpleX build was run locally. Native GHC/cabal builds, OpenBSD validation,
+SimpleX runtime tests, and release publication must be reported only when
+those stages actually run on OpenBSD.
+
+The SimpleX build still depends on the Cabal package index and network unless
+`SIMPLEX_OFFLINE=1` is set with a prepopulated Cabal cache. With
+`SIMPLEX_OFFLINE=1`, `build.pl` skips `cabal update` and passes `--offline` to
+Cabal. A committed freeze/index lock is still needed for complete independent
+reproduction; the current source bundle records downloaded Hackage tarballs
+and per-profile `SHA256SUMS` manifests, validated by `publish.pl` and bound to
+`build-info.txt`.

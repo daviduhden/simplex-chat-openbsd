@@ -28,8 +28,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  preflight:
+    name: Static validation and tag preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run static validation and script tests
+        shell: sh
+        run: sh scripts/check-static.sh
+      # Fail before spending VM time when publish is requested on a non-tag ref
+      # or with an unsafe tag name. Full remote tag and artifact checks still
+      # run in the explicit publish job.
+      - name: Validate publication tag
+        if: inputs.publish
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/publish.pl', '--check-tag'
+              or die "exec perl: $!";
+
   prepare-toolchain:
     name: Build private toolchain on OpenBSD ${{ matrix.channel }}
+    needs: preflight
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
@@ -41,51 +64,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      # Boot a fresh OpenBSD 8.0 amd64 guest for the private toolchain build.
-      - name: Boot the OpenBSD VM
-        # v1.4.9
-        uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
-        with:
-          release: "8.0"
-          arch: x86_64
-          sync: scp
-          copyback: true
-          cpu: 3
-          mem: 8192
-          disable-cache: true
-      - name: Prepare the selected channel and reboot
-        env:
-          CHANNEL: ${{ matrix.channel }}
-        shell: perl {0}
-        run: |
-          exec 'perl', 'scripts/run-in-guest.pl', 'upgrade', $ENV{CHANNEL}
-              or die "exec perl: $!";
-      - name: Verify the guest after reboot
-        env:
-          CHANNEL: ${{ matrix.channel }}
-        shell: perl {0}
-        run: |
-          exec 'perl', 'scripts/run-in-guest.pl', 'check', $ENV{CHANNEL}
-              or die "exec perl: $!";
-      # Build and validate GHC 9.14.2 and cabal-install 3.16.1.0 with the
-      # OpenBSD GHC 9.10.3 package only as bootstrap; package the relocatable
-      # toolchain without installing it globally.
+      # The local composite action boots the guest, runs upgrade/check and
+      # toolchain-build inside it, and uploads the packaged toolchain artifact.
       - name: Build and package private toolchain in OpenBSD
-        env:
-          CHANNEL: ${{ matrix.channel }}
-        shell: perl {0}
-        run: |
-          exec 'perl', 'scripts/run-in-guest.pl', 'toolchain-build',
-              $ENV{CHANNEL}, 'amd64'
-              or die "exec perl: $!";
-      # Artifact name encodes channel and architecture so each build job
-      # downloads exactly the toolchain matching its guest.
-      # v7.0.2
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: ./.github/actions/build-toolchain
         with:
-          name: toolchain-openbsd-${{ matrix.channel }}-amd64
-          path: out/
-          if-no-files-found: error
+          channel: ${{ matrix.channel }}
+          arch: amd64
+          artifact_name: toolchain-openbsd-${{ matrix.channel }}-amd64
 
   build:
     name: Build on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
@@ -104,14 +90,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      # Restore the toolchain built for this channel in the prepare-toolchain
-      # job. build-vm.ksh verifies its checksum and installs it only into the
-      # unprivileged builder's private prefix.
-      # v8.0.2
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: toolchain-openbsd-${{ matrix.channel }}-amd64
-          path: toolchain
       # Early context check only: publish.pl --check-tag validates the ref type
       # and tag name syntax (not remote existence or target SHA) to fail before
       # spending VM time. Full artifact and remote-tag validation runs in publish.
@@ -121,6 +99,14 @@ jobs:
         run: |
           exec 'perl', 'scripts/publish.pl', '--check-tag'
               or die "exec perl: $!";
+      # Restore the toolchain built for this channel in the prepare-toolchain
+      # job. build-vm.ksh verifies its checksum and installs it only into the
+      # unprivileged builder's private prefix.
+      # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: toolchain-openbsd-${{ matrix.channel }}-amd64
+          path: toolchain
       # Boot a fresh OpenBSD 8.0 amd64 guest. sync/copyback transfer workspace
       # files between runner and guest; cache is disabled for clean package state.
       - name: Boot the OpenBSD VM

@@ -22,15 +22,23 @@ check_bootstrap_ghc
 source_tree="$TOOLCHAIN_WORKDIR/source"
 [ ! -e "$source_tree" ] && [ ! -L "$source_tree" ] ||
     die "Prepared source tree already exists: $source_tree"
+rm -f "$TOOLCHAIN_WORKDIR/prepared.info"
 mkdir -p "$TOOLCHAIN_WORKDIR" "$TOOLCHAIN_CACHE"
-mkdir "$TOOLCHAIN_WORKDIR/tmp"
-TMPDIR=$TOOLCHAIN_WORKDIR/tmp
+tmpdir=$(mktemp -d "$TOOLCHAIN_WORKDIR/tmp.XXXXXXXX") ||
+    die "Cannot create temporary work directory"
+cleanup_tmp() {
+    rm -rf "$tmpdir"
+}
+trap cleanup_tmp EXIT HUP INT TERM
+TMPDIR=$tmpdir
 export TMPDIR
 
 SOURCE_OFFLINE=$TOOLCHAIN_OFFLINE
 export SOURCE_OFFLINE
 perl "$script_dir/prepare-toolchain.pl" \
     "$source_tree" "$TOOLCHAIN_CACHE" "$TOOLCHAIN_CHANNEL" "$TOOLCHAIN_ARCH"
+rm -rf "$tmpdir"
+trap - EXIT HUP INT TERM
 
 cat >"$TOOLCHAIN_WORKDIR/prepared.info" <<EOF
 GHC: $GHC_VERSION

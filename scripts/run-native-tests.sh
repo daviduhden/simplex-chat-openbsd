@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+
+# Optional native smoke checks for an installed private toolchain and, when
+# SIMPLEX_BIN_DIR is provided, for the built SimpleX executables. This script
+# is intentionally separate from the build jobs so operators can run extended
+# checks manually on a disposable OpenBSD guest without changing workflow
+# triggers or publication permissions.
+
+script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+# shellcheck source=scripts/toolchain-common.sh
+. "$script_dir/toolchain-common.sh"
+
+toolchain_env
+require_openbsd_user
+toolchain_target
+clean_toolchain_env
+check_toolchain_tools
+
+sh "$script_dir/validate-toolchain.sh"
+
+if [ -n "${SIMPLEX_BIN_DIR:-}" ]; then
+    require_tool ldd
+    binary_dir=$(canonical_path SIMPLEX_BIN_DIR "$SIMPLEX_BIN_DIR") || exit 1
+    [ -d "$binary_dir" ] || die "Missing SimpleX binary directory: $binary_dir"
+    for program in simplex-chat smp-server xftp-server; do
+        [ -x "$binary_dir/$program" ] ||
+            die "Missing SimpleX binary: $binary_dir/$program"
+        version=$("$binary_dir/$program" --version 2>&1)
+        printf '%s\n' "$version" |
+            grep -Eq "(^|[^0-9.])$(printf '%s' "$SIMPLEX_VERSION" | sed 's/\./\\./g')([^0-9.]|$)" ||
+            die "Unexpected version for $program: $version"
+        "$binary_dir/$program" --help >/dev/null
+        ldd "$binary_dir/$program" | grep -qiE 'not found|cannot load' &&
+            die "Unresolved library in $binary_dir/$program"
+    done
+    printf 'Native SimpleX binary smoke checks passed in %s\n' "$binary_dir"
+fi
+
+printf 'Native toolchain validation passed for %s/%s\n' \
+    "$TOOLCHAIN_CHANNEL" "$TOOLCHAIN_ARCH"

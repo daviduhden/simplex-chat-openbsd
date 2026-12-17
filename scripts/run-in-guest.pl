@@ -84,7 +84,14 @@ close $script or die "close $path: $!\n";
 # requested channel.
 if ( $stage eq 'check' ) {
     for my $attempt ( 1 .. 36 ) {
-        exit 0   if system( 'timeout', '20s', 'openbsd', $path ) == 0;
+        my $status = system( 'timeout', '20s', 'openbsd', $path );
+        exit 0 if $status == 0;
+        my $code = $status >> 8;
+        die "Guest check failed with non-retryable error (status $code)\n"
+          if $code == 2;
+        printf STDERR "Guest check attempt %d/36 failed (status %d)\n",
+          $attempt, $status
+          if $attempt < 36;
         sleep 10 if $attempt < 36;
     }
     die "Guest did not reboot into the selected OpenBSD channel\n";

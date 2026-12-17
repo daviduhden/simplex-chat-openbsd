@@ -9,6 +9,10 @@ set -eu
 # tells run-in-guest.pl to keep polling while the guest reconnects.
 [ "$#" -eq 1 ] || exit 2
 [ "$(uname -s)" = OpenBSD ]
+[ -s /root/.simplex-upgrade/boottime ] || {
+	echo "Missing /root/.simplex-upgrade/boottime" >&2
+	exit 2
+}
 before=$(cat /root/.simplex-upgrade/boottime)
 [ "$before" != "$(sysctl -n kern.boottime)" ]
 case "$1:$(sysctl -n kern.version)" in

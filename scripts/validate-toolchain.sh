@@ -31,7 +31,12 @@ grep -qx "Architecture: $TOOLCHAIN_ARCH" "$metadata" ||
     die "Toolchain metadata does not match this architecture"
 
 work="$TOOLCHAIN_WORKDIR/validate"
-[ ! -e "$work" ] || rm -rf "$work"
+[ ! -e "$work" ] && [ ! -L "$work" ] || {
+    case $work in
+    "$TOOLCHAIN_WORKDIR"/validate) rm -rf "$work" ;;
+    *) die "Refusing to remove unexpected validation path: $work" ;;
+    esac
+}
 mkdir -p "$work/home" "$work/tmp" "$work/cabal" "$work/project"
 
 PATH="$TOOLCHAIN_PREFIX/bin:$PATH"
@@ -41,9 +46,12 @@ CABAL_DIR=$work/cabal
 export PATH HOME TMPDIR CABAL_DIR
 unset GHC_PACKAGE_PATH GHC_ENVIRONMENT GHC_TOP_DIR || true
 
-ghc --numeric-version | grep -qx "$GHC_VERSION"
-cabal --numeric-version | grep -qx "$CABAL_VERSION"
-ghc-pkg --version | grep -q "$GHC_VERSION"
+[ "$(ghc --numeric-version)" = "$GHC_VERSION" ] ||
+    die "Unexpected GHC version"
+[ "$(cabal --numeric-version)" = "$CABAL_VERSION" ] ||
+    die "Unexpected cabal-install version"
+[ "$(ghc-pkg --version | awk '{print $NF}')" = "$GHC_VERSION" ] ||
+    die "Unexpected ghc-pkg version"
 libdir=$(ghc --print-libdir)
 prefix_real=$(cd -- "$TOOLCHAIN_PREFIX" && pwd -P)
 case $libdir in
@@ -76,9 +84,9 @@ main = do
 EOF
 ghc -O0 -o "$work/hello" "$work/Hello.hs"
 hello_output=$(cd "$work" && ./hello)
-printf '%s\n' "$hello_output" | grep -qx '42'
+printf '%s\n' "$hello_output" | grep -Fqx '42'
 printf '%s\n' "$hello_output" |
-    grep -q "^executablePath=$work/hello\$"
+    grep -Fqx "executablePath=$work/hello"
 
 cat >"$work/project/cabal.project" <<EOF
 packages: .
@@ -108,6 +116,24 @@ EOF
     smoke_bin=$(cabal --active-repositories=:none list-bin exe:toolchain-smoke)
     [ "$("$smoke_bin")" = cabal-smoke-ok ]
 )
+
+marker="$TOOLCHAIN_PREFIX/share/simplex-toolchain/validated.info"
+marker_tmp="$marker.tmp.$$"
+cleanup_marker() {
+    rm -f "$marker_tmp"
+}
+trap cleanup_marker EXIT HUP INT TERM
+{
+    printf 'GHC: %s\n' "$GHC_VERSION"
+    printf 'cabal-install: %s\n' "$CABAL_VERSION"
+    printf 'Bootstrap GHC: %s\n' "$GHC_BOOTSTRAP_VERSION"
+    printf 'OpenBSD: %s %s\n' "$TOOLCHAIN_RELEASE" "$TOOLCHAIN_CHANNEL"
+    printf 'Architecture: %s\n' "$TOOLCHAIN_ARCH"
+    printf 'Build-info SHA256: %s\n' "$(file_sha256 "$metadata")"
+} >"$marker_tmp"
+[ -s "$marker_tmp" ] || die "Failed to write validation marker"
+mv "$marker_tmp" "$marker"
+trap - EXIT HUP INT TERM
 
 printf 'Validated GHC %s and cabal-install %s in %s\n' \
     "$GHC_VERSION" "$CABAL_VERSION" "$TOOLCHAIN_PREFIX"

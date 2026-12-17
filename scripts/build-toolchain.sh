@@ -17,6 +17,7 @@ clean_toolchain_env
 project=$(dirname "$script_dir")
 
 sh "$script_dir/bootstrap-toolchain.sh"
+check_prepared_info
 sh "$script_dir/build-ghc.sh"
 sh "$script_dir/build-cabal.sh"
 
@@ -51,14 +52,28 @@ Kernel: $kernel_line
 GHC source SHA256: $ghc_sha
 cabal-install source SHA256: $cabal_hash
 cabal-install commit: $cabal_commit
+SimpleX version: $SIMPLEX_VERSION
 EOF
 
-cp "$project/sources/ghc.tsv" "$project/sources/cabal-install.tsv" \
-    "$project/sources/bootstrap.tsv" "$project/sources/toolchain.tsv" \
+cp "$project/sources/versions.tsv" "$project/sources/ghc.tsv" \
+    "$project/sources/cabal-install.tsv" "$project/sources/bootstrap.tsv" \
+    "$project/sources/toolchain.tsv" \
     "$project/sources/cabal-install.openbsd.json" "$metadata/"
 cp -R "$project/patches/ghc/common" "$metadata/patches/ghc-common"
 cp -R "$project/patches/cabal-install/common" \
     "$metadata/patches/cabal-install-common"
+(
+    cd "$project"
+    find sources/versions.tsv sources/ghc.tsv sources/cabal-install.tsv \
+        sources/bootstrap.tsv sources/toolchain.tsv \
+        sources/cabal-install.openbsd.json patches/ghc patches/cabal-install \
+        scripts/toolchain-common.sh scripts/bootstrap-toolchain.sh \
+        scripts/build-ghc.sh scripts/build-cabal.sh scripts/build-toolchain.sh \
+        scripts/validate-toolchain.sh scripts/package-toolchain.sh \
+        -type f -print | LC_ALL=C sort | while IFS= read -r file; do
+        printf '%s  %s\n' "$(file_sha256 "$file")" "$file"
+    done
+) >"$metadata/input-sha256.txt"
 
 if [ "$KEEP_BUILD_DIR" -eq 0 ]; then
     case $TOOLCHAIN_WORKDIR/source in
