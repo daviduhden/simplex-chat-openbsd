@@ -248,7 +248,7 @@ verify_bootstrap_tarballs() {
     actual=$(find "$directory" -type f | wc -l | tr -d ' ')
     [ "$actual" -eq "$expected" ] ||
         die "Unexpected file count in $directory: expected $expected, found $actual"
-    while IFS= read -r destination; do
+    while IFS='	' read -r destination _; do
         case $destination in
         "$consumer"/*)
             name=${destination#"$consumer"/}
