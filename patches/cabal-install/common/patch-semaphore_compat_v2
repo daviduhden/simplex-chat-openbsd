@@ -1,0 +1,125 @@
+Adapt cabal-install 3.16.1.0 to semaphore-compat 2.0 bundled with GHC 9.14.2.
+The v2 API separates server and client semaphores and passes a serialized
+SemaphoreIdentifier to GHC via -jsem.
+
+--- cabal-install/src/Distribution/Client/JobControl.hs.orig
++++ cabal-install/src/Distribution/Client/JobControl.hs
+@@ -72,7 +72,7 @@
+   , cleanupJobControl :: m ()
+   -- ^ cleanup any resources created by the JobControl, intended to be used
+   -- as the finaliser for `bracket`.
+-  , jobControlSemaphore :: Maybe SemaphoreName
++  , jobControlSemaphore :: Maybe SemaphoreIdentifier
+   -- ^ Name of the semaphore which can be used to control parallelism, if one
+   -- is available for that job control type.
+   }
+@@ -183,10 +183,12 @@
+   | n < 1 || n > 1000 =
+       error $ "newParallelJobControl: not a sensible number of jobs: " ++ show n
+ newSemaphoreJobControl verbosity maxJobLimit = do
+-  sem <- freshSemaphore "cabal_semaphore" maxJobLimit
++  serverSem <- freshSemaphore "cabal_semaphore" maxJobLimit >>= either throwIO return
++  let sem = serverClientSemaphore serverSem
++      semId = semaphoreIdentifier (clientSemaphoreName sem)
+   info verbosity $
+     "Created semaphore called "
+-      ++ getSemaphoreName (semaphoreName sem)
++      ++ semId
+       ++ " with "
+       ++ show maxJobLimit
+       ++ " slots."
+@@ -200,11 +202,11 @@
+       , collectJob = collect outqVar countVar
+       , remainingJobs = remaining countVar
+       , cancelJobs = cancel inqVar countVar
+-      , cleanupJobControl = destroySemaphore sem
+-      , jobControlSemaphore = Just (semaphoreName sem)
++      , cleanupJobControl = destroyClientSemaphore sem >> destroyServerSemaphore serverSem
++      , jobControlSemaphore = Just semId
+       }
+   where
+-    worker :: Semaphore -> TChan (IO a) -> TChan (Either SomeException a) -> IO ()
++    worker :: ClientSemaphore -> TChan (IO a) -> TChan (Either SomeException a) -> IO ()
+     worker sem inqVar outqVar =
+       forever $ do
+         job <- atomically $ readTChan inqVar
+@@ -213,10 +215,10 @@
+         -- async exception is thrown between the semaphore being taken and the
+         -- thread being spawned.
+         mask_ $ do
+-          waitOnSemaphore sem
++          token <- waitOnSemaphore sem
+           void $ forkIOWithUnmask $ \unmask -> do
+             res <- try (unmask job)
+-            releaseSemaphore sem 1
++            releaseSemaphoreToken token
+             atomically $ writeTChan outqVar res
+         -- Try to give GHC enough time to compute the module graph and then
+         -- request some additional capabilities if it can make use of them. The
+--- cabal-install/src/Distribution/Client/ProjectBuilding.hs.orig
++++ cabal-install/src/Distribution/Client/ProjectBuilding.hs
+@@ -90,7 +90,7 @@
+ import Control.Exception (assert, handle)
+ import System.Directory (doesDirectoryExist, doesFileExist, renameDirectory)
+ import System.FilePath (makeRelative, normalise, takeDirectory, (<.>), (</>))
+-import System.Semaphore (SemaphoreName (..))
++import System.Semaphore (SemaphoreIdentifier)
+ 
+ import Distribution.Client.Errors
+ import Distribution.Simple.Flag (fromFlagOrDefault)
+@@ -481,7 +481,7 @@
+   :: Verbosity
+   -> DistDirLayout
+   -> StoreDirLayout
+-  -> Maybe SemaphoreName
++  -> Maybe SemaphoreIdentifier
+   -> BuildTimeSettings
+   -> AsyncFetchMap
+   -> Lock
+--- cabal-install/src/Distribution/Client/ProjectBuilding/UnpackedPackage.hs.orig
++++ cabal-install/src/Distribution/Client/ProjectBuilding/UnpackedPackage.hs
+@@ -108,7 +108,7 @@
+ import System.Directory (canonicalizePath, createDirectoryIfMissing, doesDirectoryExist, doesFileExist, removeFile)
+ import System.FilePath (dropDrive, normalise, takeDirectory, (<.>), (</>))
+ import System.IO (Handle, IOMode (AppendMode), withFile)
+-import System.Semaphore (SemaphoreName (..))
++import System.Semaphore (SemaphoreIdentifier)
+ 
+ import Web.Browser (openBrowser)
+ 
+@@ -153,7 +153,7 @@
+ buildAndRegisterUnpackedPackage
+   :: Verbosity
+   -> DistDirLayout
+-  -> Maybe SemaphoreName
++  -> Maybe SemaphoreIdentifier
+   -- ^ Whether to pass a semaphore to build process
+   -- this is different to BuildTimeSettings because the
+   -- name of the semaphore is created freshly each time.
+@@ -256,7 +256,7 @@
+       uid = installedUnitId rpkg
+ 
+       comp_par_strat = case maybe_semaphore of
+-        Just sem_name -> Cabal.toFlag (getSemaphoreName sem_name)
++        Just sem_name -> Cabal.toFlag sem_name
+         _ -> Cabal.NoFlag
+ 
+       whenTest action
+@@ -428,7 +428,7 @@
+ buildInplaceUnpackedPackage
+   :: Verbosity
+   -> DistDirLayout
+-  -> Maybe SemaphoreName
++  -> Maybe SemaphoreIdentifier
+   -> BuildTimeSettings
+   -> Lock
+   -> Lock
+@@ -632,7 +632,7 @@
+   :: Verbosity
+   -> DistDirLayout
+   -> StoreDirLayout
+-  -> Maybe SemaphoreName
++  -> Maybe SemaphoreIdentifier
+   -- ^ Whether to pass a semaphore to build process
+   -- this is different to BuildTimeSettings because the
+   -- name of the semaphore is created freshly each time.
