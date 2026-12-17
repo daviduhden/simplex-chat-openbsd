@@ -1,0 +1,13 @@
+Avoid -qg, which is incompatible with the OpenBSD GHC 9.10 bootstrap
+runtime.
+
+Adapted from OpenBSD ports lang/ghc for GHC 9.14.2.
+
+Index: hadrian/hadrian.cabal
+--- hadrian/hadrian.cabal.orig
++++ hadrian/hadrian.cabal
+@@ -188,3 +188,3 @@ executable hadrian
+                        --        time tends to eat any benefit.
+-                       "-with-rtsopts=-I0 -qg"
++                       "-with-rtsopts=-I0"
+                        -threaded

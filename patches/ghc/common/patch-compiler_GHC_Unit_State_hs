@@ -1,0 +1,17 @@
+Workaround for https://gitlab.haskell.org/ghc/ghc/-/issues/20287
+Uses $topdir/include as the very first place to find DerivedConstants.h.
+
+Adapted from OpenBSD ports lang/ghc for GHC 9.14.2.
+
+Index: compiler/GHC/Unit/State.hs
+--- compiler/GHC/Unit/State.hs.orig
++++ compiler/GHC/Unit/State.hs
+@@ -560,1 +560,7 @@ initUnits logger dflags unit_index home_
+-        Just info -> lookupPlatformConstants (fmap ST.unpack (unitIncludeDirs info))
++        Just info ->
++          let
++            p :: String
++            p = topDir dflags ++ "/include"
++            ps :: [String]
++            ps = fmap ST.unpack (unitIncludeDirs info)
++          in lookupPlatformConstants (p : ps)

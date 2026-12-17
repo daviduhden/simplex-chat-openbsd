@@ -20,73 +20,34 @@ Report the actual terminal timeout instead of a fixed expectation.
 Index: tests/ChatClient.hs
 --- tests/ChatClient.hs.orig
 +++ tests/ChatClient.hs
-@@ -84,7 +84,8 @@ import System.FilePath (takeFileName)
- import Data.ByteArray (ScrubbedBytes)
- import qualified Data.Map.Strict as M
- import Simplex.Messaging.Agent.Client (agentClientStore)
+@@ -87,1 +87,2 @@ import Simplex.Messaging.Agent.Client (a
 -import Simplex.Messaging.Agent.Store.Common (withConnection)
 +import Control.Concurrent.MVar (withMVar)
 +import Simplex.Messaging.Agent.Store.SQLite.Common (DBStore (dbConnection))
- #endif
-
- #if defined(dbPostgres)
-@@ -416,17 +417,21 @@ stopTestChat _ TestCC {chatController =
- #else
- stopTestChat ps TestCC {chatController = cc@ChatController {smpAgent, chatStore}, chatAsync} = do
- #endif
+@@ -418,0 +420,1 @@ stopTestChat ps TestCC {chatController =
 +  -- Bound the shutdown so a stuck controller or agent cannot hang the suite.
-   stopped <- async $ do
-     stopChatController cc
-     cancel chatAsync
+@@ -422,1 +423,0 @@ stopTestChat ps TestCC {chatController =
 -    disposeAgentClient smpAgent
-   r <- timeout 60000000 $ wait stopped
- #if !defined(dbPostgres)
+@@ -425,1 +426,3 @@ stopTestChat ps TestCC {chatController =
 -  chatStats <- withConnection chatStore $ readTVarIO . DB.slow
 +  -- Archive/key-change tests may have closed the stores already. Read only
 +  -- the Haskell query counters under their locks, never the closed C handles.
 +  chatStats <- withMVar (dbConnection chatStore) $ readTVarIO . DB.slow
-   atomically $ modifyTVar' (chatQueryStats ps) $ M.unionWith combineStats chatStats
+@@ -427,1 +430,1 @@ stopTestChat ps TestCC {chatController =
 -  agentStats <- withConnection (agentClientStore smpAgent) $ readTVarIO . DB.slow
 +  agentStats <- withMVar (dbConnection $ agentClientStore smpAgent) $ readTVarIO . DB.slow
-   atomically $ modifyTVar' (agentQueryStats ps) $ M.unionWith combineStats agentStats
- #endif
+@@ -429,0 +433,2 @@ stopTestChat ps TestCC {chatController =
 +  -- dispose only after the counters are read: the agent store may be closed
 +  disposeAgentClient smpAgent
-   case r of
-     Just () -> closeDBStore chatStore
-     Nothing -> putStrLn "stopTestChat: chat did not stop in 60 seconds"
-@@ -439,7 +444,7 @@ stopTestChat ps TestCC {chatController =
-         DB.SlowQueryStats
-           { count = count + count',
-             timeMax = max timeMax timeMax',
+@@ -442,1 +447,1 @@ stopTestChat ps TestCC {chatController =
 -            timeAvg = (timeAvg * count + timeAvg' * count') `div` (count + count'),
 +            timeAvg = if count + count' == 0 then 0 else (timeAvg * count + timeAvg' * count') `div` (count + count'),
-             errs = M.unionWith (+) errs errs'
-           }
- #endif
-@@ -548,7 +553,7 @@ getTermLine = getTermLine' Nothing
-
- getTermLine' :: HasCallStack => Maybe String -> TestCC -> IO String
- getTermLine' expected cc@TestCC {printOutput} =
+@@ -551,1 +556,1 @@ getTermLine' expected cc@TestCC {printOu
 -  20000000 `timeout` atomically (readTQueue $ termQ cc) >>= \case
 +  30000000 `timeout` atomically (readTQueue $ termQ cc) >>= \case
-     Just s -> do
-       -- remove condition to always echo virtual terminal
-       -- when True $ do
-@@ -561,7 +566,7 @@ getTermLine' expected cc@TestCC {printOu
-       let expectedMsg = case expected of
-             Just e -> ", expected: " <> show e
-             Nothing -> ""
+@@ -564,1 +569,1 @@ getTermLine' expected cc@TestCC {printOu
 -      error $ name <> ": no output for 20 seconds" <> expectedMsg
 +      error $ name <> ": no output for 30 seconds" <> expectedMsg
-
- userName :: TestCC -> IO [Char]
- userName TestCC {chatController = ChatController {currentUser}} =
-@@ -772,6 +777,6 @@ serverBracket server f = do
-     (\_ -> waitFor started "start" >> f)
-   where
-     waitFor started s =
+@@ -775,1 +780,1 @@ serverBracket server f = do
 -      5000000 `timeout` atomically (takeTMVar started) >>= \case
 +      30000000 `timeout` atomically (takeTMVar started) >>= \case
-         Nothing -> error $ "server did not " <> s
-         _ -> pure ()

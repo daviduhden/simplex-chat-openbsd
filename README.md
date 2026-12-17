@@ -27,15 +27,46 @@ The manual workflow targets amd64. The server `start` paths apply an OpenBSD
 `pledge(2)` and `unveil(2)` policy; its native validation is pending for both
 channels.
 
+## Private toolchain
+
+SimpleX is built with a private GHC 9.14.2 and cabal-install 3.16.1.0
+toolchain pinned in `sources/ghc.tsv`, `sources/cabal-install.tsv`,
+`sources/bootstrap.tsv`, and `sources/toolchain.tsv`, with adapted OpenBSD
+patches in `patches/ghc` and `patches/cabal-install`. The OpenBSD GHC 9.10.3
+package is used only as the bootstrap compiler; the final toolchain is
+installed only under `TOOLCHAIN_PREFIX`. No GHCup, global install, or unpinned
+download is used. See [docs/toolchain.md](docs/toolchain.md),
+[docs/bootstrap.md](docs/bootstrap.md),
+[docs/openbsd-patches.md](docs/openbsd-patches.md), and
+[docs/reproducibility.md](docs/reproducibility.md).
+
+Build and validate the toolchain as an unprivileged OpenBSD user:
+
+```ksh
+doas pkg_add python%3.14 gmake gtar autoconf%2.71 automake%1.16 metaauto ghc%9.10 \
+    gmp libffi libiconv dos2unix xz bash
+export TOOLCHAIN_PREFIX="$HOME/simplex-toolchain"
+sh scripts/build-toolchain.sh
+sh scripts/validate-toolchain.sh
+TOOLCHAIN_OUTPUT="$HOME/toolchain-out" sh scripts/package-toolchain.sh
+```
+
+The toolchain scripts honor `TOOLCHAIN_PREFIX`, `TOOLCHAIN_WORKDIR`,
+`TOOLCHAIN_CACHE`, `TOOLCHAIN_OUTPUT`, `TOOLCHAIN_CHANNEL`,
+`TOOLCHAIN_ARCH`, `TOOLCHAIN_OFFLINE`, `GHC_BUILD_JOBS`, `CABAL_BUILD_JOBS`,
+and `KEEP_BUILD_DIR`. A packaged archive can also be checksum-verified and
+extracted into a new private prefix before running `validate-toolchain.sh`.
+
 ## Local builds
 
 On an up-to-date OpenBSD 8.0 system, install the official binary packages for
-the requested variant and start the build. The default build selects the
-`sqlite` variant and matches the original two-argument command line.
+the requested variant (not `ghc` or `cabal-install`) and start the build with
+`TOOLCHAIN_PREFIX` pointing at the private toolchain. The default build selects
+the `sqlite` variant and matches the original two-argument command line.
 
 ```ksh
-doas pkg_add ghc cabal-install gmp libffi libiconv sqlcipher zstd dos2unix
-perl scripts/build.pl stable out
+doas pkg_add gmp libffi libiconv sqlcipher zstd dos2unix
+TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" perl scripts/build.pl stable out
 ```
 
 For the PostgreSQL variant, install `postgresql-client` for libpq headers,
@@ -44,27 +75,29 @@ server PostgreSQL variant retains the upstream SQLCipher dependency for the
 agent library, so `sqlcipher` remains installed for the build.
 
 ```ksh
-doas pkg_add ghc cabal-install gmp libffi libiconv \
+doas pkg_add gmp libffi libiconv \
     sqlcipher postgresql-client zstd dos2unix
-perl scripts/build.pl stable out postgresql
-perl scripts/build.pl stable out all
+TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" perl scripts/build.pl stable out postgresql
+TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" perl scripts/build.pl stable out all
 ```
 
 On an OpenBSD-current snapshot, use the snapshot package repository.
 
 ```ksh
-doas pkg_add -Dsnap ghc cabal-install gmp libffi libiconv sqlcipher zstd dos2unix
-perl scripts/build.pl current out
+doas pkg_add -Dsnap gmp libffi libiconv sqlcipher zstd dos2unix
+TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" perl scripts/build.pl current out
 ```
 
 The third argument is `sqlite`, `postgresql`, or `all`; it defaults to
 `sqlite`. Run the build as an unprivileged user and use an output directory you
-control. Source preparation and builds use Perl from the base system. The
-service and VM scripts use ksh. `BUILD_JOBS` sets Cabal's parallelism and
-defaults to 2. Chat and the servers use separate temporary projects,
-configurations, and Cabal stores for every backend. If an interruption leaves
-a `.simplex-*.lock` directory, remove it after confirming that no build for
-that variant is still running.
+control. `build.pl` resolves `ghc` and `cabal` only from
+`TOOLCHAIN_PREFIX/bin` and requires GHC 9.14.2 and cabal-install 3.16.1.0.
+Source preparation and builds use Perl from the base system. The service and
+VM scripts use ksh. `BUILD_JOBS` sets Cabal's parallelism and defaults to 2.
+Chat and the servers use separate temporary projects, configurations, and
+Cabal stores for every backend. If an interruption leaves a `.simplex-*.lock`
+directory, remove it after confirming that no build for that variant is still
+running.
 
 Each variant appears in a subdirectory named
 `simplex-7.2.0.0-openbsd-<release>-<channel>-<architecture>-<backend>` with
@@ -100,23 +133,31 @@ recorded relative to that directory.
 
 ## Manual workflow
 
-The workflow is manually triggered with `workflow_dispatch` only; it has no
-automatic push, pull request, schedule, or workflow-run triggers. It boots an
-OpenBSD 8.0 amd64 image for a matrix of both channels and both backends. The
-stable variants apply `syspatch`. The -current variants
-install a snapshot with `sysupgrade`. All jobs verify the kernel after reboot,
-install only the packages needed for their backend, and build as an
+Both workflows are manually triggered with `workflow_dispatch` only; they have
+no automatic push, pull request, schedule, or workflow-run triggers. The
+`Build private OpenBSD toolchain` workflow builds, validates, and packages the
+private GHC 9.14.2 and cabal-install 3.16.1.0 toolchain for the stable and
+current amd64 guests, then validates the packaged archive in fresh guests.
+`Build native OpenBSD binaries` first runs a per-channel toolchain preparation
+job, restores that archived toolchain into each build guest's unprivileged
+private prefix, validates it, and builds the four SimpleX variants without
+installing `ghc` or `cabal-install` packages.
+
+The stable variants apply `syspatch`. The -current variants install a snapshot
+with `sysupgrade`. All jobs verify the kernel after reboot and build as an
 unprivileged user in the guest. The update scripts are for disposable guests.
+Hosted workflows cover amd64 only; arm64 is supported by the scripts on an
+operator-provided OpenBSD arm64 host and is not validated by amd64 runs.
 
 The default output is GitHub Actions artifacts named
 `simplex-openbsd-<channel>-<backend>`. To publish, dispatch the workflow
 manually on an existing tag and enable `publish`. The job with write access
 checks the SHA-256 sums, strict archive member allowlists and types, file
 modes, escaping symlinks, Cabal plans, storage backend metadata, PostgreSQL
-package metadata, build commit pins, and matching source manifests across all
-variants. It also checks that the remote tag still points to the dispatched
-commit and that a release for the tag does not already exist. Each action
-reference is pinned to a full commit ID.
+package metadata, build commit pins, private toolchain version/source digests,
+and matching source manifests across all variants. It also checks that the
+remote tag still points to the dispatched commit and that a release for the tag
+does not already exist. Each action reference is pinned to a full commit ID.
 
 ## Sources, patches, and licenses
 
@@ -134,8 +175,18 @@ reference is pinned to a full commit ID.
    revisions. Both the Chat and standalone MQ builds retain the upstream
    `cabal.project` index state of 2026-11-28. The PostgreSQL packages enable
    libpq's pkg-config provider on OpenBSD.
-4. Replay both series against fresh extractions. On OpenBSD, use a cache
-   you control with entries named by their SHA-256 digest.
+4. Replay the toolchain and SimpleX series against fresh extractions. On
+   OpenBSD, use caches you control with entries named by their SHA-256 digest.
+   The toolchain inputs and adapted bootstrap plan are replayed first:
+
+   ```ksh
+   work=$(mktemp -d)
+   trap 'rm -rf -- "$work"' EXIT
+   SOURCE_OFFLINE=1 perl scripts/prepare-toolchain.pl \
+       "$work/toolchain" /path/to/toolchain-cache stable amd64
+   ```
+
+   Then replay the SimpleX series:
 
    ```ksh
    work=$(mktemp -d)

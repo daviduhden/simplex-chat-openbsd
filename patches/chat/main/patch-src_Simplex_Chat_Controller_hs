@@ -6,46 +6,30 @@ and can block stopChatController while it joins them.
 Index: src/Simplex/Chat/Controller.hs
 --- src/Simplex/Chat/Controller.hs.orig
 +++ src/Simplex/Chat/Controller.hs
-@@ -17,10 +17,8 @@
-
- module Simplex.Chat.Controller where
+@@ -19,6 +19,4 @@ module Simplex.Chat.Controller where
 
 -import Control.Concurrent (ThreadId)
  import Control.Concurrent.Async (Async)
  import Control.Exception (Exception)
 -import qualified Control.Exception as E
  import Control.Monad.Except
- import Control.Monad.IO.Unlift
- import Control.Monad.Reader
-@@ -104,7 +102,7 @@ import Simplex.RemoteControl.Client
- import Simplex.RemoteControl.Invitation (RCSignedInvitation, RCVerifiedInvitation)
- import Simplex.RemoteControl.Types
+@@ -106,3 +104,3 @@ import Simplex.RemoteControl.Types
  import System.IO (Handle)
 -import System.Mem.Weak (Weak)
 +import qualified UnliftIO.Exception as E
  import UnliftIO.STM
- #if !defined(dbPostgres)
- import qualified Database.SQLite.Simple as SQL
-@@ -312,6 +310,8 @@ data ChatController = ChatController
-     firstTime :: Bool,
-     smpAgent :: AgentClient,
+@@ -314,2 +312,4 @@ data ChatController = ChatController
      agentAsync :: TVar (Maybe (Async (), Maybe (Async ()))),
 +    chatLifecycleLock :: TMVar (),
 +    chatStartThreads :: TVar [Async ()],
      chatStore :: DBStore,
-     chatStoreChanged :: TVar Bool, -- if True, chat should be fully restarted
-     random :: TVar ChaChaDRG,
-@@ -343,11 +343,11 @@ data ChatController = ChatController
-     relayGroupLinkChecksAsync :: TVar (Maybe (Async ())),
-     webPreviewState :: Maybe WebPreviewState,
+@@ -345,3 +345,3 @@ data ChatController = ChatController
      chatRelayTests :: TMap ConnId RelayTest,
 -    expireCIThreads :: TMap UserId (Maybe (Async ())),
 +    expireCIThreads :: TMap UserId (TMVar (Maybe (Async ()))),
      expireCIFlags :: TMap UserId Bool,
-     cleanupManagerAsync :: TVar (Maybe (Async ())),
+@@ -349,3 +349,3 @@ data ChatController = ChatController
      chatActivated :: TVar Bool,
 -    timedItemThreads :: TMap (ChatRef, ChatItemId) (TVar (Maybe (Weak ThreadId))),
 +    timedItemThreads :: TMap (ChatRef, ChatItemId) (TMVar (Maybe (Async ()))),
      showLiveItems :: TVar Bool,
-     encryptLocalFiles :: TVar Bool,
-     tempDirectory :: TVar (Maybe FilePath),

@@ -5,56 +5,25 @@ the agent and close its stores.
 Index: src/Simplex/Chat/Core.hs
 --- src/Simplex/Chat/Core.hs.orig
 +++ src/Simplex/Chat/Core.hs
-@@ -13,15 +13,13 @@ module Simplex.Chat.Core
-   )
- where
-
+@@ -16,2 +16,1 @@ where
 -import Control.Concurrent (forkIO)
 -import Control.Exception (fromException, mask, onException, throwTo)
 +import Control.Concurrent.STM (retry)
- import Control.Logger.Simple
- import Control.Monad
- import Control.Monad.Except
- import Control.Monad.Reader
- import qualified Data.ByteString.Char8 as B
- import Data.List (find)
+@@ -24,1 +22,0 @@ import Data.List (find)
 -import Data.Maybe (isNothing)
- import Data.Text (Text)
- import qualified Data.Text as T
- import Data.Text.Encoding (encodeUtf8)
-@@ -37,6 +35,8 @@ import Simplex.Chat.Store.Shared (StoreE
- import Simplex.Chat.Types
- import Simplex.Chat.Types.Preferences (FeatureAllowed (..), FilesPreference (..), Preferences (..), emptyChatPrefs)
- import Simplex.Chat.View (ChatResponseEvent, serializeChatError, serializeChatResponse, simplexChatContact)
+@@ -39,0 +38,2 @@ import Simplex.Chat.View (ChatResponseEv
 +import Simplex.Messaging.Agent (disposeAgentClient)
 +import Simplex.Messaging.Agent.Store.Interface (closeDBStore)
- import Simplex.Messaging.Agent.Protocol
- import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
- import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (..), MigrationConfirmation (..))
-@@ -45,7 +45,8 @@ import System.Exit (exitFailure)
- import System.IO (hFlush, stdout)
- import Text.Read (readMaybe)
- import UnliftIO.Async
+@@ -48,1 +48,2 @@ import UnliftIO.Async
 -import UnliftIO.Exception (finally)
 +import qualified UnliftIO.Exception as E
 +import UnliftIO.STM
-
- simplexChatCore :: ChatConfig -> ChatOpts -> (User -> ChatController -> IO ()) -> IO ()
- simplexChatCore cfg@ChatConfig {confirmMigrations, testView, chatHooks} opts@ChatOpts {coreOptions = coreOptions@CoreChatOpts {dbOptions, logAgent, yesToUpMigrations, migrationBackupPath, maintenance}, createBot, userDisplayName, userImageFile} chat =
-@@ -86,29 +87,38 @@ simplexChatCore cfg@ChatConfig {confirmM
-               pure u
-           unless testView $ putStrLn $ "Current user: " <> userStr u
-           runSimplexChat cfg opts u cc chat
+@@ -88,0 +90,1 @@ simplexChatCore cfg@ChatConfig {confirmM
 +            `E.finally` (stopChatController cc >> disposeAgentClient (smpAgent cc) >> closeDBStore chatStore)
-     noMaintenance = when maintenance $ do
-       putStrLn "exiting: no active user in maintenance mode"
-       exitFailure
-
- runSimplexChat :: ChatConfig -> ChatOpts -> User -> ChatController -> (User -> ChatController -> IO ()) -> IO ()
- runSimplexChat ChatConfig {testView} ChatOpts {coreOptions = CoreChatOpts {chatRelay, chatRelayServer, headless, maintenance}} u cc@ChatController {config = ChatConfig {chatHooks}} chat
+@@ -95,1 +97,1 @@ runSimplexChat ChatConfig {testView} Cha
 -  | maintenance = wait =<< async (chat u cc)
 +  | maintenance = chat u cc
-   | otherwise = do
+@@ -97,10 +99,4 @@ runSimplexChat ChatConfig {testView} Cha
 -      a1 <- runReaderT (startChatController True True False) cc `onException` stopChatController cc
 -      flip finally (stopUnlessCancelled a1) $ do
 -        when (chatRelay && not testView) $ askCreateRelayAddress cc u chatRelayServer headless
@@ -69,7 +38,7 @@ Index: src/Simplex/Chat/Core.hs
 +      when (chatRelay && not testView) $ askCreateRelayAddress cc u chatRelayServer headless
 +      forM_ (postStartHook chatHooks) ($ cc)
 +      race_ (chat u cc) monitorAgent
-   where
+@@ -108,4 +104,18 @@ runSimplexChat ChatConfig {testView} Cha
 -    stopUnlessCancelled a1 =
 -      poll a1 >>= \case
 -        Just (Left e) | fromException e == Just AsyncCancelled -> pure ()
@@ -92,6 +61,3 @@ Index: src/Simplex/Chat/Core.hs
 +        Nothing -> pure ()
 +        Just (Left e) -> E.throwIO e
 +        Just (Right ()) -> E.throwIO $ userError "Agent subscriber stopped unexpectedly"
-
- sendChatCmdStr :: ChatController -> String -> IO (Either ChatError ChatResponse)
- sendChatCmdStr cc s = runReaderT (execChatCommand CSLocal (encodeUtf8 $ T.pack s) 0) cc

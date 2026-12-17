@@ -4,32 +4,18 @@ SomeException inside it turned its timeout into FILE_IO and swallowed
 ThreadKilled too. HTTP2Error still maps to TIMEOUT, and IOException
 still maps to FILE_IO.
 
-Adapt GHC 9.14 data namespace specifiers to pattern synonyms for GHC
-9.10.
-
 Index: src/Simplex/FileTransfer/Transport.hs
 --- src/Simplex/FileTransfer/Transport.hs.orig
 +++ src/Simplex/FileTransfer/Transport.hs
-@@ -28,5 +28,5 @@ module Simplex.FileTransfer.Transport
-     VersionRangeXFTP,
-     XFTPVersion,
--    data VersionXFTP,
-+    pattern VersionXFTP,
-     XFTPErrorType (..),
-     XFTPRcvChunkSpec (..),
-@@ -66,5 +66,5 @@ import Simplex.Messaging.Protocol (Block
- import Simplex.Messaging.Transport (ALPN, CertChainPubKey, ServiceCredentials, SessionId, THandle (..), THandleParams (..), TransportError (..), TransportPeer (..))
+@@ -67,3 +67,3 @@ import Simplex.Messaging.Transport (ALPN
  import Simplex.Messaging.Transport.HTTP2.File
 -import Simplex.Messaging.Util (bshow, isAsyncCancellation, tshow, (<$?>), (<$$>))
 +import Simplex.Messaging.Util (bshow, tshow, (<$?>), (<$$>))
  import Simplex.Messaging.Version
- import Simplex.Messaging.Version.Internal
-@@ -200,5 +200,7 @@ receiveFile getBody chunk = ExceptT $ ru
-     handlers =
+@@ -201,3 +201,5 @@ receiveFile getBody chunk = ExceptT $ ru
        [ E.Handler $ \(e :: HTTP2Error) -> logWarn (err e) $> Left TIMEOUT,
 -        E.Handler $ \(e :: E.SomeException) -> if isAsyncCancellation e then E.throwIO e else logError (err e) $> Left FILE_IO
 +        -- Let timeout and cancellation reach their owners. Catching
 +        -- SomeException here turns the server's receive timeout into FILE_IO.
 +        E.Handler $ \(e :: E.IOException) -> logError (err e) $> Left FILE_IO
        ]
-     err e = "receiveFile error: " <> tshow e

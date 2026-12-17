@@ -10,35 +10,21 @@ cleanup.
 Index: tests/Test.hs
 --- tests/Test.hs.orig
 +++ tests/Test.hs
-@@ -44,6 +44,7 @@ import ChatClient
- import ChatTests
- import ChatTests.DBUtils
+@@ -46,2 +46,3 @@ import ChatTests.DBUtils
  import Control.Logger.Simple
 +import System.Environment (lookupEnv)
  import Data.Time.Clock.System
- import BadgeTests
- import ImageTests
-@@ -186,7 +187,7 @@ main = do
-           describe "Mobile API Tests" mobileTests
- #endif
+@@ -188,3 +189,3 @@ main = do
            describe "SimpleX chat client" chatTests
 -          describe "SimpleX Broadcast bot" broadcastBotTests
 +          xdescribe "SimpleX Broadcast bot" broadcastBotTests
            describe "SimpleX Directory service bot" directoryServiceTests
-           describe "SimpleX store service e2e" $ do
-             storeServiceTests
-@@ -198,7 +199,7 @@ main = do
-           namesProfilesChatTests
-           describe "Remote session" remoteTests
+@@ -200,3 +201,3 @@ main = do
  #if !defined(dbPostgres)
 -          sequential $ (if os == "linux" then describe else xdescribe) "Save query plans" saveQueryPlans
 +          sequential $ describe "Save query plans" saveQueryPlans
  #endif
-   where
- #if defined(dbPostgres)
-@@ -214,8 +215,9 @@ main = do
-     withTestDB = id
-     testBracket chatQueryStats agentQueryStats portBases test =
+@@ -216,4 +217,5 @@ main = do
        tmpTestBracket chatQueryStats agentQueryStats portBases $ \ps -> withSmpServer ps $ test ps
 -    tmpTestBracket chatQueryStats agentQueryStats portBases test =
 -      withPortBase portBases $ \portBase -> tmpBracket $ \tmpPath -> test TestParams {tmpPath, portBase, chatQueryStats, agentQueryStats, printOutput = False}
@@ -46,5 +32,3 @@ Index: tests/Test.hs
 +      printOutput <- (== Just "1") <$> lookupEnv "SIMPLEX_TEST_OUTPUT"
 +      withPortBase portBases $ \portBase -> tmpBracket $ \tmpPath -> test TestParams {tmpPath, portBase, chatQueryStats, agentQueryStats, printOutput}
  #endif
-     tmpBracket test = do
-       t <- getSystemTime

@@ -7,32 +7,44 @@ use File::Temp qw(tempfile);
 #
 # The GitHub job executing this script runs on the Linux runner; the "openbsd"
 # helper command executes the generated temporary script in the guest. Only
-# upgrade, check, and build stages are allowed. upgrade triggers a guest reboot,
-# check polls for the guest to return with the requested channel/kernel, and
-# build validates the channel/backend arguments, installs packages, drops to an
+# upgrade, check, build, toolchain-build, and toolchain-validate stages are
+# allowed. upgrade triggers a guest reboot, check polls for the guest to return
+# with the requested channel/kernel, build validates the channel/backend
+# arguments, installs packages, restores the packaged private toolchain into an
 # unprivileged builder account, and runs scripts/build.pl inside the guest.
+# The toolchain stages build, validate, and package the private GHC and
+# cabal-install without installing them outside that account's prefix.
 
-my ( $stage, $channel, $backend ) = @ARGV;
+my ( $stage, @arguments ) = @ARGV;
 my %scripts = (
-    upgrade => 'upgrade-vm.ksh',
-    check   => 'check-vm.ksh',
-    build   => 'build-vm.ksh',
+    upgrade              => 'upgrade-vm.ksh',
+    check                => 'check-vm.ksh',
+    build                => 'build-vm.ksh',
+    'toolchain-build'    => 'toolchain-vm.ksh',
+    'toolchain-validate' => 'toolchain-vm.ksh',
 );
-die "Usage: $0 upgrade|check stable|current\n"
+die
+"Usage: $0 upgrade|check stable|current\n"
   . "       $0 build stable|current [sqlite|postgresql|all]\n"
-  unless exists $scripts{$stage}
-  && defined $channel
-  && $channel =~ /\A(?:stable|current)\z/;
+  . "       $0 toolchain-build|toolchain-validate stable|current amd64|arm64\n"
+  unless exists $scripts{$stage} && @arguments;
 
-# Build accepts an optional backend (default sqlite); upgrade/check take exactly
-# two arguments. Reject malformed input before creating a guest script.
+my ( $channel, $target ) = @arguments;
+die "Invalid OpenBSD channel\n"
+  unless defined $channel && $channel =~ /\A(?:stable|current)\z/;
+
 if ( $stage eq 'build' ) {
-    $backend //= 'sqlite';
+    my $backend = $target // 'sqlite';
     die "Usage: $0 build stable|current [sqlite|postgresql|all]\n"
-      unless @ARGV <= 3 && $backend =~ /\A(?:sqlite|postgresql|all)\z/;
+      unless @arguments <= 2 && $backend =~ /\A(?:sqlite|postgresql|all)\z/;
+    @arguments = ( $channel, $backend );
+}
+elsif ( $stage =~ /\Atoolchain-/ ) {
+    die "Usage: $0 toolchain-build|toolchain-validate stable|current amd64|arm64\n"
+      unless @arguments == 2 && defined $target && $target =~ /\A(?:amd64|arm64)\z/;
 }
 else {
-    die "Usage: $0 upgrade|check stable|current\n" unless @ARGV == 2;
+    die "Usage: $0 upgrade|check stable|current\n" unless @arguments == 1;
 }
 
 # The temp script lives under the runner temp directory (RUNNER_TEMP), is
@@ -44,10 +56,24 @@ my ( $script, $path ) = tempfile(
     UNLINK => 1
 );
 
-# Stage, channel, and backend were validated against fixed enumerations above;
-# interpolating them here cannot inject shell syntax into the generated script.
-my $arguments = $stage eq 'build' ? "$channel $backend" : $channel;
-print {$script} "exec /bin/ksh scripts/$scripts{$stage} $arguments\n"
+# Stage, channel, backend, and architecture were validated against fixed
+# enumerations above; interpolating them here cannot inject shell syntax into
+# the generated script.
+my ( $guest_script, $guest_arguments );
+if ( $stage eq 'build' ) {
+    $guest_script    = $scripts{build};
+    $guest_arguments = join ' ', @arguments;
+}
+elsif ( $stage eq 'toolchain-build' || $stage eq 'toolchain-validate' ) {
+    $guest_script    = $scripts{$stage};
+    my $guest_stage  = $stage eq 'toolchain-build' ? 'build' : 'validate';
+    $guest_arguments = "$guest_stage $channel $target";
+}
+else {
+    $guest_script    = $scripts{$stage};
+    $guest_arguments = $channel;
+}
+print {$script} "exec /bin/ksh scripts/$guest_script $guest_arguments\n"
   or die "write $path: $!\n";
 close $script or die "close $path: $!\n";
 

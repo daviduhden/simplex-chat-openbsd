@@ -5,21 +5,17 @@ sender, and report setsockopt failures with their actual errno.
 Index: src/Simplex/RemoteControl/Discovery/Multicast.hsc
 --- src/Simplex/RemoteControl/Discovery/Multicast.hsc.orig
 +++ src/Simplex/RemoteControl/Discovery/Multicast.hsc
-@@ -1,8 +1,10 @@
+@@ -1,3 +1,4 @@
  module Simplex.RemoteControl.Discovery.Multicast
 -  ( setMembership
 +  ( setMembership,
 +    setMulticastInterface,
    ) where
-
+@@ -5,2 +6,3 @@ module Simplex.RemoteControl.Discovery.M
  import Foreign (Ptr, allocaBytes, castPtr, pokeByteOff)
 +import Foreign.C.Error (throwErrnoIfMinus1_)
  import Foreign.C.Types (CInt (..))
- import Network.Socket
-
-@@ -10,20 +12,27 @@ import Network.Socket
-
- {- | Toggle multicast group membership.
+@@ -12,13 +14,12 @@ import Network.Socket
 
 -NB: Group membership is per-host, not per-process. A socket is only used to access system interface for groups.
 +Group membership is per socket, so every listening socket has to join and
@@ -40,7 +36,7 @@ Index: src/Simplex/RemoteControl/Discovery/Multicast.hsc
 +    throwErrnoIfMinus1_ "setsockopt(multicast membership)" $
 +      c_setsockopt fd c_IPPROTO_IP flag (castPtr mReqPtr) (#{size struct ip_mreq})
    where
-     flag = if membership then c_IP_ADD_MEMBERSHIP else c_IP_DROP_MEMBERSHIP
+@@ -26,2 +27,10 @@ setMembership sock group membership = al
 
 +-- | Select the IPv4 interface used for outgoing multicast datagrams.
 +setMulticastInterface :: Socket -> HostAddress -> IO ()
@@ -51,25 +47,15 @@ Index: src/Simplex/RemoteControl/Discovery/Multicast.hsc
 +      c_setsockopt fd c_IPPROTO_IP c_IP_MULTICAST_IF (castPtr interfacePtr) (#{size struct in_addr})
 +
  #ifdef mingw32_HOST_OS
-
- foreign import stdcall unsafe "setsockopt"
-@@ -33,6 +42,9 @@ c_IP_ADD_MEMBERSHIP, c_IP_DROP_MEMBERSHI
- c_IP_ADD_MEMBERSHIP  = 12
- c_IP_DROP_MEMBERSHIP = 13
+@@ -35,2 +44,5 @@ c_IP_DROP_MEMBERSHIP = 13
 
 +c_IP_MULTICAST_IF :: CInt
 +c_IP_MULTICAST_IF = 9
 +
  #else
-
- foreign import ccall unsafe "setsockopt"
-@@ -42,6 +54,9 @@ c_IP_ADD_MEMBERSHIP, c_IP_DROP_MEMBERSHI
- c_IP_ADD_MEMBERSHIP  = #const IP_ADD_MEMBERSHIP
- c_IP_DROP_MEMBERSHIP = #const IP_DROP_MEMBERSHIP
+@@ -44,2 +56,5 @@ c_IP_DROP_MEMBERSHIP = #const IP_DROP_ME
 
 +c_IP_MULTICAST_IF :: CInt
 +c_IP_MULTICAST_IF = #const IP_MULTICAST_IF
 +
  #endif
-
- c_IPPROTO_IP :: CInt

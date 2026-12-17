@@ -7,24 +7,17 @@ cancellation.
 Index: tests/CoreTests/UtilTests.hs
 --- tests/CoreTests/UtilTests.hs.orig
 +++ tests/CoreTests/UtilTests.hs
-@@ -3,17 +3,48 @@
- module CoreTests.UtilTests where
-
+@@ -5,2 +5,5 @@ module CoreTests.UtilTests where
  import AgentTests.FunctionalAPITests ()
 +import Control.Concurrent (killThread)
 +import Control.Concurrent.MVar
 +import qualified Control.Exception as E
  import Control.Exception (AllocationLimitExceeded (..), AsyncException (..), Exception, SomeException, throwIO)
- import Control.Monad.Except
- import Control.Monad.IO.Class
- import Data.IORef
+@@ -10,2 +13,3 @@ import Data.IORef
  import Simplex.Messaging.Util
 +import System.Timeout (timeout)
  import Test.Hspec hiding (fit, it)
- import qualified UnliftIO.Exception as UE
- import Util
-
- utilTests :: Spec
+@@ -16,2 +20,29 @@ utilTests :: Spec
  utilTests = do
 +  describe "catchAll" $ do
 +    it "recovers from synchronous exceptions" $
@@ -54,5 +47,3 @@ Index: tests/CoreTests/UtilTests.hs
 +            Just (Left e) | Just ThreadKilled <- E.fromException e -> pure ()
 +            _ -> expectationFailure $ "worker did not finish: " <> show (result :: Maybe (Either SomeException ()))
    describe "problems of lifted try, catch and finally (don't use them)" $ do
-     describe "lifted try" $ do
-       it "does not catch errors" $ do

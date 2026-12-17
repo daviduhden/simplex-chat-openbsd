@@ -180,18 +180,27 @@ sub inspect_archive {
 # Exact runtime and source archive member contracts; keep these lists in sync
 # with scripts/build.pl whenever artifact layout changes.
 my %runtime = (
-    'share/simplex/build-info.txt'   => 'read',
-    'share/simplex/licenses.txt'     => 'read',
-    'share/simplex/README.md'        => 'read',
-    'share/simplex/docs/audit.md'    => 'read',
-    'share/simplex/docs/services.md' => 'read',
-    'share/simplex/postgresql.tsv'   => 'read',
+    'share/simplex/build-info.txt'            => 'read',
+    'share/simplex/licenses.txt'              => 'read',
+    'share/simplex/README.md'                 => 'read',
+    'share/simplex/docs/audit.md'             => 'read',
+    'share/simplex/docs/bootstrap.md'         => 'read',
+    'share/simplex/docs/openbsd-patches.md'   => 'read',
+    'share/simplex/docs/reproducibility.md'   => 'read',
+    'share/simplex/docs/services.md'          => 'read',
+    'share/simplex/docs/toolchain.md'         => 'read',
+    'share/simplex/postgresql.tsv'            => 'read',
 );
 my %source = (
     'README.md'                        => 'read',
     'AGENTS.md'                        => 'file',
     'build-info/build-info.txt'        => 'read',
     'build-info/licenses.txt'          => 'read',
+    'sources/bootstrap.tsv'            => 'read',
+    'sources/cabal-install.openbsd.json' => 'read',
+    'sources/cabal-install.tsv'        => 'read',
+    'sources/ghc.tsv'                  => 'read',
+    'sources/toolchain.tsv'            => 'read',
     'sources/common.project'           => 'file',
     'sources/postgresql.tsv'           => 'read',
     'sources/chat.postgresql.packages' => 'file',
@@ -211,9 +220,14 @@ $source{"rc.d/$_"}                   = 'file' for qw(smp_server xftp_server);
 $runtime{"share/simplex/LICENSE.$_"} = 'file'
   for qw(simplex-chat simplexmq simplexmq-chat);
 $source{"scripts/$_"} = 'file'
-  for
-  qw(build.pl prepare-sources.pl publish.pl run-in-guest.pl build-vm.ksh check-vm.ksh upgrade-vm.ksh);
-$source{"docs/$_"} = 'read' for qw(audit.md services.md);
+  for qw(build.pl prepare-sources.pl prepare-toolchain.pl publish.pl
+       run-in-guest.pl build-vm.ksh check-vm.ksh upgrade-vm.ksh
+       toolchain-vm.ksh toolchain-common.sh bootstrap-toolchain.sh
+       build-ghc.sh build-cabal.sh build-toolchain.sh validate-toolchain.sh
+       package-toolchain.sh);
+$source{"docs/$_"} = 'read'
+  for qw(audit.md bootstrap.md openbsd-patches.md reproducibility.md services.md
+       toolchain.md);
 for my $profile (qw(chat mq)) {
     $source{"sources/$profile.tsv"}               = 'read';
     $source{"sources/$profile.packages"}          = 'file';
@@ -318,7 +332,8 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
         die "README mismatch for $label\n"
           unless $source->{'README.md'} eq
           $runtime->{'share/simplex/README.md'};
-        for my $doc (qw(audit.md services.md)) {
+        for my $doc (qw(audit.md bootstrap.md openbsd-patches.md services.md
+                     reproducibility.md toolchain.md)) {
             die "$doc mismatch for $label\n"
               unless $source->{"docs/$doc"} eq
               $runtime->{"share/simplex/docs/$doc"};
@@ -339,10 +354,16 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
           unless $metadata{"OpenBSD: $release $channel"}
           && $metadata{'Architecture: amd64'}
           && $metadata{'SimpleX: 7.2.0.0'};
+        die "Unexpected OpenBSD GHC or cabal-install package in build metadata for $label\n"
+          if $build_info =~ /^(?:ghc-9\.(?:10|14)|cabal-install)-/m;
+        die "Unexpected toolchain version metadata for $label\n"
+          unless $build_info =~ /^GHC: 9\.14\.2$/m
+          && $build_info =~ /^Cabal: 3\.16\.1\.0$/m;
         my %commit_checks = (
             'Chat commit'           => [ chat => 'main' ],
             'Chat SimpleXMQ commit' => [ chat => 'simplexmq' ],
             'MQ commit'             => [ mq   => 'main' ],
+            'Toolchain cabal-install commit' => [ 'cabal-install' => 'cabal-install' ],
         );
 
         # Verified build-info commit pins must match the source manifests in the
@@ -359,6 +380,23 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
             my ($pin) = $record =~ m{/([0-9a-f]{40})\z};
             die "$key disagrees with the source manifest for $label\n"
               unless defined $pin && $pin eq $commit;
+        }
+        for my $check (
+            [ 'Toolchain GHC source SHA256',      'ghc',           'ghc' ],
+            [ 'Toolchain cabal-install source SHA256', 'cabal-install', 'cabal-install' ],
+          )
+        {
+            my ( $key, $manifest_name, $target ) = @$check;
+            my ($value) = $build_info =~ /^\Q$key\E: ([0-9a-f]{64})$/m;
+            die "Missing or invalid $key in build metadata for $label\n"
+              unless defined $value;
+            my ($record) = grep { /^\Q$target\E\t/ } split /\n/,
+              $source->{"sources/$manifest_name.tsv"};
+            die "Missing $manifest_name/$target in source manifest for $label\n"
+              unless defined $record;
+            my ( $name, $digest ) = split /\t/, $record;
+            die "$key disagrees with the source manifest for $label\n"
+              unless defined $digest && $digest eq $value;
         }
         for my $profile (qw(chat mq)) {
             my $manifest = $source->{"sources/$profile.tsv"};

@@ -1,0 +1,16 @@
+Allow cabal-install-solver 3.16.1.0 to build with GHC 9.14.2 (base 4.22).
+Adapted from the OpenBSD ports cabal-install 3.16.1.0 bootstrap plan.
+
+Index: cabal-install-solver/cabal-install-solver.cabal
+--- cabal-install-solver/cabal-install-solver.cabal.orig
++++ cabal-install-solver/cabal-install-solver.cabal
+@@ -101,3 +101,3 @@ library
+     , array         >=0.4      && <0.6
+-    , base          >=4.13     && <4.22
++    , base          >=4.13     && <4.23
+     , bytestring    >=0.10.6.0 && <0.13
+@@ -134,3 +134,3 @@ Test-Suite unit-tests
+    build-depends:
+-     , base        >= 4.13  && <4.22
++     , base        >= 4.13  && <4.23
+      , Cabal-syntax

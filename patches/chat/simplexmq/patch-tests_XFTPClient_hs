@@ -5,18 +5,9 @@ server.
 Index: tests/XFTPClient.hs
 --- tests/XFTPClient.hs.orig
 +++ tests/XFTPClient.hs
-@@ -9,6 +9,7 @@
- module XFTPClient where
-
- import Control.Concurrent (ThreadId, threadDelay)
+@@ -11,0 +12,1 @@ import Control.Concurrent (ThreadId, thr
 +import qualified Control.Exception as E
- import Data.String (fromString)
- import Data.Time.Clock (getCurrentTime)
- import Network.Socket (ServiceName)
-@@ -242,11 +243,13 @@ testXFTPClient :: (HasCallStack, HasTest
- testXFTPClient = testXFTPClientWith testXFTPClientConfig
-
- testXFTPClientWith :: (HasCallStack, HasTestEnv) => XFTPClientConfig -> (HasCallStack => XFTPClient -> IO a) -> IO a
+@@ -245,5 +246,7 @@ testXFTPClientWith :: (HasCallStack, Has
 -testXFTPClientWith cfg client = do
 -  ts <- getCurrentTime
 -  getXFTPClient (1, testXFTPServer, Nothing) cfg [] ts (\_ -> pure Nothing) (\_ -> pure ()) >>= \case
@@ -29,6 +20,3 @@ Index: tests/XFTPClient.hs
 +      getXFTPClient (1, testXFTPServer, Nothing) cfg [] ts (\_ -> pure Nothing) (\_ -> pure ()) >>= \case
 +        Right c -> pure c
 +        Left e -> error $ show e
-
- testXFTPServerConfigSNI :: HasTestEnv => XFTPServerConfig STMFileStore
- testXFTPServerConfigSNI =

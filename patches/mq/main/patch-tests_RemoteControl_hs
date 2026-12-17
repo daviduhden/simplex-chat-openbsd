@@ -13,28 +13,13 @@ TLS and encrypted packets.
 Index: tests/RemoteControl.hs
 --- tests/RemoteControl.hs.orig
 +++ tests/RemoteControl.hs
-@@ -9,7 +9,8 @@
- module RemoteControl where
-
- import AgentTests.FunctionalAPITests (runRight)
+@@ -12,1 +12,2 @@ import AgentTests.FunctionalAPITests (ru
 -import Control.Logger.Simple
 +import qualified Control.Concurrent.Async as A
 +import qualified Control.Exception as E
- import Control.Monad (void)
- import Control.Monad.Trans.Except (runExceptT)
- import Crypto.Random (ChaChaDRG)
-@@ -24,6 +25,7 @@ import Simplex.Messaging.Encoding.String
- import Simplex.Messaging.Transport (TSbChainKeys (..))
- import Simplex.Messaging.Transport.Client (TransportHost)
- import qualified Simplex.RemoteControl.Client as HC (RCHostClient (action))
+@@ -26,0 +28,1 @@ import qualified Simplex.RemoteControl.C
 +import qualified Simplex.RemoteControl.Client as CC (RCCtrlClient (action))
- import qualified Simplex.RemoteControl.Client as RC
- import Simplex.RemoteControl.Discovery (mkLastLocalHost, preferAddress)
- import Simplex.RemoteControl.Invitation
-@@ -140,65 +142,61 @@ testNewPairing :: IO ()
- testNewPairing = do
-   drg <- C.newRandom
-   hp <- RC.newRCHostPairing drg
+@@ -143,52 +145,44 @@ testNewPairing = do
 -  invVar <- newEmptyMVar
 -  ctrlSessId <- async . runRight $ do
 -    logNote "c 1"
@@ -131,9 +116,7 @@ Index: tests/RemoteControl.hs
 +          (sessId, sessId') <- bounded "pairing and packet exchange" $ A.concurrently controller host
 +          sessId `shouldBe` sessId'
 +      pure client
-   waitCatch (HC.action hc) >>= \case
-     Left err -> fromException err `shouldBe` Just AsyncCancelled
-     Right () -> fail "Unexpected controller finish"
+@@ -198,4 +192,8 @@ testNewPairing = do
 -
 -  timeout 5000000 (waitBoth ctrlSessId hostSessId) >>= \case
 -    Just (sessId, sessId') -> sessId `shouldBe` sessId'
@@ -146,18 +129,9 @@ Index: tests/RemoteControl.hs
 +    -- actions directly, using interruptible cancellation and a bounded join.
 +    stop :: A.Async a -> IO ()
 +    stop = bounded "client shutdown" . A.cancel
-
- testExistingPairing :: IO ()
- testExistingPairing = do
-@@ -296,7 +294,10 @@ testAnnouncementTimestamp = do
-
- runCtrl :: TVar ChaChaDRG -> Bool -> RCHostPairing -> MVar RCSignedInvitation -> IO (Async RCHostPairing)
- runCtrl drg multicast hp invVar = async . runRight $ do
+@@ -299,1 +297,4 @@ runCtrl drg multicast hp invVar = async
 -  (_found, inv, hc, r) <- RC.connectRCHost drg hp (J.String "app") multicast Nothing Nothing
 +  -- Both peers are local. Exercise real multicast on loopback without
 +  -- depending on the builder's LAN firewall or multicast routing policy.
 +  let preferred = if multicast then Just (RCCtrlAddress "127.0.0.1" "") else Nothing
 +  (_found, inv, hc, r) <- RC.connectRCHost drg hp (J.String "app") multicast preferred Nothing
-   putMVar invVar inv
-   Right (_sessId, _tls, r') <- atomically $ takeTMVar r
-   Right (_rcHostSession, _rcHelloBody, hp') <- atomically $ takeTMVar r'

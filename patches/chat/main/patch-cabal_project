@@ -4,9 +4,7 @@ constraints, and directory hsc2hs configuration.
 Index: cabal.project
 --- cabal.project.orig
 +++ cabal.project
-@@ -27,70 +27,3 @@ if (arch(i386) || arch(arm)) && os(linux
- if os(windows)
-     constraints: zlib -pkg-config
+@@ -29,68 +29,1 @@ if os(windows)
 
 -source-repository-package
 -    type: git

@@ -3,21 +3,13 @@ Track controller startup jobs and serialize its start/stop lifetime.
 Index: src/Simplex/Chat.hs
 --- src/Simplex/Chat.hs.orig
 +++ src/Simplex/Chat.hs
-@@ -185,6 +185,8 @@ newChatController
-         outputQ <- newTBQueueIO tbqSize
-         subscriptionMode <- newTVarIO SMSubscribe
+@@ -187,2 +187,4 @@ newChatController
          processServiceRequests <- newTVarIO False
 +        chatLifecycleLock <- newTMVarIO ()
 +        chatStartThreads <- newTVarIO []
          chatLock <- newEmptyTMVarIO
-         entityLocks <- TM.emptyIO
-         sndFiles <- newTVarIO M.empty
-@@ -226,6 +228,8 @@ newChatController
-               currentRemoteHost,
-               smpAgent,
+@@ -228,2 +230,4 @@ newChatController
                agentAsync,
 +              chatLifecycleLock,
 +              chatStartThreads,
                chatStore,
-               chatStoreChanged,
-               random,

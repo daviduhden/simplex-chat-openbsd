@@ -2,43 +2,14 @@ Publish joinable timed-item tasks under an exception mask. Their owner
 can now wait for cancellation before closing or replacing the chat
 store.
 
-Adapt GHC 9.14 data namespace specifiers to pattern synonyms for GHC
-9.10.
-
 Index: src/Simplex/Chat/Library/Internal.hs
 --- src/Simplex/Chat/Library/Internal.hs.orig
 +++ src/Simplex/Chat/Library/Internal.hs
-@@ -10,6 +10,7 @@
- {-# LANGUAGE NamedFieldPuns #-}
- {-# LANGUAGE OverloadedLists #-}
- {-# LANGUAGE OverloadedStrings #-}
-+{-# LANGUAGE PatternSynonyms #-}
- {-# LANGUAGE RankNTypes #-}
- {-# LANGUAGE ScopedTypeVariables #-}
- {-# LANGUAGE TupleSections #-}
-@@ -98,7 +99,7 @@ import Simplex.Messaging.Compression (co
- import qualified Simplex.Messaging.Crypto as C
- import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
- import qualified Simplex.Messaging.Crypto.File as CF
--import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport (..), data PQEncOff, data PQEncOn, data PQSupportOff, data PQSupportOn)
-+import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport (..), pattern PQEncOff, pattern PQEncOn, pattern PQSupportOff, pattern PQSupportOn)
- import qualified Simplex.Messaging.Crypto.Ratchet as CR
- import Simplex.Messaging.Crypto.BBS (BBSPresHeader (..))
- import Simplex.Messaging.Encoding (smpDecode, smpEncode)
-@@ -110,7 +111,8 @@ import Simplex.Messaging.Util
- import Simplex.Messaging.Version
- import System.FilePath (takeFileName, (</>))
- import System.IO (Handle, IOMode (..), hFlush)
+@@ -113,1 +113,2 @@ import System.IO (Handle, IOMode (..), h
 -import UnliftIO.Concurrent (forkFinally, mkWeakThreadId)
 +import UnliftIO.Async (asyncWithUnmask)
 +import qualified UnliftIO.Exception as E
- import UnliftIO.Directory
- import UnliftIO.IO (hClose, openFile)
- import UnliftIO.STM
-@@ -1817,18 +1819,23 @@ startProximateTimedItemThread user itemR
-
- startTimedItemThread :: User -> (ChatRef, ChatItemId) -> UTCTime -> CM ()
- startTimedItemThread user itemRef deleteAt = do
+@@ -1820,12 +1821,17 @@ startTimedItemThread user itemRef delete
 -  itemThreads <- asks timedItemThreads
 -  threadTVar_ <- atomically $ do
 -    exists <- TM.member itemRef itemThreads
@@ -68,6 +39,3 @@ Index: src/Simplex/Chat/Library/Internal.hs
 +      a <- asyncWithUnmask (\unmask -> unmask work `E.finally` atomically (TM.delete itemRef itemThreads))
 +        `E.onException` atomically (putTMVar threadVar Nothing >> TM.delete itemRef itemThreads)
 +      atomically $ putTMVar threadVar $ Just a
-
- deleteTimedItem :: User -> (ChatRef, ChatItemId) -> UTCTime -> CM ()
- deleteTimedItem user (ChatRef cType chatId scope, itemId) deleteAt = do

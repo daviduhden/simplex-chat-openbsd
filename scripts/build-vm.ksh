@@ -4,10 +4,13 @@ set -eu
 # Build stage for the disposable OpenBSD guest started by the manual workflow.
 #
 # Runs as root in the guest after upgrade/check verified the selected channel.
-# Installs official packages for the requested backend, copies the repository
-# inputs listed below (scripts, sources, patches, man, rc.d, docs, README,
-# AGENTS) into the unprivileged simplexbuild account, runs scripts/build.pl
-# there, and flattens the resulting variant files into out/ for upload-artifact.
+# Installs official packages for the requested backend, restores the packaged
+# private GHC 9.14.2 and cabal-install 3.16.1.0 toolchain produced by the
+# workflow's toolchain job into the unprivileged simplexbuild account, copies
+# the repository inputs listed below (scripts, sources, patches, man, rc.d,
+# docs, README, AGENTS) into that account, validates the toolchain, runs
+# scripts/build.pl there, and flattens the resulting variant files into out/
+# for upload-artifact. No OpenBSD ghc or cabal-install package is installed.
 # The guest is disposable, so accounts and packages are recreated on each run.
 [ "$#" -eq 1 ] || [ "$#" -eq 2 ] || exit 2
 channel=$1
@@ -19,10 +22,12 @@ case "$backend" in sqlite | postgresql | all) ;; *) exit 2 ;; esac
 # Build the pkg_add argv in "$@": -Dsnap selects the snapshot repository on
 # -current, sqlcipher is needed by both backends (the server PostgreSQL build
 # still compiles upstream SQLCipher agent modules), and postgresql-client supplies
-# libpq.pc for PostgreSQL variants.
+# libpq.pc for PostgreSQL variants. GHC and cabal-install are not installed from
+# packages; the workflow-built toolchain archive supplies them in a private
+# prefix.
 set --
 if [ "$channel" = current ]; then set -- -Dsnap; fi
-set -- "$@" ghc cabal-install gmp libffi libiconv sqlcipher zstd dos2unix
+set -- "$@" gmp libffi libiconv sqlcipher zstd dos2unix
 case "$backend" in
 sqlite) ;;
 postgresql | all) set -- "$@" postgresql-client ;;
@@ -30,13 +35,22 @@ esac
 pkg_add "$@"
 # OpenBSD's default login class caps datasize at 1536 MiB, which GHC exceeds
 # when compiling large Chat modules; use the base pbuild class (16 GiB limit).
-useradd -m -s /bin/ksh -L pbuild simplexbuild
+id simplexbuild >/dev/null 2>&1 ||
+    useradd -m -s /bin/ksh -L pbuild simplexbuild
 build_home=/home/simplexbuild
 cp -R scripts sources patches man rc.d docs README.md AGENTS.md "$build_home/"
+[ -d toolchain ] || {
+    print -u2 -- "Missing packaged toolchain artifact directory"
+    exit 1
+}
+mkdir -p "$build_home/artifact"
+cp -R toolchain/. "$build_home/artifact/"
 chown -R simplexbuild "$build_home"
-# Keep the working tree and build outputs owned by the unprivileged builder.
-# Build one module at a time so large Chat modules stay within guest RAM.
-su -l simplexbuild -c "BUILD_JOBS=1 perl scripts/build.pl $channel out $backend"
+# Verify the archive checksum, restore the relocatable prefix under the
+# unprivileged account, validate the compiler and package manager, then build
+# SimpleX using only that private toolchain. BUILD_JOBS=1 keeps large Chat
+# modules within guest RAM.
+su -l simplexbuild -c "cd '$build_home/artifact' && set -- *.sha256 && [ \"\$#\" -eq 1 ] && sha256 -C \"\$1\" && mkdir -p '$build_home/toolchain' && tar -xzf toolchain-*.tar.gz -C '$build_home/toolchain' && cd '$build_home' && env TOOLCHAIN_PREFIX='$build_home/toolchain' TOOLCHAIN_WORKDIR='$build_home/validate-work' TOOLCHAIN_CACHE='$build_home/toolchain-cache' sh scripts/validate-toolchain.sh && env TOOLCHAIN_PREFIX='$build_home/toolchain' BUILD_JOBS=1 perl scripts/build.pl $channel out $backend"
 # Flatten each variant directory so upload-artifact receives the three assets
 # directly in out/, matching publish.pl's per-artifact layout.
 mkdir out

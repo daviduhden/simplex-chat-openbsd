@@ -9,79 +9,29 @@ Mark a prepared send file as uploading before its chunk is expected,
 matching the stricter upload query that only selects committed
 preparation.
 
-Adapt GHC 9.14 data namespace specifiers to pattern synonyms for GHC
-9.10.
-
 Index: tests/AgentTests/SQLiteTests.hs
 --- tests/AgentTests/SQLiteTests.hs.orig
 +++ tests/AgentTests/SQLiteTests.hs
-@@ -10,6 +10,7 @@
- {-# LANGUAGE RecordWildCards #-}
- {-# LANGUAGE ScopedTypeVariables #-}
- {-# LANGUAGE StandaloneDeriving #-}
-+{-# LANGUAGE PatternSynonyms #-}
- {-# OPTIONS_GHC -Wno-orphans #-}
- {-# OPTIONS_GHC -fno-warn-ambiguous-fields #-}
-
-@@ -20,6 +21,7 @@ import Control.Concurrent.Async (concurr
- import Control.Concurrent.MVar
- import Control.Concurrent.STM
- import Control.Exception (SomeException)
+@@ -22,0 +23,1 @@ import Control.Exception (SomeException)
 +import qualified Control.Exception as E
- import Control.Monad (forM_, replicateM_, when)
- import Control.Monad.Trans.Except
- import Crypto.Random (ChaChaDRG)
-@@ -45,16 +47,16 @@ import Simplex.Messaging.Agent.Store
- import Simplex.Messaging.Agent.Store.AgentStore
- import Simplex.Messaging.Agent.Store.Migrations.App (appMigrations)
- import Simplex.Messaging.Agent.Store.SQLite
+@@ -48,1 +49,1 @@ import Simplex.Messaging.Agent.Store.SQL
 -import Simplex.Messaging.Agent.Store.SQLite.Common (DBStore (..), withConnection', withTransaction')
 +import Simplex.Messaging.Agent.Store.SQLite.Common (DBStore (..), withConnection', withSavepoint, withTransaction')
- import qualified Simplex.Messaging.Agent.Store.SQLite.DB as DB
- import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (..), MigrationConfirmation (..))
- import qualified Simplex.Messaging.Crypto as C
- import Simplex.Messaging.Crypto.File (CryptoFile (..))
--import Simplex.Messaging.Crypto.Ratchet (data IKPQOn)
-+import Simplex.Messaging.Crypto.Ratchet (pattern IKPQOn)
- import qualified Simplex.Messaging.Crypto.Ratchet as CR
- import Simplex.Messaging.Encoding (Encoding (..))
- import Simplex.Messaging.Encoding.String (StrEncoding (..))
--import Simplex.Messaging.Protocol (EntityId (..), QueueMode (..), SubscriptionMode (..), data VersionSMPC)
-+import Simplex.Messaging.Protocol (EntityId (..), QueueMode (..), SubscriptionMode (..), pattern VersionSMPC)
- import qualified Simplex.Messaging.Protocol as SMP
- import Simplex.Messaging.Agent.Store.Entity
- import System.Random
-@@ -70,11 +72,10 @@ withStore :: SpecWith DBStore -> Spec
- withStore = before createStore' . after removeStore
-
- withStore2 :: SpecWith (DBStore, DBStore) -> Spec
+@@ -73,1 +74,1 @@ withStore2 :: SpecWith (DBStore, DBStore
 -withStore2 = before connect2 . after (removeStore . fst)
 +withStore2 = before connect2 . after (\(s1, s2) -> closeDBStore s2 `E.finally` removeStore s1)
-   where
-     connect2 :: IO (DBStore, DBStore)
+@@ -76,2 +77,1 @@ withStore2 = before connect2 . after (re
 -    connect2 = do
 -      s1@DBStore {dbFilePath} <- createStore'
 +    connect2 = E.bracketOnError createStore' removeStore $ \s1@DBStore {dbFilePath} -> do
-       s2 <- connectSQLiteStore $ DBOpts dbFilePath [] "" False False DB.TQOff
-       pure (s1, s2)
-
-@@ -92,11 +93,8 @@ createEncryptedStore key keepKey = do
-
- removeStore :: DBStore -> IO ()
- removeStore db@DBStore {dbFilePath} = do
+@@ -95,1 +95,1 @@ removeStore db@DBStore {dbFilePath} = do
 -  close db
 +  closeDBStore db
-   removeFile dbFilePath
+@@ -97,3 +96,0 @@ removeStore db@DBStore {dbFilePath} = do
 -  where
 -    close :: DBStore -> IO ()
 -    close st = mapM_ DB.close =<< tryTakeMVar (dbConnection st)
-
- storeTests :: Spec
- storeTests = do
-@@ -109,6 +107,20 @@ storeTests = do
-     describe "db setup" $ do
-       testCompiledThreadsafe
-       testForeignKeysEnabled
+@@ -111,0 +109,14 @@ storeTests = do
 +      it "rolls back a failed savepoint without losing the outer transaction" $ \st -> do
 +        withTransaction st $ \db -> do
 +          DB.execute_ db "CREATE TABLE savepoint_test (id INTEGER PRIMARY KEY)"
@@ -96,13 +46,7 @@ Index: tests/AgentTests/SQLiteTests.hs
 +          DB.execute_ db "INSERT INTO savepoint_test VALUES (3)"
 +        withTransaction st (\db -> DB.query_ db "SELECT id FROM savepoint_test ORDER BY id")
 +          `shouldReturn` [Only (1 :: Int), Only 3]
-     describe "execSQL" $ do
-       testExecSQL
-       testExecSQLInvalidUtf8
-@@ -148,6 +160,19 @@ storeTests = do
-       describe "deleteRatchetKeyHashesExpired" testDeleteRatchetKeyHashesExpired
-       it "should keep only the newest skipped message keys" testGetSkippedMsgKeys
-       describe "Work items" $ do
+@@ -150,0 +162,13 @@ storeTests = do
 +        it "persists a command's new server before its queue exists" $ \st -> do
 +          g <- C.newRandom
 +          connId <- withTransaction st $ \db -> do
@@ -116,15 +60,6 @@ Index: tests/AgentTests/SQLiteTests.hs
 +            getPendingCommandServers db [connId] `shouldReturn` [(connId, pure $ Just smpServer1)]
 +            Right (Just PendingCommand {corrId}) <- getPendingServerCommand db connId (Just smpServer1)
 +            corrId `shouldBe` "reply"
-         it "should getPendingQueueMsg" testGetPendingQueueMsg
-         it "should getPendingServerCommand" testGetPendingServerCommand
-         it "should getNextRcvChunkToDownload" testGetNextRcvChunkToDownload
-@@ -941,6 +966,8 @@ testGetNextSndChunkToUpload st = do
-     -- create file 2
-     Right fId2 <- createSndFile db g 1 (CryptoFile "filepath" Nothing) 1 "filepath" testFileSbKey testFileCbNonce Nothing Nothing
-     updateSndFileEncrypted db 2 (FileDigest "abc") [(XFTPChunkSpec "filepath" 1 1, FileDigest "ghi")]
+@@ -943,0 +968,2 @@ testGetNextSndChunkToUpload st = do
 +    -- Only files whose preparation is committed are selected for upload.
 +    updateSndFileStatus db 2 SFSUploading
-     createSndFileReplica_ db 2 newSndChunkReplica1
-
-     -- Left e <- getNextSndChunkToUpload db xftpServer1 86400

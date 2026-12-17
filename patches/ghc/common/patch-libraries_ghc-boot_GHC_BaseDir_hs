@@ -1,0 +1,27 @@
+Use base's executablePath when available on OpenBSD while retaining a
+fallback to getExecutablePath for bootstrap compilers whose base predates
+working OpenBSD support.
+
+Adapted from OpenBSD ports lang/ghc for GHC 9.14.2.
+
+Index: libraries/ghc-boot/GHC/BaseDir.hs
+--- libraries/ghc-boot/GHC/BaseDir.hs.orig
++++ libraries/ghc-boot/GHC/BaseDir.hs
+@@ -30,2 +30,3 @@ import System.Environment (executablePat
+ import System.Environment (getExecutablePath)
++import qualified System.Environment as Base (executablePath)
+ #endif
+@@ -48,7 +49,9 @@ expandPathVar _ _ [] = []
+ #if defined(openbsd_HOST_OS)
+--- Polyfill for base-4.17 executablePath and OpenBSD which doesn't
+--- have executablePath. The best it can do is use argv[0] which is
+--- good enough for most uses of getBaseDir.
++-- ghc-boot is compiled both by the bootstrap compiler and in tree.  Older
++-- bootstrap bases expose executablePath but lack the OpenBSD getexecpath(3)
++-- implementation, so pick the implementation at run time.
+ executablePath :: Maybe (IO (Maybe FilePath))
+-executablePath = Just (Just <$> getExecutablePath)
++executablePath = case Base.executablePath of
++  Just query -> Just query
++  Nothing    -> Just (Just <$> getExecutablePath)
+ #endif

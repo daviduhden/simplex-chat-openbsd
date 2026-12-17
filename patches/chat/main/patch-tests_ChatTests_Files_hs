@@ -9,9 +9,7 @@ errors on the first line that has none. No assertion is dropped.
 Index: tests/ChatTests/Files.hs
 --- tests/ChatTests/Files.hs.orig
 +++ tests/ChatTests/Files.hs
-@@ -1525,9 +1525,13 @@ testXFTPCancelRcvRepeat =
-       bob ##> "/fs 1"
-       bob <## "receiving file 1 (testfile) not accepted yet, use /fr 1 to receive file"
+@@ -1527,5 +1527,9 @@ testXFTPCancelRcvRepeat =
 
 -      bob ##> ("/fr 1 " <> tmpDir bob)
 +      let frCmd = "/fr 1 " <> tmpDir bob
@@ -23,5 +21,3 @@ Index: tests/ChatTests/Files.hs
 +        <### [ ConsoleString frCmd,
 +               ConsoleString $ "saving file 1 from alice to " <> testfile1,
                 "started receiving file 1 (testfile) from alice"
-              ]
-       bob <## "completed receiving file 1 (testfile) from alice"

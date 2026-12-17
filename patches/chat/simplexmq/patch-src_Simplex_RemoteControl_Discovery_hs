@@ -15,55 +15,23 @@ Join INADDR_ANY only as a fallback, rather than repeating membership on
 an already joined default interface. Retain explicit multihomed
 memberships.
 
-Adapt GHC 9.14 data namespace specifiers to pattern synonyms for GHC
-9.10.
-
 Index: src/Simplex/RemoteControl/Discovery.hs
 --- src/Simplex/RemoteControl/Discovery.hs.orig
 +++ src/Simplex/RemoteControl/Discovery.hs
-@@ -1,15 +1,15 @@
- {-# LANGUAGE DataKinds #-}
- {-# LANGUAGE DuplicateRecordFields #-}
- {-# LANGUAGE ExplicitNamespaces #-}
+@@ -3,0 +4,1 @@
 +{-# LANGUAGE ScopedTypeVariables #-}
- {-# LANGUAGE FlexibleContexts #-}
- {-# LANGUAGE GADTs #-}
+@@ -6,1 +6,0 @@
 -{-# LANGUAGE LambdaCase #-}
- {-# LANGUAGE NamedFieldPuns #-}
- {-# LANGUAGE OverloadedStrings #-}
- {-# LANGUAGE PatternSynonyms #-}
-
- module Simplex.RemoteControl.Discovery
--  ( data ANY_ADDR_V4,
-+  ( pattern ANY_ADDR_V4,
-     getLocalAddress,
-     mkLastLocalHost,
-     preferAddress,
-@@ -24,8 +24,9 @@ import Control.Logger.Simple
- import Control.Monad
- import Data.ByteString (ByteString)
- import Data.Default (def)
+@@ -27,2 +27,3 @@ import Data.Default (def)
 -import Data.List (delete, find, partition)
 -import Data.Maybe (mapMaybe)
 +import Data.Functor (($>))
 +import Data.List (delete, find, nub, partition)
 +import Data.Maybe (catMaybes, mapMaybe)
- import Data.String (IsString)
- import qualified Data.Text as T
- import Data.Word (Word16)
-@@ -38,7 +39,7 @@ import qualified Simplex.Messaging.Trans
- import Simplex.Messaging.Transport.Client (TransportHost (..))
- import Simplex.Messaging.Transport.Server (mkTransportServerConfig, runTransportServerSocket, startTCPServer)
- import Simplex.Messaging.Util (ifM, tshow)
+@@ -41,1 +42,1 @@ import Simplex.Messaging.Util (ifM, tsho
 -import Simplex.RemoteControl.Discovery.Multicast (setMembership)
 +import Simplex.RemoteControl.Discovery.Multicast (setMembership, setMulticastInterface)
- import Simplex.RemoteControl.Types
- import UnliftIO
-
-@@ -101,49 +102,70 @@ startTLSServer port_ startedOnPort crede
-           TLS.serverSupported = defaultSupportedParams
-         }
-
+@@ -104,2 +105,9 @@ startTLSServer port_ startedOnPort crede
 -withSender :: (UDP.UDPSocket -> IO a) -> IO a
 -withSender = bracket (UDP.clientSocket MULTICAST_ADDR_V4 DISCOVERY_PORT False) (UDP.close)
 +withSender :: TransportHost -> (UDP.UDPSocket -> IO a) -> IO a
@@ -75,11 +43,10 @@ Index: src/Simplex/RemoteControl/Discovery.hs
 +    setMulticastInterface (UDP.udpSocket sock) $ N.tupleToHostAddress host
 +    pure sock
 +openSender _ = ioError $ userError "multicast discovery requires an IPv4 host"
-
- withListener :: TMVar Int -> (UDP.ListenSocket -> IO a) -> IO a
+@@ -108,1 +116,1 @@ withListener :: TMVar Int -> (UDP.Listen
 -withListener subscribers = bracket (openListener subscribers) (closeListener subscribers)
 +withListener _subscribers action = bracket openListener closeListener $ action . fst
-
+@@ -110,3 +118,7 @@ withListener subscribers = bracket (open
 -openListener :: TMVar Int -> IO UDP.ListenSocket
 -openListener subscribers = do
 -  sock <- UDP.serverSocket (MULTICAST_ADDR_V4, read DISCOVERY_PORT)
@@ -90,7 +57,7 @@ Index: src/Simplex/RemoteControl/Discovery.hs
 +  N.withFdSocket raw N.setCloseOnExecIfNeeded
 +  N.bind raw listenerSockAddr4
 +  let sock = UDP.ListenSocket raw listenerSockAddr4 False
-   logDebug $ "Discovery listener socket: " <> tshow sock
+@@ -114,33 +126,43 @@ openListener subscribers = do
 -  let raw = UDP.listenSocket sock
 -  -- N.setSocketOption raw N.Broadcast 1
 -  joinMulticast subscribers raw (listenerHostAddr4 sock)
@@ -167,6 +134,3 @@ Index: src/Simplex/RemoteControl/Discovery.hs
 +
 +multicastHostAddr4 :: N.HostAddress
 +multicastHostAddr4 = N.tupleToHostAddress (224, 0, 0, 251)
-
- recvAnnounce :: UDP.ListenSocket -> IO (N.SockAddr, ByteString)
- recvAnnounce sock = do

@@ -1,0 +1,12 @@
+Use HTTPS for Hackage bootstrap source URLs.
+Adapted from OpenBSD ports cabal-install bootstrap conventions.
+
+Index: bootstrap/bootstrap.py
+--- bootstrap/bootstrap.py.orig
++++ bootstrap/bootstrap.py
+@@ -156,1 +156,1 @@ def package_url(package: PackageName, ve
+-    return f'http://hackage.haskell.org/package/{package}-{version}/{package}-{version}.tar.gz'
++    return f'https://hackage.haskell.org/package/{package}-{version}/{package}-{version}.tar.gz'
+@@ -159,1 +159,1 @@ def package_cabal_url(package: PackageNa
+-    return f'http://hackage.haskell.org/package/{package}-{version}/revision/{revision}.cabal'
++    return f'https://hackage.haskell.org/package/{package}-{version}/revision/{revision}.cabal'

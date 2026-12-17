@@ -1,0 +1,26 @@
+OpenBSD linker warnings are stripped before output comparison and diff
+operates on text files.
+
+Adapted from OpenBSD ports lang/ghc for GHC 9.14.2.
+
+Index: testsuite/driver/testlib.py
+--- testsuite/driver/testlib.py.orig
++++ testsuite/driver/testlib.py
+@@ -2746,2 +2746,7 @@ async def compare_outputs(
+
++    # Strip OpenBSDs linker warnings about strcpy(3) & friends.
++    if config.os == 'openbsd':
++        actual_str = re.sub('.*warning:.* misused, please use .*\n',
++                            '', actual_str)
++
+     # See Note [Output comparison].
+@@ -2762,3 +2767,3 @@ async def compare_outputs(
+             # See Note [Output comparison].
+-            r = await runCmd('diff -uw "{0}" "{1}"'.format(null2unix_null(expected_normalised_path),
++            r = await runCmd('diff -auw "{0}" "{1}"'.format(null2unix_null(expected_normalised_path),
+                                                         actual_normalised_path),
+@@ -2770,3 +2775,3 @@ async def compare_outputs(
+             if r == 0:
+-                r = await runCmd('diff -u "{0}" "{1}"'.format(null2unix_null(expected_normalised_path),
++                r = await runCmd('diff -au "{0}" "{1}"'.format(null2unix_null(expected_normalised_path),
+                                                            actual_normalised_path),

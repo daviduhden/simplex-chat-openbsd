@@ -1,0 +1,174 @@
+# Private OpenBSD toolchain
+
+The SimpleX binaries are built with a private toolchain built from pinned
+sources: GHC 9.14.2 and cabal-install 3.16.1.0. The toolchain is installed only
+under `TOOLCHAIN_PREFIX`; it never replaces the OpenBSD `ghc` or
+`cabal-install` packages, uses GHCup, or installs files in `/usr/local`. The
+OpenBSD GHC 9.10.3 package is used only as the bootstrap compiler.
+
+The source records live in `sources/ghc.tsv`, `sources/cabal-install.tsv`,
+`sources/bootstrap.tsv`, and `sources/toolchain.tsv`. The adapted cabal-install
+bootstrap plan is `sources/cabal-install.openbsd.json`. The GHC and cabal patch
+series are described in [openbsd-patches.md](openbsd-patches.md).
+
+## Target matrix
+
+The scripts support OpenBSD 8.0-stable and OpenBSD-current on amd64 and arm64.
+`scripts/toolchain-common.sh` rejects other systems, root execution, unknown
+architectures, unsupported channels, and mismatched `TOOLCHAIN_CHANNEL` or
+`TOOLCHAIN_ARCH` values. The hosted GitHub workflow runs amd64 only because the
+hosted OpenBSD VM action has not been verified for arm64; an arm64 operator
+must run the same scripts on an OpenBSD arm64 host. An amd64 validation result
+does not validate arm64.
+
+## Required OpenBSD packages
+
+Build-time packages on the OpenBSD host are:
+
+- `ghc%9.10` (the OpenBSD 9.10.3 bootstrap package)
+- `python%3.14` (Hadrian and cabal-install bootstrap scripts)
+- `gmake`, `gtar`, `autoconf%2.71`, `automake%1.16`, `metaauto` (Hadrian tools and binary
+  distribution configure generation; the OpenBSD `metaauto` wrappers receive
+  `AUTOCONF_VERSION=2.71` and `AUTOMAKE_VERSION=1.16`)
+- `gmp`, `libffi`, `libiconv` (headers and shared libraries)
+- `dos2unix` (line-ending normalization in source preparation)
+- `xz` (toolchain source and bootstrap archive decompression)
+- `bash` (auxiliary build scripts)
+
+OpenBSD base provides `cc`, `perl`, `tar`, `patch`, and `mktemp`.
+`bootstrap-toolchain.sh` verifies that `ghc --numeric-version` is exactly
+`9.10.3` before doing any work.
+
+SimpleX runtime/build packages for the target backend are `gmp`, `libffi`,
+`libiconv`, `sqlcipher`, `zstd`, `dos2unix`, and for PostgreSQL builds
+`postgresql-client`. SimpleX build jobs do not install `ghc` or
+`cabal-install`.
+
+## Environment
+
+All toolchain scripts source `scripts/toolchain-common.sh` and honor these
+variables:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `TOOLCHAIN_PREFIX` | `$HOME/simplex-toolchain` | Absolute private installation prefix for GHC and cabal-install. |
+| `TOOLCHAIN_WORKDIR` | `/var/tmp/simplex-toolchain-<user>` | Scratch directory for prepared sources, validation, and temporary files. |
+| `TOOLCHAIN_CACHE` | `$HOME/simplex-toolchain-cache` | Digest-addressed cache of archives and Cabal revisions. |
+| `TOOLCHAIN_OUTPUT` | `$TOOLCHAIN_WORKDIR/output` | Directory for the packaged toolchain archive and checksum. |
+| `TOOLCHAIN_CHANNEL` | detected from the kernel | Must be `stable` or `current` and match the running kernel. |
+| `TOOLCHAIN_ARCH` | detected with `machine` | Must be `amd64` or `arm64` and match the host. |
+| `TOOLCHAIN_OFFLINE` | `0` | Set to `1` to require every input to exist in `TOOLCHAIN_CACHE`. |
+| `GHC_BUILD_JOBS` | `2` | Hadrian parallelism, integer 1 through 99. |
+| `CABAL_BUILD_JOBS` | `2` | cabal-install bootstrap parallelism, integer 1 through 99. |
+| `KEEP_BUILD_DIR` | `0` | Set to `1` to keep prepared source trees after a successful build. |
+
+`TOOLCHAIN_PREFIX` and `TOOLCHAIN_WORKDIR` must not contain one another. The
+scripts clear `GHC_ENVIRONMENT`, `GHC_PACKAGE_PATH`, `GHC_TOP_DIR`,
+`CABAL_CONFIG`, `CABAL_DIR`, loader overrides, and XDG overrides before each
+stage, and set a scrubbed `PATH` with `/usr/local/bin` first.
+
+## Build and validation workflow
+
+Run as an unprivileged OpenBSD user:
+
+```ksh
+doas pkg_add python%3.14 gmake gtar autoconf%2.71 automake%1.16 metaauto ghc%9.10 \
+    gmp libffi libiconv dos2unix xz bash
+export TOOLCHAIN_PREFIX="$HOME/simplex-toolchain"
+sh scripts/build-toolchain.sh
+sh scripts/validate-toolchain.sh
+TOOLCHAIN_OUTPUT="$HOME/toolchain-out" sh scripts/package-toolchain.sh
+```
+
+`scripts/build-toolchain.sh` orchestrates three stages:
+
+1. `bootstrap-toolchain.sh` verifies the OpenBSD 9.10.3 bootstrap compiler and
+   runs `scripts/prepare-toolchain.pl`. Source preparation verifies every
+   archive and Cabal revision against the manifests, rejects unsafe archive
+   members and symlinks, extracts GHC, its testsuite, and cabal-install, stages
+   all Hadrian and cabal-install bootstrap tarballs under `_build/tarballs`,
+   verifies the staged files against both bootstrap plans, normalizes line
+   endings, and applies patches in deterministic `common`, architecture, then
+   channel order with zero fuzz and zero offsets. Residual `.rej` and `.orig`
+   files are rejected.
+2. `build-ghc.sh` runs GHC's configure script with the OpenBSD port flags,
+   bootstraps Hadrian from the prepopulated tarballs with the OpenBSD 9.10.3
+   compiler, runs Hadrian with `--flavour=release --docs=none`, and installs the
+   relocatable binary distribution `bin/` and `lib/` directories into the new
+   private prefix. There is no global install and the prefix must not already
+   exist.
+3. `build-cabal.sh` builds cabal-install 3.16.1.0 from the prepared tree using
+   the private GHC 9.14.2 and the prepopulated bootstrap tarballs, installs
+   `cabal` and `cabal.1` into the same prefix, and checks the version.
+
+The GHC configure flags follow the official OpenBSD `lang/ghc` port:
+
+```text
+--with-ffi-includes=/usr/local/include --with-ffi-libraries=/usr/local/lib
+--with-gmp-includes=/usr/local/include --with-gmp-libraries=/usr/local/lib
+--with-iconv-includes=/usr/local/include --with-iconv-libraries=/usr/local/lib
+--with-system-libffi CC=cc
+```
+
+The OpenBSD port's linker and RTS options are also applied:
+`-Wl,--no-execute-only`, `-Wl,-z,nobtcfi`, `-Qunused-arguments`, and
+`-fno-ret-protector` for the RTS C objects. No `-z wxneeded`, `-fno-pie`, TLS
+validation override, or global warning suppression is used.
+
+`validate-toolchain.sh` requires metadata for the selected release, channel,
+and architecture, checks `ghc --numeric-version` is `9.14.2`,
+`cabal --numeric-version` is `3.16.1.0`, checks `ghc-pkg check`, verifies that
+`ghc --print-libdir` resolves inside the prefix, compiles and runs a Hello
+program that also exercises OpenBSD `executablePath` (`getexecpath(3)`), and
+builds and runs a trivial Cabal package offline with package repositories
+disabled. All temporary files stay under `TOOLCHAIN_WORKDIR`.
+
+`package-toolchain.sh` writes
+
+```text
+toolchain-openbsd-<release>-<channel>-<arch>-ghc-9.14.2-cabal-install-3.16.1.0.tar.gz
+toolchain-openbsd-<release>-<channel>-<arch>-ghc-9.14.2-cabal-install-3.16.1.0.tar.gz.sha256
+```
+
+The archive stores the prefix contents relative to `.`, including
+`share/simplex-toolchain/build-info.txt`, the pinned manifests, the adapted
+cabal-install plan, and both patch directories. The GHC `bin/` and `lib/`
+directories are siblings with relative symlinks, so the extracted tree works
+under a different directory and does not contain wrapper scripts tied to the
+build prefix. Verify it with `sha256 -C` on OpenBSD before extraction.
+
+## Restoring and using a packaged toolchain
+
+```ksh
+set -- toolchain-openbsd-*.sha256
+[ "$#" -eq 1 ] && sha256 -C "$1"
+mkdir -p "$HOME/simplex-toolchain"
+tar -xzf toolchain-openbsd-*.tar.gz -C "$HOME/simplex-toolchain"
+TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" sh scripts/validate-toolchain.sh
+```
+
+`scripts/build.pl` accepts `TOOLCHAIN_PREFIX` and prepends its `bin` directory
+to a scrubbed `PATH`. It resolves `ghc` and `cabal` from that directory,
+rejects executables from any other location, requires exactly GHC 9.14.2 and
+cabal-install 3.16.1.0, and records both versions and the pinned toolchain
+source digests in each variant's `share/simplex/build-info.txt`.
+
+## Manual GitHub workflows
+
+`.github/workflows/toolchain.yml` is manually triggered with
+`workflow_dispatch` only. Its `build-toolchain` matrix runs stable and current
+amd64 guests, builds the toolchain as the unprivileged `simplexbuild` account,
+validates it, packages it, and uploads the archive as a read-only workflow
+artifact. The separate `validate-toolchain` matrix downloads that archive into
+a fresh OpenBSD guest, checks the SHA-256 manifest, extracts it under a
+different private prefix path, and runs `validate-toolchain.sh`. No release job
+or write permission is present in that workflow.
+
+`.github/workflows/native-release.yml` has a `prepare-toolchain` matrix that
+builds and packages the same toolchain for each channel. Each `build` job
+downloads the matching channel toolchain artifact, restores it into the
+unprivileged builder's private prefix, validates it, and runs `scripts/build.pl`
+without installing OpenBSD `ghc` or `cabal-install` packages. Only the explicit
+`publish` job has write permission, and release publication remains manual.
+Every action is pinned to an immutable commit and every trigger is
+`workflow_dispatch` only.

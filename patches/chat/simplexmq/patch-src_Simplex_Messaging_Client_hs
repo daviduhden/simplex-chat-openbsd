@@ -7,83 +7,32 @@ or asynchronously canceled connection attempts.
 Unmask the transport thread while retaining synchronous cancellation and
 completion.
 
-Adapt GHC 9.14 data namespace specifiers to pattern synonyms for GHC
-9.10.
-
 Index: src/Simplex/Messaging/Client.hs
 --- src/Simplex/Messaging/Client.hs.orig
 +++ src/Simplex/Messaging/Client.hs
-@@ -93,7 +93,7 @@ module Simplex.Messaging.Client
-     NetworkConfig (..),
-     NetworkTimeout (..),
-     NetworkRequestMode (..),
--    data NRMInteractive,
-+    pattern NRMInteractive,
-     TransportSessionMode (..),
-     HostMode (..),
-     SocksMode (..),
-@@ -135,7 +135,7 @@ module Simplex.Messaging.Client
- where
-
- import Control.Applicative ((<|>))
+@@ -138,1 +138,1 @@ import Control.Applicative ((<|>))
 -import Control.Concurrent (ThreadId, forkFinally, forkIO, killThread, mkWeakThreadId)
 +import Control.Concurrent (ThreadId, forkIO, killThread, mkWeakThreadId)
- import Control.Concurrent.Async
- import Control.Concurrent.STM
- import Control.Exception (Exception, Handler (..), IOException, SomeAsyncException, SomeException)
-@@ -211,7 +211,8 @@ data PClient v err msg = PClient
-     sentCommands :: TMap CorrId (Request err msg),
-     sndQ :: TBQueue (Maybe (Request err msg), ByteString),
-     rcvQ :: TBQueue (NonEmpty (Transmission (Either err msg))),
+@@ -214,1 +214,2 @@ data PClient v err msg = PClient
 -    msgQ :: Maybe (TBQueue (ServerTransmissionBatch v err msg))
 +    msgQ :: Maybe (TBQueue (ServerTransmissionBatch v err msg)),
 +    clientClosed :: TMVar ()
-   }
-
- smpClientStub :: TVar ChaChaDRG -> ByteString -> VersionSMP -> Maybe (THandleAuth 'TClient) -> Maybe (TBQueue (ServerTransmissionBatch SMPVersion ErrorType BrokerMsg)) -> IO SMPClient
-@@ -225,6 +226,7 @@ smpClientStub g sessionId thVersion thAu
-   timeoutErrorCount <- newTVarIO 0
-   sndQ <- newTBQueueIO 100
-   rcvQ <- newTBQueueIO 100
+@@ -227,0 +229,1 @@ smpClientStub g sessionId thVersion thAu
 +  clientClosed <- newTMVarIO ()
-   let NetworkConfig {tcpConnectTimeout, tcpTimeout} = defaultNetworkConfig
-   return
-     ProtocolClient
-@@ -257,7 +259,8 @@ smpClientStub g sessionId thVersion thAu
-               sentCommands,
-               sndQ,
-               rcvQ,
+@@ -260,1 +262,2 @@ smpClientStub g sessionId thVersion thAu
 -              msgQ
 +              msgQ,
 +              clientClosed
-             }
-       }
-
-@@ -602,6 +605,7 @@ getProtocolClient g nm transportSession@
-       sentCommands <- TM.emptyIO
-       sndQ <- newTBQueueIO qSize
-       rcvQ <- newTBQueueIO qSize
+@@ -604,0 +608,1 @@ getProtocolClient g nm transportSession@
 +      clientClosed <- newEmptyTMVarIO
-       return
-         PClient
-           { connected,
-@@ -617,7 +621,8 @@ getProtocolClient g nm transportSession@
-             sentCommands,
-             sndQ,
-             rcvQ,
+@@ -620,1 +624,2 @@ getProtocolClient g nm transportSession@
 -            msgQ
 +            msgQ,
 +            clientClosed
-           }
-
-     runClient :: (ServiceName, ATransport 'TClient) -> TransportHost -> PClient v err msg -> IO (Either (ProtocolClientError err) (ProtocolClient v err msg))
-@@ -627,14 +632,17 @@ getProtocolClient g nm transportSession@
-           socksCreds = clientSocksCredentials networkConfig proxySessTs transportSession
-       tId <-
-         restore (runTransportClient tcConfig socksCreds useHost port' (Just $ keyHash srv) (client t c cVar))
+@@ -630,1 +635,1 @@ getProtocolClient g nm transportSession@
 -          `forkFinally` \r ->
 +          `forkFinallyUnmasked` \r -> do
-             let err = either toNetworkError (const NEFailedError) r
+@@ -632,2 +637,5 @@ getProtocolClient g nm transportSession@
 -             in void $ atomically $ tryPutTMVar cVar $ Left $ PCENetworkError err
 -      c_ <- restore (netTimeoutInt tcpConnectTimeout nm `timeout` atomically (takeTMVar cVar)) `E.onException` killThread tId
 +            atomically $ do
@@ -91,23 +40,13 @@ Index: src/Simplex/Messaging/Client.hs
 +              putTMVar (clientClosed c) ()
 +      let stop = killThread tId >> atomically (readTMVar $ clientClosed c)
 +      c_ <- restore (netTimeoutInt tcpConnectTimeout nm `timeout` atomically (takeTMVar cVar)) `E.onException` stop
-       case c_ of
-         Just (Right c') -> mkWeakThreadId tId >>= \tId' -> pure $ Right c' {action = Just tId'}
+@@ -636,2 +644,2 @@ getProtocolClient g nm transportSession@
 -        Just (Left e) -> pure $ Left e
 -        Nothing -> killThread tId $> Left (PCENetworkError NETimeoutError)
 +        Just (Left e) -> atomically (readTMVar $ clientClosed c) $> Left e
 +        Nothing -> stop $> Left (PCENetworkError NETimeoutError)
-
-     useTransport :: (ServiceName, ATransport 'TClient)
-     useTransport = case port srv of
-@@ -767,7 +775,9 @@ unexpectedResponse = PCEUnexpectedRespon
-
- -- | Disconnects client from the server and terminates client threads.
- closeProtocolClient :: ProtocolClient v err msg -> IO ()
+@@ -770,1 +778,3 @@ closeProtocolClient :: ProtocolClient v
 -closeProtocolClient = mapM_ (deRefWeak >=> mapM_ killThread) . action
 +closeProtocolClient ProtocolClient {action, client_ = PClient {clientClosed}} = do
 +  mapM_ (deRefWeak >=> mapM_ killThread) action
 +  atomically $ readTMVar clientClosed
- {-# INLINE closeProtocolClient #-}
-
- pClientSentCommandsCount :: ProtocolClient v err msg -> IO Int

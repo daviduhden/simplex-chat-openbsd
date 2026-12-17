@@ -32,8 +32,12 @@ my @backends =
 my $jobs = $ENV{BUILD_JOBS} // 2;
 die "BUILD_JOBS must be an integer from 1 to 99\n"
   unless $jobs =~ /\A[1-9][0-9]?\z/;
+my $toolchain_prefix = $ENV{TOOLCHAIN_PREFIX} // "$ENV{HOME}/simplex-toolchain";
+die "TOOLCHAIN_PREFIX must be an absolute path\n"
+  unless $toolchain_prefix =~ m{\A/} && $toolchain_prefix ne '/';
 umask 022;
-$ENV{PATH}   = '/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin';
+$ENV{PATH} =
+  "$toolchain_prefix/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 $ENV{LC_ALL} = 'en_US.UTF-8';
 $ENV{TZ}     = 'UTC';
 
@@ -92,13 +96,39 @@ else {
       unless $release eq '8.0' && $kernel_line =~ /\AOpenBSD 8\.0(?:-stable)? /;
 }
 
-# These tools come from official OpenBSD packages; pkg-config is part of the
-# OpenBSD base system. They are looked up in the scrubbed PATH set at startup
-# so a user-controlled PATH cannot select different tools.
-for my $tool (qw(ghc cabal pkg-config dos2unix)) {
-    die "Missing tool: $tool\n"
-      unless grep { -f "$_/$tool" && -x _ } split /:/, $ENV{PATH};
+# Resolve a required tool from the scrubbed PATH set at startup so a
+# user-controlled PATH cannot select different tools.
+sub find_tool {
+    my ($tool) = @_;
+    for my $directory ( split /:/, $ENV{PATH} ) {
+        next unless length $directory;
+        my $path = "$directory/$tool";
+        return $path if -f $path && -x $path;
+    }
+    die "Missing tool: $tool\n";
 }
+
+for my $tool (qw(ghc cabal pkg-config dos2unix)) {
+    find_tool($tool);
+}
+
+# GHC and cabal-install must come from the project-built private toolchain, not
+# from OpenBSD packages or any other installation. Verify both the resolved
+# executable directory and the exact versions.
+my $toolchain_bin = abs_path("$toolchain_prefix/bin")
+  // die "Cannot resolve private toolchain bin directory: $toolchain_prefix/bin\n";
+for my $tool (qw(ghc cabal)) {
+    my $found = abs_path( find_tool($tool) )
+      // die "Cannot resolve $tool executable\n";
+    die "Tool $tool is not from the private toolchain prefix ($toolchain_bin): $found\n"
+      unless dirname($found) eq $toolchain_bin;
+}
+my $toolchain_ghc_version = capture( 'ghc', '--numeric-version' );
+die "Private toolchain GHC 9.14.2 is required, found $toolchain_ghc_version\n"
+  unless $toolchain_ghc_version eq '9.14.2';
+my $toolchain_cabal_version = capture( 'cabal', '--numeric-version' );
+die "Private toolchain cabal-install 3.16.1.0 is required, found $toolchain_cabal_version\n"
+  unless $toolchain_cabal_version eq '3.16.1.0';
 
 # PostgreSQL builds link the libpq from the official postgresql-client package
 # through libpq's pkg-config provider; fail early if its metadata is absent.
@@ -157,6 +187,23 @@ sub source_pin {
         die "Source $profile/$target is not pinned to a full commit\n"
           unless defined $commit;
         return $commit;
+    }
+    die "Missing $profile/$target in sources/$profile.tsv\n";
+}
+
+# Read the pinned SHA-256 digest for a manifest destination so build metadata
+# records the exact toolchain inputs used to produce the binaries.
+sub source_digest {
+    my ( $profile, $target ) = @_;
+    open my $manifest, '<:raw', "$project/sources/$profile.tsv"
+      or die "open sources/$profile.tsv: $!\n";
+    while (<$manifest>) {
+        chomp;
+        my ( $name, $digest, $url ) = split /\t/;
+        next unless defined $name && $name eq $target;
+        die "Invalid digest for $profile/$target\n"
+          unless defined $digest && $digest =~ /\A[0-9a-f]{64}\z/;
+        return $digest;
     }
     die "Missing $profile/$target in sources/$profile.tsv\n";
 }
@@ -404,8 +451,11 @@ for my $backend (@backends) {
     my $chat_commit    = source_pin( 'chat', 'main' );
     my $chat_mq_commit = source_pin( 'chat', 'simplexmq' );
     my $mq_commit      = source_pin( 'mq',   'main' );
+    my $ghc_digest     = source_digest( 'ghc', 'ghc' );
+    my $cabal_commit   = source_pin( 'cabal-install', 'cabal-install' );
+    my $cabal_digest   = source_digest( 'cabal-install', 'cabal-install' );
     my @packages       = map {
-/\A((?:ghc|cabal-install|gmp|libffi|libiconv|sqlcipher|postgresql-client|zstd|dos2unix)-[0-9]\S*)/
+/\A((?:gmp|libffi|libiconv|sqlcipher|postgresql-client|zstd|dos2unix)-[0-9]\S*)/
       }
       split /\n/, capture( 'pkg_info', '-a' );
     write_file(
@@ -419,8 +469,11 @@ for my $backend (@backends) {
             "OpenBSD: $release $channel",
             "Architecture: $arch",
             "Kernel: $kernel_line",
-            'GHC: ' . capture( 'ghc', '--numeric-version' ),
-            capture( 'cabal', '--version' ),
+            "GHC: $toolchain_ghc_version",
+            "Cabal: $toolchain_cabal_version",
+            "Toolchain GHC source SHA256: $ghc_digest",
+            "Toolchain cabal-install commit: $cabal_commit",
+            "Toolchain cabal-install source SHA256: $cabal_digest",
             @packages )
           . "\n"
     );

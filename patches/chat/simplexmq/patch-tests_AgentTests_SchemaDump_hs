@@ -11,50 +11,26 @@ temporary-directory lifecycle.
 Index: tests/AgentTests/SchemaDump.hs
 --- tests/AgentTests/SchemaDump.hs.orig
 +++ tests/AgentTests/SchemaDump.hs
-@@ -1,9 +1,10 @@
- {-# LANGUAGE NamedFieldPuns #-}
- {-# LANGUAGE OverloadedStrings #-}
-
+@@ -4,1 +4,1 @@
 -module AgentTests.SchemaDump where
 +module AgentTests.SchemaDump (schemaDumpTest) where
-
- import Control.DeepSeq
+@@ -6,0 +7,1 @@ import Control.DeepSeq
 +import Control.Exception (bracket)
- import Control.Monad (unless, void)
- import Data.List (dropWhileEnd)
- import Data.Maybe (fromJust, isJust)
-@@ -55,16 +56,18 @@ testVerifySchemaDump :: IO ()
- testVerifySchemaDump = do
-   savedSchema <- ifM (doesFileExist appSchema) (readFile appSchema) (pure "")
-   savedSchema `deepseq` pure ()
+@@ -58,2 +59,3 @@ testVerifySchemaDump = do
 -  void $ createDBStore (DBOpts testDB [] "" False True TQOff) appMigrations (MigrationConfig MCConsole Nothing)
 -  getSchema testDB appSchema `shouldReturn` savedSchema
 +  Right st <- createDBStore (DBOpts testDB [] "" False True TQOff) appMigrations (MigrationConfig MCConsole Nothing)
 +  bracket (pure st) closeDBStore $ \_ ->
 +    getSchema testDB appSchema `shouldReturn` savedSchema
-   removeFile testDB
-
- testVerifyLintFKeyIndexes :: IO ()
- testVerifyLintFKeyIndexes = do
-   savedLint <- ifM (doesFileExist appLint) (readFile appLint) (pure "")
-   savedLint `deepseq` pure ()
+@@ -66,2 +68,3 @@ testVerifyLintFKeyIndexes = do
 -  void $ createDBStore (DBOpts testDB [] "" False True TQOff) appMigrations (MigrationConfig MCConsole Nothing)
 -  getLintFKeyIndexes testDB "tests/tmp/agent_lint.sql" `shouldReturn` savedLint
 +  Right st <- createDBStore (DBOpts testDB [] "" False True TQOff) appMigrations (MigrationConfig MCConsole Nothing)
 +  bracket (pure st) closeDBStore $ \_ ->
 +    getLintFKeyIndexes testDB "tests/tmp/agent_lint.sql" `shouldReturn` savedLint
-   removeFile testDB
-
- testSchemaMigrations :: IO ()
-@@ -94,8 +97,9 @@ testSchemaMigrations = do
- testVerifyStrict :: IO ()
- testVerifyStrict = do
-   Right st <- createDBStore (DBOpts testDB [] "" False True TQOff) appMigrations (MigrationConfig MCConsole Nothing)
+@@ -97,2 +100,3 @@ testVerifyStrict = do
 -  withTransaction' st (`SQL.query_` "SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'sqlite_sequence' AND sql NOT LIKE '% STRICT'")
 -    `shouldReturn` ([] :: [Only Text])
 +  bracket (pure st) closeDBStore $ \st' ->
 +    withTransaction' st' (`SQL.query_` "SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'sqlite_sequence' AND sql NOT LIKE '% STRICT'")
 +      `shouldReturn` ([] :: [Only Text])
-
- testUsersMigrationNew :: IO ()
- testUsersMigrationNew = do

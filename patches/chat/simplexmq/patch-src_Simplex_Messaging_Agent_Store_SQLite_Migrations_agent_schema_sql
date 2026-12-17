@@ -3,9 +3,7 @@ Keep generated migration SQL column definitions consistently indented.
 Index: src/Simplex/Messaging/Agent/Store/SQLite/Migrations/agent_schema.sql
 --- src/Simplex/Messaging/Agent/Store/SQLite/Migrations/agent_schema.sql.orig
 +++ src/Simplex/Messaging/Agent/Store/SQLite/Migrations/agent_schema.sql
-@@ -209,10 +209,10 @@ CREATE TABLE ntf_tokens(
-   ntf_port TEXT NOT NULL,
-   tkn_id BLOB, -- token ID assigned by notifications server
+@@ -211,6 +211,6 @@ CREATE TABLE ntf_tokens(
    tkn_pub_key BLOB NOT NULL, -- client's public key to verify token commands(used by server, for repeat registraions)
 -tkn_priv_key BLOB NOT NULL, -- client's private key to sign token commands
 -tkn_pub_dh_key BLOB NOT NULL, -- client's public DH key(for repeat registraions)
@@ -16,16 +14,10 @@ Index: src/Simplex/Messaging/Agent/Store/SQLite/Migrations/agent_schema.sql
 +  tkn_priv_dh_key BLOB NOT NULL, -- client's private DH key(for repeat registraions)
 +  tkn_dh_secret BLOB, -- DH secret for e2e encryption of notifications
    tkn_status TEXT NOT NULL,
-   tkn_action BLOB,
-   created_at TEXT NOT NULL DEFAULT(datetime('now')),
-@@ -432,8 +432,8 @@ CREATE TABLE ntf_tokens_to_delete(
-   ntf_key_hash BLOB NOT NULL,
-   tkn_id BLOB NOT NULL, -- token ID assigned by notifications server
+@@ -434,4 +434,4 @@ CREATE TABLE ntf_tokens_to_delete(
    tkn_priv_key BLOB NOT NULL, -- client's private key to sign token commands,
 -del_failed INTEGER DEFAULT 0,
 -created_at TEXT NOT NULL DEFAULT(datetime('now'))
 +  del_failed INTEGER DEFAULT 0,
 +  created_at TEXT NOT NULL DEFAULT(datetime('now'))
  ) STRICT;
- CREATE TABLE snd_message_bodies(
-   snd_message_body_id INTEGER PRIMARY KEY,

@@ -1,0 +1,15 @@
+OpenBSD can query the executable path via getexecpath(3), and like NetBSD keeps
+returning the original path after the executable has been unlinked.
+
+Adapted from OpenBSD ports lang/ghc for GHC 9.14.2.
+
+Index: testsuite/tests/lib/base/executablePath.hs
+--- testsuite/tests/lib/base/executablePath.hs.orig
++++ testsuite/tests/lib/base/executablePath.hs
+@@ -8,3 +8,3 @@ canQuery, canDelete, canQueryAfterDelete
+-canQuery = ["mingw32", "freebsd", "linux", "darwin", "netbsd"]
+-canDelete = ["freebsd", "linux", "darwin", "netbsd"]
+-canQueryAfterDelete = ["netbsd"]
++canQuery = ["mingw32", "freebsd", "linux", "darwin", "netbsd", "openbsd"]
++canDelete = ["freebsd", "linux", "darwin", "netbsd", "openbsd"]
++canQueryAfterDelete = ["netbsd", "openbsd"]

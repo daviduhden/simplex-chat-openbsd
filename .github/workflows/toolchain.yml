@@ -1,0 +1,141 @@
+---
+# Build, package, and validate the private OpenBSD GHC and cabal-install
+# toolchain. This workflow is deliberately manual-only: workflow_dispatch is
+# the sole trigger. Every job has read-only repository permissions; artifacts
+# are retained as workflow artifacts and are not published as releases.
+# Action references are pinned to immutable commit IDs. Only amd64 OpenBSD
+# guests are started by the hosted runner; arm64 requires an operator-provided
+# OpenBSD host and the same scripts described in docs/toolchain.md.
+name: Build private OpenBSD toolchain
+
+"on":
+  # No push, pull_request, schedule, or workflow_run triggers: every run is an
+  # operator-initiated dispatch.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: simplex-openbsd-toolchain-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-toolchain:
+    name: Build and package toolchain on OpenBSD ${{ matrix.channel }} (amd64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, current]
+    steps:
+      # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # Boot a fresh OpenBSD 8.0 amd64 guest. sync/copyback transfer workspace
+      # files between runner and guest; cache is disabled for clean package state.
+      - name: Boot the OpenBSD VM
+        # v1.4.9
+        uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
+        with:
+          release: "8.0"
+          arch: x86_64
+          sync: scp
+          copyback: true
+          cpu: 3
+          mem: 8192
+          disable-cache: true
+      # upgrade-vm.ksh applies syspatch (stable) or sysupgrade -s (current)
+      # and schedules a reboot inside the disposable guest.
+      - name: Prepare the selected channel and reboot
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/run-in-guest.pl', 'upgrade', $ENV{CHANNEL}
+              or die "exec perl: $!";
+      # Poll until the rebooted guest matches the requested channel/kernel.
+      - name: Verify the guest after reboot
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/run-in-guest.pl', 'check', $ENV{CHANNEL}
+              or die "exec perl: $!";
+      # Bootstrap Hadrian with the OpenBSD GHC 9.10.3 package, build GHC
+      # 9.14.2 and cabal-install 3.16.1.0 from pinned sources, validate the
+      # private prefix, and package it without a global install.
+      - name: Build, validate, and package toolchain in OpenBSD
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/run-in-guest.pl', 'toolchain-build',
+              $ENV{CHANNEL}, 'amd64'
+              or die "exec perl: $!";
+      # Artifact name encodes channel and architecture; the validation job
+      # downloads exactly this toolchain package.
+      # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: toolchain-openbsd-${{ matrix.channel }}-amd64
+          path: out/
+          if-no-files-found: error
+
+  validate-toolchain:
+    name: Validate packaged toolchain on fresh OpenBSD ${{ matrix.channel }} (amd64)
+    needs: build-toolchain
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [stable, current]
+    steps:
+      # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # Download the toolchain package produced by the matching build job.
+      # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: toolchain-openbsd-${{ matrix.channel }}-amd64
+          path: toolchain
+      - name: Boot the OpenBSD VM
+        # v1.4.9
+        uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
+        with:
+          release: "8.0"
+          arch: x86_64
+          sync: scp
+          copyback: true
+          cpu: 3
+          mem: 8192
+          disable-cache: true
+      - name: Prepare the selected channel and reboot
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/run-in-guest.pl', 'upgrade', $ENV{CHANNEL}
+              or die "exec perl: $!";
+      - name: Verify the guest after reboot
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/run-in-guest.pl', 'check', $ENV{CHANNEL}
+              or die "exec perl: $!";
+      # Verify the packaged archive checksum, unpack it under a different
+      # private prefix path, and run the strict toolchain validation.
+      - name: Validate packaged toolchain in fresh OpenBSD guest
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/run-in-guest.pl', 'toolchain-validate',
+              $ENV{CHANNEL}, 'amd64'
+              or die "exec perl: $!";

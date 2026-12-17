@@ -5,25 +5,14 @@ XFTP completion independently from network uploads and file preparation.
 Index: src/Simplex/Messaging/Agent/Env/SQLite.hs
 --- src/Simplex/Messaging/Agent/Env/SQLite.hs.orig
 +++ src/Simplex/Messaging/Agent/Env/SQLite.hs
-@@ -321,4 +321,5 @@ data XFTPAgent = XFTPAgent
-     xftpRcvWorkers :: TMap (Maybe XFTPServer) Worker,
-     xftpSndWorkers :: TMap (Maybe XFTPServer) Worker,
+@@ -322,0 +323,1 @@ data XFTPAgent = XFTPAgent
 +    xftpSndCompleteWorkers :: TMap () Worker,
-     xftpDelWorkers :: TMap XFTPServer Worker
-   }
-@@ -329,11 +330,13 @@ newXFTPAgent = do
-   xftpRcvWorkers <- TM.emptyIO
-   xftpSndWorkers <- TM.emptyIO
+@@ -330,0 +332,1 @@ newXFTPAgent = do
 +  xftpSndCompleteWorkers <- TM.emptyIO
-   xftpDelWorkers <- TM.emptyIO
+@@ -332,1 +334,1 @@ newXFTPAgent = do
 -  pure XFTPAgent {xftpWorkDir, xftpRcvWorkers, xftpSndWorkers, xftpDelWorkers}
 +  pure XFTPAgent {xftpWorkDir, xftpRcvWorkers, xftpSndWorkers, xftpSndCompleteWorkers, xftpDelWorkers}
-
- data Worker = Worker
-   { workerId :: Int,
-     doWork :: TMVar (),
+@@ -337,1 +339,2 @@ data Worker = Worker
 -    action :: TMVar (Maybe (Weak ThreadId)),
 +    action :: TMVar (Maybe (Weak ThreadId, TMVar ())),
 +    cancelled :: TVar Bool,
-     restarts :: TVar RestartCount
-   }

@@ -10,37 +10,23 @@ shutdown.
 Index: src/Simplex/Messaging/Client/Agent.hs
 --- src/Simplex/Messaging/Client/Agent.hs.orig
 +++ src/Simplex/Messaging/Client/Agent.hs
-@@ -34,8 +34,7 @@ module Simplex.Messaging.Client.Agent
-   )
- where
+@@ -36,4 +36,3 @@ where
 
 -import Control.Concurrent (forkIO)
 -import Control.Concurrent.Async (Async, uninterruptibleCancel)
 +import Control.Concurrent.Async (Async, mapConcurrently_, uninterruptibleCancel)
  import Control.Concurrent.STM (retry)
- import qualified Control.Exception as E
- import Control.Logger.Simple
-@@ -84,7 +83,7 @@ import qualified Simplex.Messaging.TMap
- import Simplex.Messaging.Transport
- import Simplex.Messaging.Util (catchAll_, ifM, safeDecodeUtf8, stateTVar', toChunks, tshow, whenM, ($>>=), (<$$>))
+@@ -86,3 +85,3 @@ import Simplex.Messaging.Util (catchAll_
  import System.Timeout (timeout)
 -import UnliftIO (async)
 +import UnliftIO (asyncWithUnmask)
  import UnliftIO.STM
-
- type SMPClientVar = SessionVar (Either (SMPClientError, Maybe UTCTime) (OwnServer, SMPClient))
-@@ -204,7 +203,7 @@ getSMPServerClient' ca srv = snd <$> get
- {-# INLINE getSMPServerClient' #-}
-
+@@ -206,3 +205,3 @@ getSMPServerClient' ca srv = snd <$> get
  getSMPServerClient'' :: SMPClientAgent p -> SMPServer -> ExceptT SMPClientError IO (OwnServer, SMPClient)
 -getSMPServerClient'' ca@SMPClientAgent {agentCfg, smpClients, smpSessions, workerSeq} srv = do
 +getSMPServerClient'' ca@SMPClientAgent {active, agentCfg, smpClients, smpSessions, workerSeq} srv = do
    ts <- liftIO getCurrentTime
-   withGetSessVar workerSeq srv smpClients ts (ExceptT . newSMPClient) waitForSMPClient
-   where
-@@ -228,14 +227,20 @@ getSMPServerClient'' ca@SMPClientAgent {
-       r <- connectClient ca srv v `E.catches` clientHandlers
-       case r of
+@@ -230,10 +229,16 @@ getSMPServerClient'' ca@SMPClientAgent {
          Right smp -> do
 -          logInfo . decodeUtf8 $ "Agent connected to " <> showServer srv
            let !owned = isOwnServer ca srv
@@ -63,29 +49,17 @@ Index: src/Simplex/Messaging/Client/Agent.hs
 +              pure $ Right c
 +            else closeProtocolClient smp >> E.throwIO E.ThreadKilled
          Left e -> do
-           let ei = persistErrorInterval agentCfg
-           if ei == 0
-@@ -314,7 +319,7 @@ connectClient ca@SMPClientAgent {agentCf
- reconnectClient :: SMPClientAgent p -> SMPServer -> IO ()
- reconnectClient ca@SMPClientAgent {active, agentCfg, smpSubWorkers, workerSeq} srv = do
+@@ -316,3 +321,3 @@ reconnectClient ca@SMPClientAgent {activ
    ts <- getCurrentTime
 -  whenM (readTVarIO active) $ atomically (getWorkerVar ts) >>= mapM_ (either newSubWorker (\_ -> pure ()))
 +  E.mask_ $ atomically (ifM (readTVar active) (getWorkerVar ts) (pure Nothing)) >>= mapM_ (either newSubWorker (\_ -> pure ()))
    where
-     getWorkerVar ts =
-       ifM
-@@ -323,7 +328,7 @@ reconnectClient ca@SMPClientAgent {activ
-         (Just <$> getSessVar workerSeq srv smpSubWorkers ts)
-     newSubWorker :: SessionVar (Async ()) -> IO ()
+@@ -325,3 +330,3 @@ reconnectClient ca@SMPClientAgent {activ
      newSubWorker v = do
 -      a <- async $ void $ E.try @E.SomeException $ runSubWorker v
 +      a <- asyncWithUnmask $ \unmask -> unmask $ void $ E.try @E.SomeException $ runSubWorker v
        atomically $ putTMVar (sessionVar v) a
-     runSubWorker v =
-       withRetryInterval (reconnectInterval agentCfg) $ \_ loop -> do
-@@ -389,18 +394,19 @@ lookupSMPServerClient SMPClientAgent {sm
- closeSMPClientAgent :: SMPClientAgent p -> IO ()
- closeSMPClientAgent c = do
+@@ -391,14 +396,15 @@ closeSMPClientAgent c = do
    atomically $ writeTVar (active c) False
 +  atomically (swapTVar (smpSubWorkers c) M.empty) >>= mapConcurrently_ cancelReconnect
    closeSMPServerClients c
@@ -106,5 +80,3 @@ Index: src/Simplex/Messaging/Client/Agent.hs
 +      netTimeoutInt tcpConnectTimeout NRMBackground `timeout` atomically (readTMVar $ sessionVar v) >>= \case
 +        Just (Right (_, smp)) -> closeProtocolClient smp `catchAll_` pure ()
          _ -> pure ()
-
- withSMP :: SMPClientAgent p -> SMPServer -> (SMPClient -> ExceptT SMPClientError IO a) -> ExceptT SMPClientError IO a

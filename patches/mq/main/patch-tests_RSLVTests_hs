@@ -1,39 +1,12 @@
 Close all protocol clients on success and failure, and identify the
 failing proxy setup stage.
 
-Adapt GHC 9.14 data namespace specifiers to pattern synonyms for GHC
-9.10.
-
 Index: tests/RSLVTests.hs
 --- tests/RSLVTests.hs.orig
 +++ tests/RSLVTests.hs
-@@ -7,11 +7,13 @@
- {-# LANGUAGE OverloadedStrings #-}
- {-# LANGUAGE ScopedTypeVariables #-}
- {-# LANGUAGE TypeApplications #-}
-+{-# LANGUAGE PatternSynonyms #-}
- {-# OPTIONS_GHC -fno-warn-ambiguous-fields #-}
-
- module RSLVTests (rslvTests) where
-
- import Control.Concurrent (threadDelay)
+@@ -14,0 +15,1 @@ import Control.Concurrent (threadDelay)
 +import Control.Exception (bracket)
- import Control.Monad (forM_)
- import Control.Monad.Trans.Except (ExceptT, runExceptT)
- import qualified Data.ByteString.Char8 as B
-@@ -45,7 +47,7 @@ import Simplex.Messaging.Protocol
-     Transmission,
-     TransmissionForAuth (..),
-     encodeTransmissionForAuth,
--    data SMPServer,
-+    pattern SMPServer,
-     tGetClient,
-     tPut,
-   )
-@@ -142,12 +144,13 @@ testRslvVersion =
-     ts <- getCurrentTime
-     let srv = SMPServer testHost testPort testKeyHash
-         oldCfg = defaultSMPClientConfig {serverVRange = mkVersionRange minServerSMPRelayVersion rcvServiceSMPVersion}
+@@ -145,6 +146,7 @@ testRslvVersion =
 -    pcE <- getProtocolClient g NRMInteractive (1, srv, Nothing) oldCfg [] Nothing ts (\_ -> pure ())
 -    pc <- either (fail . show) pure pcE
 -    r <- runExceptT (directResolveName pc NRMInteractive (domain "alice.simplex"))
@@ -47,13 +20,7 @@ Index: tests/RSLVTests.hs
 +        case r of
 +          Left (PCETransportError TEVersion) -> pure ()
 +          _ -> expectationFailure $ "expected Left (PCETransportError TEVersion), got: " <> show r
-
- forwardedResolveAlice :: HasTestEnv => IO (Either SMPClientError (Either ProxyClientError SMP.NameResponse))
- forwardedResolveAlice = do
-@@ -156,10 +159,11 @@ forwardedResolveAlice = do
-   let proxyServ = SMPServer testHost testPort testKeyHash
-       relayServ = SMPServer testHost2 testPort2 testKeyHash
-       cfg' = defaultSMPClientConfig {serverVRange = mkVersionRange minServerSMPRelayVersion currentClientSMPRelayVersion}
+@@ -159,4 +161,5 @@ forwardedResolveAlice = do
 -  pcE <- getProtocolClient g NRMInteractive (1, proxyServ, Nothing) cfg' [] Nothing ts (\_ -> pure ())
 -  pc <- either (fail . show) pure pcE
 -  sess <- runExceptT' (connectSMPProxiedRelay pc NRMInteractive relayServ Nothing)
@@ -63,11 +30,5 @@ Index: tests/RSLVTests.hs
 +    closeProtocolClient $ \pc -> do
 +      sess <- runExceptT (connectSMPProxiedRelay pc NRMInteractive relayServ Nothing) >>= either (fail . ("proxy relay session: " <>) . show) pure
 +      runExceptT (proxyResolveName pc NRMInteractive sess (domain "alice.simplex"))
-
- testRslvForwarded :: HasTestEnv => IO ()
- testRslvForwarded =
-@@ -364,3 +368,4 @@ recvResponses h n
-
- runExceptT' :: Show e => ExceptT e IO a -> IO a
- runExceptT' a = runExceptT a >>= either (fail . show) pure
+@@ -366,0 +370,1 @@ runExceptT' a = runExceptT a >>= either
 +

@@ -4,6 +4,9 @@
 
 | Severity | Finding | Status |
 | --- | --- | --- |
+| High | SimpleX builds used OpenBSD's GHC 9.10.3 and cabal-install packages, while the pinned upstream snapshots target GHC 9.14 and needed GHC 9.10 compatibility patches. | The project now builds a private GHC 9.14.2 and cabal-install 3.16.1.0 toolchain from pinned sources with adapted OpenBSD patches and installs it only under `TOOLCHAIN_PREFIX`; the OpenBSD GHC 9.10.3 package is used only as bootstrap. `build.pl` rejects any `ghc` or `cabal` outside that prefix and records the toolchain versions and source digests. GHC 9.10-only namespace, `PatternSynonyms`, `(:<>:)`, and boot-bound patches were removed from the SimpleX series. Native OpenBSD toolchain and SimpleX builds remain pending. |
+| High | Toolchain source preparation could accept unpinned or missing bootstrap inputs or silently download during a build. | `sources/ghc.tsv`, `sources/cabal-install.tsv`, `sources/bootstrap.tsv`, and `sources/toolchain.tsv` pin every archive and Cabal revision; `prepare-toolchain.pl` verifies SHA-256 digests, archive members, symlinks, zero-fuzz/zero-offset patch replay, and that the bootstrap manifest exactly matches both pinned plans. `_build/tarballs` is prepopulated for offline bootstrap, `SOURCE_OFFLINE=1` requires a complete cache, and build jobs block bootstrap network access. |
+| Medium | Hosted GitHub workflows can run only amd64 OpenBSD guests, while the target matrix includes arm64. | The manual workflow matrices cover stable/current amd64 only. Scripts check and support amd64 and arm64, and arm64 requires an operator-provided OpenBSD host; amd64 validation is never reported as arm64 validation. |
 | High | The CI job ran Cabal and newly built binaries as root in the VM. | Guest provisioning keeps the privileges it needs. An unprivileged account builds the software and runs its version checks. |
 | High | Source preparation could reuse an old tree. Downloads used a predictable partial filename, and local configuration could survive a previous run. | Preparation requires a fresh destination, verifies cached files against SHA-256, uses private copies, checks overlay destinations, and cleans up on failure. Cabal revisions are applied before patch replay. |
 | High | The manuals described services that were missing, shared one service account, and included port 443 in the examples. | The distribution provides separate services and accounts, private configuration directories, umask 077, and examples with unprivileged ports. Service startup still needs native validation. |
@@ -19,7 +22,7 @@
 | Medium | The publish job requested only `contents: write`, which removes unspecified token scopes. | The publish job now requests both `actions: read` for artifact download and `contents: write` for release creation. |
 | Medium | The stable-channel check accepted the release kernel's version string and rejected kernels identified as 8.0-stable. | The build and guest checks accept both forms for 8.0. |
 | Medium | The projects shared their Cabal configuration, cache, and store. Build metadata listed every package on the machine. | Each profile uses its own Cabal directories. The build metadata identifies the target system, relevant installed packages, and dynamic dependencies for each binary. |
-| Medium | `allow-newer: *` allows resolutions outside upstream API and ABI expectations. | Both Chat and MQ profiles remove `allow-newer` and relax only the GHC boot-package bounds in `simplex-chat.cabal` and `simplexmq.cabal`, so upstream constraints select the intended dependency set. Compare the resulting plans on each OpenBSD channel. |
+| Medium | `allow-newer: *` allows resolutions outside upstream API and ABI expectations. | Both Chat and MQ profiles remove `allow-newer`; the GHC 9.10 boot-package bound relaxations in `simplex-chat.cabal` and `simplexmq.cabal` were removed with the private GHC 9.14.2 toolchain, so upstream constraints select the intended dependency set. Compare the resulting plans on each OpenBSD channel. |
 | Medium | The existing network, TLS, HTTP/2, and SQLite patches contain functional changes beyond portability. | Both profiles follow upstream TLS 2.6 and HTTP/2 4.2; the former aeson, cryptostore, HTTP/2, and TLS 2.4 dependency patch sets were removed. The shared source patches keep shutdown, cancellation, ownership, and portability fixes. Separating upstream fixes, compatibility changes, and local fixes still requires a baseline replay and functional tests. |
 | Medium | The VM image, -current snapshot, package repository, and runner can change between runs. | Every workflow is manually triggered with `workflow_dispatch` only; no automatic push, pull request, schedule, or workflow-run triggers are present. Each artifact records its target and resolution. Exact reproduction requires pinning the image, toolchain, system packages, and transitive revisions for each variant. |
 | Medium | License obligations for linked libraries depend on the resolved Cabal plan. | The source bundle includes the original archives and preserves their notices. The binary bundle includes the main project licenses and a sorted SHA-256 inventory of license and notice files from the prepared source trees. A complete legal review of linked components remains pending. |
@@ -42,26 +45,30 @@ variants select the additional packages through separate
 checked manifest structure, destinations, SHA-256 syntax, and the visible
 pins. The 26 distinct archives and two Cabal revision files (28 distinct
 SHA-256 records) were downloaded into a temporary cache and matched against
-all 43 manifest records. Both patch series then replayed against fresh
+all 43 manifest records. All three patch series then replayed against fresh
 extractions for both storage backends with zero fuzz and offsets. That
 replay used the host tools, so repeat it on OpenBSD with the base-system
 `tar` and `patch` before release. Comparing submodule pins with upstream
-gitlinks still requires access to the upstream Git trees. The four action
-references in the manual workflow were checked against their upstream tag
-objects and point to the immutable commits listed in the workflow.
+gitlinks still requires access to the upstream Git trees. The action
+references in both manual workflows are pinned to immutable commits.
 
-All 178 patch files replayed without fuzz or offsets, and the four static
-configure headers were installed verbatim. The dependency patches and the
-vendored SimpleXMQ source patches shared between profiles are identical,
-apart from the separate Chat and MQ `cabal.project` patches. The diffs cover
-these areas.
+The Chat main series contains 16 patches, the vendored SimpleXMQ series 47,
+and the standalone MQ series 48 (the 47 SimpleXMQ patches are identical, plus
+the standalone `cabal.project` patch). Each profile also has six dependency
+group patches (`direct-sqlcipher`, `entropy`, `network`, `unix-time`, and
+`warp`), giving 69 Chat patch files and 54 MQ patch files replayed without
+fuzz or offsets for both storage backends; the four static configure headers
+were installed verbatim. The 11 toolchain patches, 102 bootstrap records, GHC
+source and testsuite archives, and cabal-install archive were also verified
+against the pinned plans and replayed with zero fuzz and offsets. The diffs
+cover these areas.
 
 - **Cryptography and FFI.** Both profiles follow upstream crypton 2.3,
   crypton-x509 1.11, ram 0.22, time-hourglass 0.3, TLS 2.6, and HTTP/2
   4.2; the former Chat aeson, cryptostore, HTTP/2, and TLS 2.4 dependency
-  backports were removed. Compatibility patches convert GHC 9.14 `data`
-  namespace import and export specifiers back to `pattern` synonyms for
-  GHC 9.10, and Chat keeps `(:<>:)` CPP compatibility for GHC 9.10/9.14.
+  backports were removed. GHC 9.10 compatibility patches for `data` namespace
+  specifiers, `PatternSynonyms`, and `(:<>:)` were removed now that the
+  private toolchain supplies GHC 9.14.2.
   The shared transport patch aborts incomplete TLS contexts and falls back
   from TLS unique channel binding to tls-exporter; the transport client
   patch keeps TLS shutdown interruptible. Administrative operations use the
@@ -166,13 +173,17 @@ policy are needed before restricting Chat.
 
 ## First native validation
 
-1. Recheck the source digests and both patch series on OpenBSD with the
-   base-system `tar` and `patch`, compare upstream gitlinks and versions,
-   and verify the pinned action commits and VM image provenance before
-   running the workflow.
-2. On amd64, record the kernel, GHC, Cabal, package versions, and plans
+1. On OpenBSD, run `scripts/build-toolchain.sh`, `validate-toolchain.sh`, and
+   `package-toolchain.sh` for each channel, then repeat validation from the
+   extracted archive in a fresh guest. Recheck both SimpleX source digests and
+   the three patch series with the base-system `tar`, `patch`, and `dos2unix`,
+   compare upstream gitlinks and versions, and verify the pinned action commits
+   and VM image provenance before running the workflow.
+2. On amd64, record the kernel, private toolchain GHC 9.14.2 and
+   cabal-install 3.16.1.0 versions, system package versions, and plans
    separately for 8.0-stable and -current and for both `sqlite` and
-   `postgresql` variants. Repeat on arm64. Inspect the ELF files and `ldd`
+   `postgresql` variants. Repeat on arm64 with an operator-provided host.
+   Inspect the ELF files and `ldd`
    output for all three binaries in both variants, check SQLCipher, libpq,
    and LibreSSL, and examine effective memory permissions. Keep the
    system's W^X policy in effect during these tests. Confirm that the

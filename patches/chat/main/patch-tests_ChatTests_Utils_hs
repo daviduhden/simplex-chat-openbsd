@@ -12,42 +12,13 @@ The (<??) operator consumes up to N optional asynchronous lines and
 fails on any other output, so the examples below can account for the
 member-connected group items without weakening their assertions.
 
-Adapt GHC 9.14 data namespace specifiers to pattern synonyms for GHC
-9.10.
-
 Index: tests/ChatTests/Utils.hs
 --- tests/ChatTests/Utils.hs.orig
 +++ tests/ChatTests/Utils.hs
-@@ -4,6 +4,7 @@
- {-# LANGUAGE LambdaCase #-}
- {-# LANGUAGE NamedFieldPuns #-}
- {-# LANGUAGE OverloadedStrings #-}
-+{-# LANGUAGE PatternSynonyms #-}
- {-# LANGUAGE RankNTypes #-}
-
- module ChatTests.Utils where
-@@ -52,7 +53,7 @@ import Simplex.Messaging.Agent.Store.Age
- import qualified Simplex.Messaging.Agent.Store.DB as DB
- import qualified Simplex.Messaging.Crypto as C
- import Simplex.Messaging.Crypto.BBS (BBSPresHeader (..))
--import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport, data PQEncOff, data PQEncOn, data PQSupportOff)
-+import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport, pattern PQEncOff, pattern PQEncOn, pattern PQSupportOff)
- import Simplex.Messaging.Encoding.String
- import Simplex.Messaging.Version
- import System.Directory (doesFileExist)
-@@ -109,7 +110,7 @@ it :: HasCallStack => String -> (ps -> E
- it name test =
-   Hspec.it name $ \tmp -> timeout t (test tmp) >>= maybe (error "test timed out") pure
-   where
+@@ -112,1 +112,1 @@ it name test =
 -    t = 180 * 1000000
 +    t = 300 * 1000000
-
- xitMacCI :: HasCallStack => String -> (ps -> Expectation) -> SpecWith (Arg (ps -> Expectation))
- xitMacCI = ifCI (if os == "darwin" then xit else it) it
-@@ -477,6 +478,27 @@ getInAnyOrder f cc ls = do
- (<##?) :: HasCallStack => TestCC -> [ConsoleResponse] -> Expectation
- (<##?) = getInAnyOrder dropTime
-
+@@ -479,0 +480,21 @@ getInAnyOrder f cc ls = do
 +-- Consume up to as many optional lines as suffixes are given.
 +--
 +-- A line that arrives within the short window must end with one of the given
@@ -69,13 +40,7 @@ Index: tests/ChatTests/Utils.hs
 +          | any (`isSuffixOf` l) suffixes -> go (n - 1)
 +          | otherwise -> expectationFailure $ "unexpected output: " <> show l
 +
- (<#) :: HasCallStack => TestCC -> String -> Expectation
- cc <# line = (dropTime <$> getTermLine' (Just line) cc) `shouldReturn` line
-
-@@ -709,9 +731,23 @@ shouldEventuallyReturn action expected =
-         else threadDelay 100000 >> go (n - 1)
-
- getProfilePictureByName :: TestCC -> String -> IO (Maybe String)
+@@ -712,3 +733,17 @@ getProfilePictureByName :: TestCC -> Str
 -getProfilePictureByName cc displayName =
 -  withTransaction (chatStore $ chatController cc) $ \db ->
 -    join <$> maybeFirstRow fromOnly (DB.query db "SELECT image FROM contact_profiles WHERE display_name = ? LIMIT 1" (Only displayName))
@@ -96,6 +61,3 @@ Index: tests/ChatTests/Utils.hs
 +      pure $ case rows of
 +        [Only image] -> image
 +        _ -> Nothing
-
- getProfileShortDescrByName :: TestCC -> String -> IO (Maybe String)
- getProfileShortDescrByName cc displayName =

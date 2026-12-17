@@ -1,0 +1,5 @@
+ghc	9.14.2	1cefc8d44479043590e2a1d6d7693f71ba6a77fa99df0e0530717a0fe370c7b4	BSD-3-Clause	https://downloads.haskell.org/ghc/9.14.2/ghc-9.14.2-src.tar.xz	compiler	build
+cabal-install	3.16.1.0	8d1f5a33662be0db0654061fb53fb00e3f4417e0	BSD-3-Clause	https://github.com/haskell/cabal/tree/cabal-install-v3.16.1.0	package-manager	build
+bootstrap-ghc	9.10.3	openbsd-ports:408cc6acbb2871d2adc2f06b0efa10211d8ae4e1/lang/ghc	BSD-3-Clause	OpenBSD lang/ghc package	compiler-bootstrap	bootstrap-only
+openbsd-ports-stable	8.0	408cc6acbb2871d2adc2f06b0efa10211d8ae4e1	BSD-2-Clause	https://github.com/openbsd/ports	reference	audit
+openbsd-ports-current	2026-12-16	610f16c2bd27f8e6aa95e42f9dcbb6986393eafb	BSD-2-Clause	https://github.com/openbsd/ports	reference	audit

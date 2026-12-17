@@ -5,17 +5,11 @@ retrying a uniqueness conflict, preserving the outer transaction.
 Index: src/Simplex/Messaging/Agent/Store/SQLite/Common.hs
 --- src/Simplex/Messaging/Agent/Store/SQLite/Common.hs.orig
 +++ src/Simplex/Messaging/Agent/Store/SQLite/Common.hs
-@@ -1,6 +1,7 @@
- {-# LANGUAGE DuplicateRecordFields #-}
- {-# LANGUAGE LambdaCase #-}
+@@ -3,2 +3,3 @@
  {-# LANGUAGE NamedFieldPuns #-}
 +{-# LANGUAGE OverloadedStrings #-}
  {-# LANGUAGE ScopedTypeVariables #-}
-
- module Simplex.Messaging.Agent.Store.SQLite.Common
-@@ -73,17 +74,22 @@ data SQLiteFuncPtrs
-   | SQLiteAggrPtrs {stepPtr :: FunPtr SQLiteFunc, finalPtr :: FunPtr SQLiteFuncFinal}
-
+@@ -75,6 +76,11 @@ data SQLiteFuncPtrs
  withConnectionPriority :: DBStore -> Bool -> (DB.Connection -> IO a) -> IO a
 -withConnectionPriority DBStore {dbSem, dbConnection} priority action
 -  | priority = E.bracket_ signal release $ withMVar dbConnection action
@@ -29,19 +23,12 @@ Index: src/Simplex/Messaging/Agent/Store/SQLite/Common.hs
 +      (E.throwIO $ SQL.SQLError SQL.ErrorMisuse "SQLite store is closed" "withConnection")
 +      (action db)
      -- To debug FK errors, set foreign_keys = OFF in Simplex.Messaging.Agent.Store.SQLite and use action' instead of action
-     -- action' conn = do
-     --   r <- action conn
-     --   violations <- DB.query_ conn "PRAGMA foreign_key_check" :: IO [ (String, Int, String, Int)]
-     --   unless (null violations) $ print violations
+@@ -85,3 +91,3 @@ withConnectionPriority DBStore {dbSem, d
      --   pure r
 -    lowPriority = wait >> withMVar dbConnection (\db -> ifM free (Just <$> action db) (pure Nothing)) >>= maybe lowPriority pure
 +    lowPriority = wait >> withMVar dbConnection (\db -> ifM free (Just <$> useConnection db) (pure Nothing)) >>= maybe lowPriority pure
      signal = atomically $ modifyTVar' dbSem (+ 1)
-     release = atomically $ modifyTVar' dbSem $ \sem -> if sem > 0 then sem - 1 else 0
-     wait = unlessM free $ atomically $ unlessM ((0 ==) <$> readTVar dbSem) retry
-@@ -117,10 +123,10 @@ withTransactionIsolation st _ = withTran
- isTransactionConflict :: E.SomeException -> Bool
- isTransactionConflict _ = False
+@@ -119,6 +125,6 @@ isTransactionConflict _ = False
 
 --- No-op for SQLite, just tries the action.
 --- This provides a consistent interface with the PostgreSQL version.
@@ -51,5 +38,3 @@ Index: src/Simplex/Messaging/Agent/Store/SQLite/Common.hs
 -withSavepoint _ _ = E.try
 +withSavepoint DB.Connection {conn} _ = E.try . SQL.withSavepoint conn
  {-# INLINE withSavepoint #-}
-
- dbBusyLoop :: forall a. IO a -> IO a

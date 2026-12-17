@@ -16,59 +16,22 @@ Serialize async ACK registration with receive/delete processing; do not
 queue a second ACK for an already acknowledged stored message. Preserve
 interactive request mode when creating a contact-link reply queue.
 
-Adapt GHC 9.14 data namespace specifiers to pattern synonyms for GHC
-9.10.
-
 Index: src/Simplex/Messaging/Agent.hs
 --- src/Simplex/Messaging/Agent.hs.orig
 +++ src/Simplex/Messaging/Agent.hs
-@@ -16,6 +16,7 @@
- {-# LANGUAGE TemplateHaskell #-}
- {-# LANGUAGE TupleSections #-}
- {-# LANGUAGE TypeApplications #-}
-+{-# LANGUAGE PatternSynonyms #-}
- {-# OPTIONS_GHC -fno-warn-ambiguous-fields #-}
-
- -- |
-@@ -41,6 +42,7 @@ module Simplex.Messaging.Agent
-     getSMPAgentClient,
-     getSMPAgentClient_,
-     disconnectAgentClient,
+@@ -43,0 +44,1 @@ module Simplex.Messaging.Agent
 +    stopAgentClient,
-     disposeAgentClient,
-     resumeAgentClient,
-     withConnLock,
-@@ -224,7 +226,7 @@ import Simplex.Messaging.Client (Network
- import qualified Simplex.Messaging.Crypto as C
- import Simplex.Messaging.Crypto.Entitlement (EntitlementCredential)
- import Simplex.Messaging.Crypto.File (CryptoFile, CryptoFileArgs)
--import Simplex.Messaging.Crypto.Ratchet (PQEncryption, PQSupport (..), data PQEncOff, data PQEncOn, data PQSupportOff, data PQSupportOn)
-+import Simplex.Messaging.Crypto.Ratchet (PQEncryption, PQSupport (..), pattern PQEncOff, pattern PQEncOn, pattern PQSupportOff, pattern PQSupportOn)
- import qualified Simplex.Messaging.Crypto.Ratchet as CR
- import qualified Simplex.Messaging.Crypto.ShortLink as SL
- import Simplex.Messaging.Encoding
-@@ -270,7 +272,7 @@ import Simplex.RemoteControl.Invitation
- import Simplex.RemoteControl.Types
- import System.Mem.Weak (deRefWeak)
- import UnliftIO.Async (mapConcurrently)
+@@ -273,1 +274,1 @@ import UnliftIO.Async (mapConcurrently)
 -import UnliftIO.Concurrent (forkFinally, forkIO, killThread, mkWeakThreadId, threadDelay)
 +import UnliftIO.Concurrent (forkIO, killThread, mkWeakThreadId, threadDelay)
- import qualified UnliftIO.Exception as E
- import UnliftIO.STM
-
-@@ -293,25 +295,28 @@ getSMPAgentClient_ clientId cfg initServ
-       liftIO $ checkServers "SMP" smp >> checkServers "XFTP" xftp
-       currentTs <- liftIO getCurrentTime
-       notices <- liftIO $ withTransaction store (`getClientNotices` presetServers) `catchOwn'` \_ -> pure []
+@@ -296,3 +297,3 @@ getSMPAgentClient_ clientId cfg initServ
 -      c@AgentClient {acThread} <- liftIO . newAgentClient clientId initServers currentTs notices =<< ask
 -      t <- runAgentThreads c `forkFinally` const (liftIO $ disconnectAgentClient c)
 -      atomically . writeTVar acThread . Just =<< mkWeakThreadId t
 +      c' <- liftIO . newAgentClient clientId initServers currentTs notices =<< ask
 +      let c = c' {acBackgroundMode = backgroundMode}
 +      liftIO $ resumeAgentClient c
-       pure c
-     checkServers protocol srvs =
-       forM_ (M.assocs srvs) $ \(userId, srvs') -> checkUserServers ("getSMPAgentClient " <> protocol <> " " <> tshow userId) srvs'
+@@ -302,13 +303,16 @@ getSMPAgentClient_ clientId cfg initServ
 -    runAgentThreads c
 -      | backgroundMode = run c "subscriber" $ subscriber c
 -      | otherwise = do
@@ -98,22 +61,13 @@ Index: src/Simplex/Messaging/Agent.hs
 +  where
 +    run AgentClient {subQ, active} name a =
 +      a `E.catchAny` \e -> whenM (readTVarIO active) $ do
-         logError $ "Agent thread " <> name <> " crashed: " <> tshow e
-         atomically $ writeTBQueue subQ ("", "", AEvt SAEConn $ ERR $ CRITICAL True $ show e)
-
-@@ -326,14 +331,26 @@ logServersStats c = do
-     liftIO $ threadDelay' int
-
- saveServersStats :: AgentClient -> AM' ()
+@@ -329,1 +333,4 @@ saveServersStats :: AgentClient -> AM' (
 -saveServersStats c@AgentClient {subQ, smpServersStats, xftpServersStats, ntfServersStats} = do
 +saveServersStats = saveServersStats_ False
 +
 +saveServersStats_ :: Bool -> AgentClient -> AM' ()
 +saveServersStats_ closing c@AgentClient {subQ, smpServersStats, xftpServersStats, ntfServersStats} = do
-   sss <- mapM (liftIO . getAgentSMPServerStats) =<< readTVarIO smpServersStats
-   xss <- mapM (liftIO . getAgentXFTPServerStats) =<< readTVarIO xftpServersStats
-   nss <- mapM (liftIO . getAgentNtfServerStats) =<< readTVarIO ntfServersStats
-   let stats = AgentPersistedServerStats {smpServersStats = sss, xftpServersStats = xss, ntfServersStats = OptionalMap nss}
+@@ -334,3 +341,12 @@ saveServersStats c@AgentClient {subQ, sm
 -  tryAllErrors' (withStore' c (`updateServersStats` stats)) >>= \case
 -    Left e -> atomically $ writeTBQueue subQ ("", "", AEvt SAEConn $ ERR $ INTERNAL $ show e)
 -    Right () -> pure ()
@@ -129,22 +83,14 @@ Index: src/Simplex/Messaging/Agent.hs
 +    else tryAllErrors' (withStore' c (`updateServersStats` stats)) >>= \case
 +      Left e -> atomically $ writeTBQueue subQ ("", "", AEvt SAEConn $ ERR $ INTERNAL $ show e)
 +      Right () -> pure ()
-
- restoreServersStats :: AgentClient -> AM' ()
- restoreServersStats c@AgentClient {smpServersStats, xftpServersStats, ntfServersStats, srvStatsStartedAt} = do
-@@ -348,22 +365,53 @@ restoreServersStats c@AgentClient {smpSe
-
- disconnectAgentClient :: AgentClient -> IO ()
- disconnectAgentClient c@AgentClient {agentEnv = Env {ntfSupervisor = ns, xftpAgent = xa}} = do
+@@ -350,0 +367,4 @@ disconnectAgentClient c@AgentClient {age
 +  atomically $ writeTVar (active c) False
 +  -- Stop file workers before closing their transports. Otherwise shutdown
 +  -- can turn an interrupted request into a permanent file error.
 +  closeXFTPAgent xa
-   closeAgentClient c
-   closeNtfSupervisor ns
+@@ -353,1 +372,0 @@ disconnectAgentClient c@AgentClient {age
 -  closeXFTPAgent xa
-   logConnection c False
-
+@@ -356,1 +375,14 @@ disconnectAgentClient c@AgentClient {age
 --- only used in the tests
 +-- Stop all agent threads, including the statistics finalizer, before its
 +-- owner closes or replaces the store. Unlike dispose, this permits restart.
@@ -160,7 +106,7 @@ Index: src/Simplex/Messaging/Agent.hs
 +    atomically $ readTMVar acThreadDone
 +    atomically $ writeTVar acThread Nothing
 +
- disposeAgentClient :: AgentClient -> IO ()
+@@ -358,5 +390,3 @@ disposeAgentClient :: AgentClient -> IO
 -disposeAgentClient c@AgentClient {acThread, agentEnv = Env {store}} = do
 -  t_ <- atomically (swapTVar acThread Nothing) $>>= (liftIO . deRefWeak)
 -  disconnectAgentClient c
@@ -169,8 +115,7 @@ Index: src/Simplex/Messaging/Agent.hs
 +disposeAgentClient c@AgentClient {agentEnv = Env {store}} = withAgentLifecycle c $ do
 +  stopAgentClient_ c
 +  closeDBStore store
-
- resumeAgentClient :: AgentClient -> IO ()
+@@ -365,2 +395,19 @@ resumeAgentClient :: AgentClient -> IO (
 -resumeAgentClient c = atomically $ writeTVar (active c) True
 -{-# INLINE resumeAgentClient #-}
 +resumeAgentClient c@AgentClient {acThread, acThreadDone, agentEnv} = withAgentLifecycle c $ do
@@ -192,47 +137,27 @@ Index: src/Simplex/Messaging/Agent.hs
 +withAgentLifecycle :: AgentClient -> IO a -> IO a
 +withAgentLifecycle AgentClient {acLifecycleLock} =
 +  E.bracket_ (atomically $ takeTMVar acLifecycleLock) (atomically $ putTMVar acLifecycleLock ()) . E.mask_
-
- createUser :: AgentClient -> Bool -> NonEmpty (ServerCfg 'PSMP) -> NonEmpty (ServerCfg 'PXFTP) -> AE UserId
- createUser c = withAgentEnv c .:. createUser' c
-@@ -976,8 +1024,10 @@ joinConnAsync c corrId updateConn connId
- allowConnectionAsync' :: AgentClient -> ACorrId -> ConnId -> ConfirmationId -> ConnInfo -> AM ()
- allowConnectionAsync' c corrId connId confId ownConnInfo =
-   withStore c (`getConn` connId) >>= \case
+@@ -979,2 +1026,4 @@ allowConnectionAsync' c corrId connId co
 -    SomeConn _ (RcvConnection _ RcvQueue {server}) ->
 -      enqueueCommand c corrId connId (Just server) $ AClientCommand $ LET confId ownConnInfo
 +    SomeConn _ (RcvConnection _ _) ->
 +      -- LET only updates local state and schedules the network command.
 +      -- It must not wait behind an ACK to an unavailable receive server.
 +      enqueueCommand c corrId connId Nothing $ AClientCommand $ LET confId ownConnInfo
-     _ -> throwE $ CMD PROHIBITED "allowConnectionAsync"
-
- -- TODO
-@@ -999,7 +1049,7 @@ acceptContactAsync' c corrId connId enab
-   withStore' c (`deleteInvitation` invId)
-
- ackMessageAsync' :: AgentClient -> ACorrId -> ConnId -> AgentMsgId -> Maybe MsgReceiptInfo -> AM ()
+@@ -1002,1 +1051,1 @@ ackMessageAsync' :: AgentClient -> ACorr
 -ackMessageAsync' c corrId connId msgId rcptInfo_ = do
 +ackMessageAsync' c corrId connId msgId rcptInfo_ = withConnLock c connId "ackMessageAsync" $ do
-   SomeConn cType _ <- withStore c (`getConn` connId)
-   case cType of
-     SCDuplex -> enqueueAck
-@@ -1011,16 +1061,20 @@ ackMessageAsync' c corrId connId msgId r
-     enqueueAck :: AM ()
-     enqueueAck =
-       withStore' c storeUserAck >>= \case
+@@ -1014,1 +1063,2 @@ ackMessageAsync' c corrId connId msgId r
 -        Right server -> lift . void $ getAsyncCmdWorker True c connId (Just server)
 +        Right (Just server) -> lift . void $ getAsyncCmdWorker True c connId (Just server)
 +        Right Nothing -> pure ()
-         Left (SEMsgNotFound _) -> pure ()
-         Left e -> throwE $ storeError e
+@@ -1017,1 +1067,1 @@ ackMessageAsync' c corrId connId msgId r
 -    storeUserAck :: DB.Connection -> IO (Either StoreError SMPServer)
 +    storeUserAck :: DB.Connection -> IO (Either StoreError (Maybe SMPServer))
-     storeUserAck db = runExceptT $ do
-       let mId = InternalId msgId
+@@ -1020,1 +1070,1 @@ ackMessageAsync' c corrId connId msgId r
 -      RcvMsg {msgType} <- ExceptT $ getRcvMsg db connId mId
 +      RcvMsg {msgType, userAck} <- ExceptT $ getRcvMsg db connId mId
-       when (isJust rcptInfo_ && msgType /= AM_A_MSG_) $ throwE $ SEAgentError $ CMD PROHIBITED "ackMessageAsync: receipt not allowed"
+@@ -1022,2 +1072,5 @@ ackMessageAsync' c corrId connId msgId r
 -      (RcvQueue {server}, _) <- ExceptT $ setMsgUserAck db connId mId
 -      server <$ ExceptT (createCommand db corrId connId (Just server) . AClientCommand $ ACK msgId rcptInfo_)
 +      if userAck
@@ -240,31 +165,13 @@ Index: src/Simplex/Messaging/Agent.hs
 +        else do
 +          (RcvQueue {server}, _) <- ExceptT $ setMsgUserAck db connId mId
 +          Just server <$ ExceptT (createCommand db corrId connId (Just server) . AClientCommand $ ACK msgId rcptInfo_)
-
- deleteConnectionAsync' :: AgentClient -> Bool -> ConnId -> AM ()
- deleteConnectionAsync' c waitDelivery connId = deleteConnectionsAsync' c waitDelivery [connId]
-@@ -1647,7 +1701,7 @@ joinConnSrv' c nm userId connId enableNt
-           Nothing -> do
-             let pqInitKeys = CR.joinContactInitialKeys pqSupport
-             CCLink cReq _ <- case conn of
+@@ -1650,1 +1703,1 @@ joinConnSrv' c nm userId connId enableNt
 -              NewConnection _ -> newRcvConnSrv c NRMBackground userId connId enableNtfs SCMInvitation Nothing Nothing pqInitKeys False subMode srv
 +              NewConnection _ -> newRcvConnSrv c nm userId connId enableNtfs SCMInvitation Nothing Nothing pqInitKeys False subMode srv
-               RcvConnection _ rq -> mkJoinInvitation rq pqInitKeys
-               _ -> throwE $ CMD PROHIBITED $ "joinConnSrv: bad connection " <> show cType
-             pure AgentInvitation {agentVersion = v, connReq = cReq, connInfo = cInfo}
-@@ -1658,7 +1712,7 @@ joinConnSrv' c nm userId connId enableNt
-             rq <- case conn of
-               NewConnection _ -> do
-                 e2eKeys <- atomically $ C.generateKeyPair g
+@@ -1661,1 +1714,1 @@ joinConnSrv' c nm userId connId enableNt
 -                fst <$> createRcvQueue c NRMBackground userId connId srv enableNtfs subMode Nothing (CQRMessaging Nothing) e2eKeys
 +                fst <$> createRcvQueue c nm userId connId srv enableNtfs subMode Nothing (CQRMessaging Nothing) e2eKeys
-               RcvConnection _ rq -> pure rq
-               _ -> throwE $ CMD PROHIBITED $ "joinConnSrv: bad connection " <> show cType
-             let RcvQueue {smpClientVersion = rqV} = rq
-@@ -1734,11 +1788,18 @@ allowConnection' :: AgentClient -> Maybe
- allowConnection' c cmdId_ connId confId ownConnInfo = withConnLock c connId "allowConnection" $ do
-   withStore c (`getConn` connId) >>= \case
-     SomeConn _ (RcvConnection _ RcvQueue {server, rcvId}) -> do
+@@ -1737,3 +1790,9 @@ allowConnection' c cmdId_ connId confId
 -      withStore c $ \db -> runExceptT $ do
 -        AcceptedConfirmation {senderConf = SMPConfirmation {senderKey}} <- ExceptT $ acceptConfirmation db confId ownConnInfo
 -        ExceptT $ createCommand db "" connId (Just server) $ AInternalCommand $ ICAllowSecure rcvId senderKey
@@ -277,28 +184,16 @@ Index: src/Simplex/Messaging/Agent.hs
 +              (Nothing, q : _) -> qServer q
 +              _ -> server
 +        ExceptT $ createCommand db "" connId (Just commandServer) $ AInternalCommand $ ICAllowSecure rcvId senderKey
-         liftIO $ mapM_ (deleteCommand db) cmdId_
+@@ -1741,1 +1800,2 @@ allowConnection' c cmdId_ connId confId
 -      lift . void $ getAsyncCmdWorker True c connId (Just server)
 +        pure commandServer
 +      lift . void $ getAsyncCmdWorker True c connId (Just commandServer)
-     _ -> throwE $ CMD PROHIBITED "allowConnection"
-
- -- | Accept contact (ACPT command) in Reader monad
-@@ -2305,7 +2366,9 @@ runCommandProcessing c@AgentClient {subQ
-                       if temporaryOrHostError e
-                         then throwE e
-                         else atomically $ void $ tryPutTMVar v $ Left e -- will not overwrite existing result
+@@ -2308,1 +2368,3 @@ runCommandProcessing c@AgentClient {subQ
 -        LET confId ownCInfo -> withServer' . tryAtomicCommand $ allowConnection' c (Just cmdId) connId confId ownCInfo >> notify OK
 +        -- Also accept persisted LET commands that older versions assigned
 +        -- to a server; newly queued LET commands have no network dependency.
 +        LET confId ownCInfo -> tryAtomicCommand $ allowConnection' c (Just cmdId) connId confId ownCInfo >> notify OK
-         ACK msgId rcptInfo_ -> withServer' . tryAtomicCommand $ ackMessage' c (Just cmdId) connId msgId rcptInfo_ >> notify OK
-         SWCH ->
-           noServer . tryAtomicWithLock "switchConnection" $
-@@ -2638,9 +2701,12 @@ runSmpQueueMsgDelivery c@AgentClient {su
-         atomically $ endAgentOperation c AOMsgDelivery -- this operation begins in submitPendingMsg
-         let mId = unId msgId
-             ri' = maybe id updateRetryInterval2 msgRetryState ri
+@@ -2641,3 +2703,6 @@ runSmpQueueMsgDelivery c@AgentClient {su
 -        withRetryLock2 ri' qLock $ \riState loop -> do
 -          liftIO $ waitWhileSuspended c
 -          liftIO $ waitForUserNetwork c
@@ -308,19 +203,10 @@ Index: src/Simplex/Messaging/Agent.hs
 +              -- Deletion can also happen while suspended or offline.
 +              withStore' c $ \db -> isSndMsgPending db connId sq msgId
 +        withRetryLock2 ri' qLock $ \riState loop -> whenM pendingAfterWait $ do
-           resp <- tryAllErrors $ case msgType of
-             AM_CONN_INFO -> sendConfirmation c NRMBackground sq msgBody
-             AM_CONN_INFO_REPLY -> sendConfirmation c NRMBackground sq msgBody
-@@ -2766,8 +2832,10 @@ runSmpQueueMsgDelivery c@AgentClient {su
-                             Nothing -> internalErr msgId "sent QTEST: queue not found in connection"
-                             Just (sq', sq'' : sqs') -> do
-                               checkSQSwchStatus sq' SSSendingQTEST
+@@ -2769,2 +2834,4 @@ runSmpQueueMsgDelivery c@AgentClient {su
 -                              -- remove the delivery from the map to stop the thread when the delivery loop is complete
 -                              atomically $ TM.delete (qAddress sq') $ smpDeliveryWorkers c
 +                              -- Join the replaced queue's worker before losing its
 +                              -- handle: it may be asleep or retrying an offline server.
 +                              atomically (TM.lookupDelete (qAddress sq') $ smpDeliveryWorkers c)
 +                                >>= liftIO . mapM_ (cancelWorker . fst)
-                               withStore' c $ \db -> do
-                                 when primary $ setSndQueuePrimary db connId sq
-                                 deletePendingMsgs db connId sq'

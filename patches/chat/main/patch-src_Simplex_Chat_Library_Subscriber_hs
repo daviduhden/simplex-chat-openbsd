@@ -2,51 +2,22 @@ Publish switch progress after persisting its history item, for contacts
 and group members, so readers observing completion see completed
 history.
 
-Adapt GHC 9.14 data namespace specifiers to pattern synonyms for GHC
-9.10.
-
 Index: src/Simplex/Chat/Library/Subscriber.hs
 --- src/Simplex/Chat/Library/Subscriber.hs.orig
 +++ src/Simplex/Chat/Library/Subscriber.hs
-@@ -9,6 +9,7 @@
- {-# LANGUAGE NamedFieldPuns #-}
- {-# LANGUAGE OverloadedLists #-}
- {-# LANGUAGE OverloadedStrings #-}
-+{-# LANGUAGE PatternSynonyms #-}
- {-# LANGUAGE RankNTypes #-}
- {-# LANGUAGE ScopedTypeVariables #-}
- {-# LANGUAGE TupleSections #-}
-@@ -91,7 +92,7 @@ import qualified Simplex.Messaging.Agent
- import Simplex.Messaging.Client (NetworkRequestMode (..), ProxyClientError (..))
- import qualified Simplex.Messaging.Crypto as C
- import Simplex.Messaging.Crypto.File (CryptoFile (..))
--import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport (..), data PQEncOff, data PQEncOn, data PQSupportOff, data PQSupportOn)
-+import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport (..), pattern PQEncOff, pattern PQEncOn, pattern PQSupportOff, pattern PQSupportOn)
- import qualified Simplex.Messaging.Crypto.Ratchet as CR
- import qualified Simplex.Messaging.Crypto.Lazy as LC
- import Simplex.Messaging.Encoding (smpEncode)
-@@ -712,10 +713,10 @@ processAgentMessageConn cxt user@User {u
-           where
-             ctItem = AChatItem SCTDirect SMDSnd (DirectChat ct)
+@@ -714,3 +714,2 @@ processAgentMessageConn cxt user@User {u
          SWITCH qd phase cStats -> do
 -          toView $ CEvtContactSwitch user ct (SwitchProgress qd phase cStats)
            when (phase == SPStarted || phase == SPCompleted) $ case qd of
-             QDRcv -> createInternalChatItem user (CDDirectSnd ct) (CISndConnEvent $ SCESwitchQueue phase Nothing) Nothing
+@@ -718,2 +717,3 @@ processAgentMessageConn cxt user@User {u
              QDSnd -> createInternalChatItem user (CDDirectRcv ct) (CIRcvConnEvent $ RCESwitchQueue phase) Nothing
 +          toView $ CEvtContactSwitch user ct (SwitchProgress qd phase cStats)
          RSYNC rss cryptoErr_ cStats ->
-           case (rss, connectionCode, cryptoErr_) of
-             (RSRequired, _, Just cryptoErr) -> processErr cryptoErr
-@@ -1218,11 +1219,11 @@ processAgentMessageConn cxt user@User {u
-           when (isUserGrpFwdRelay gInfo) $ serveRoster user g m -- roster ahead of the resumed backlog
-           sendPendingGroupMessages user gInfo m conn
+@@ -1220,3 +1220,2 @@ processAgentMessageConn cxt user@User {u
        SWITCH qd phase cStats -> do
 -        toView $ CEvtGroupMemberSwitch user gInfo m (SwitchProgress qd phase cStats)
          (gInfo', m', scopeInfo) <- mkGroupChatScope gInfo m
-         when (phase == SPStarted || phase == SPCompleted) $ case qd of
-           QDRcv -> createInternalChatItem user (CDGroupSnd gInfo' scopeInfo) (CISndConnEvent . SCESwitchQueue phase . Just $ groupMemberRef m') Nothing
+@@ -1225,2 +1224,3 @@ processAgentMessageConn cxt user@User {u
            QDSnd -> createInternalChatItem user (CDGroupRcv gInfo' scopeInfo m') (CIRcvConnEvent $ RCESwitchQueue phase) Nothing
 +        toView $ CEvtGroupMemberSwitch user gInfo m (SwitchProgress qd phase cStats)
        RSYNC rss cryptoErr_ cStats -> do
-         (gInfo', m', scopeInfo) <- mkGroupChatScope gInfo m
-         case (rss, connectionCode, cryptoErr_) of

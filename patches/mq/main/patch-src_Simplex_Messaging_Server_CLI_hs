@@ -10,19 +10,13 @@ service files in the sandboxed server start path.
 Index: src/Simplex/Messaging/Server/CLI.hs
 --- src/Simplex/Messaging/Server/CLI.hs.orig
 +++ src/Simplex/Messaging/Server/CLI.hs
-@@ -51,6 +51,9 @@ module Simplex.Messaging.Server.CLI
-     printServiceInfo,
-     clearDirIfExists,
+@@ -53,2 +53,5 @@ module Simplex.Messaging.Server.CLI
      getEnvPath,
 +    sandboxServer,
 +    sandboxServerWith,
 +    postgresSandbox,
    ) where
-
- import Control.Logger.Simple (LogLevel (..))
-@@ -58,9 +61,11 @@ import Control.Monad
- import Data.ASN1.Types (asn1CharacterToString)
- import Data.ByteString.Char8 (ByteString)
+@@ -60,5 +63,7 @@ import Data.ByteString.Char8 (ByteString
  import qualified Data.ByteString.Char8 as B
 +import Data.Char (digitToInt, isAlphaNum, isHexDigit, isSpace, toLower)
  import Data.Either (fromRight)
@@ -31,16 +25,12 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +import Data.List ((\\), intercalate, isPrefixOf, nub, partition, sort, sortOn)
 +import Data.Maybe (fromMaybe)
  import Data.Text (Text)
- import qualified Data.Text as T
- import Data.Text.Encoding (encodeUtf8)
-@@ -79,15 +84,23 @@ import Simplex.Messaging.Server.QueueSto
- import Simplex.Messaging.Transport (ASrvTransport, ATransport (..), TLS, Transport (..), simplexMQVersion)
- import Simplex.Messaging.Transport.Server (AddHTTP, loadFileFingerprint)
+@@ -81,3 +86,3 @@ import Simplex.Messaging.Transport.Serve
  import Simplex.Messaging.Transport.WebSockets (WS)
 -import Simplex.Messaging.Util (eitherToMaybe, whenM)
 +import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8, whenM)
  import System.Directory (doesDirectoryExist, listDirectory, removeDirectoryRecursive, removePathForcibly)
- import System.Environment (lookupEnv)
+@@ -85,7 +90,15 @@ import System.Environment (lookupEnv)
  import System.Exit (exitFailure)
 -import System.FilePath (combine)
 +import System.FilePath (combine, normalise)
@@ -58,20 +48,12 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +import System.IO.Error (tryIOError)
 +
  exitError :: String -> IO a
- exitError msg = putStrLn msg >> exitFailure
-
-@@ -117,7 +130,7 @@ defaultX509Config :: X509Config
- defaultX509Config =
-   X509Config
+@@ -119,3 +132,3 @@ defaultX509Config =
      { commonName = "127.0.0.1",
 -      signAlgorithm = ED448,
 +      signAlgorithm = ED25519,
        caKeyFile = "ca.key",
-       caCrtFile = "ca.crt",
-       serverKeyFile = "server.key",
-@@ -154,16 +167,28 @@ createServerX509_ createCA cfgPath x509c
-   -- CA certificate (identity/offline)
-   when createCA $ do
+@@ -156,12 +169,24 @@ createServerX509_ createCA cfgPath x509c
      createOpensslCaConf
 -    run $ "openssl genpkey -algorithm " <> alg <> " -out " <> c caKeyFile
 -    run $ "openssl req -new -x509 -days 999999 -config " <> c opensslCaConfFile <> " -extensions v3 -key " <> c caKeyFile <> " -out " <> c caCrtFile
@@ -102,11 +84,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +    run args = void $ readCreateProcess (proc openssl args) ""
 +    openssl = if os == "openbsd" then "/usr/bin/openssl" else "openssl"
      c = combine cfgPath . ($ x509cfg)
-     createOpensslCaConf =
-       writeFile
-@@ -476,3 +501,296 @@ clearDirIfExists path = whenM (doesDirec
-
- getEnvPath :: String -> FilePath -> IO FilePath
+@@ -478,1 +503,294 @@ getEnvPath :: String -> FilePath -> IO F
  getEnvPath name def = maybe def (\case "" -> def; f -> f) <$> lookupEnv name
 +
 +-- | Restrict a running server on OpenBSD using pledge(2) and unveil(2).
