@@ -4,9 +4,9 @@ selectable when a compatible command-line implementation is installed.
 
 Apply the OpenBSD pledge and unveil policy to the server start path and
 create missing state, storage, and static directories before resolving
-the path list so unveil records them as directories. Add PostgreSQL
-database sandbox paths and promises when file storage uses the database
-backend.
+the path list so unveil records them as directories. Reveal the resolver
+and time zone files read-only. Add PostgreSQL database sandbox paths and
+promises when file storage uses the database backend.
 
 Index: src/Simplex/FileTransfer/Server/Main.hs
 --- src/Simplex/FileTransfer/Server/Main.hs.orig
@@ -25,7 +25,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
 +            sandboxServerWith dbPromises (serverPaths <> dbPaths)
 +            runServer opts ini)
          _ -> exitError $ "Error: server is not initialized (" <> iniFile <> " does not exist).\nRun `" <> executableName <> " init`."
-@@ -93,2 +99,35 @@ xftpServerCLI_ generateSite serveStaticF
+@@ -93,2 +99,40 @@ xftpServerCLI_ generateSite serveStaticF
      serverVersion = "SimpleX XFTP server v" <> simplexmqVersionCommit
 +    serverSandboxPaths :: Ini -> IO [(FilePath, String)]
 +    serverSandboxPaths ini = do
@@ -41,7 +41,12 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
 +          (logPath, "rwc"),
 +          (fileStorePath, "rwc"),
 +          ("/dev/random", "r"),
-+          ("/dev/urandom", "r")
++          ("/dev/urandom", "r"),
++          ("/etc/resolv.conf", "r"),
++          ("/etc/hosts", "r"),
++          ("/etc/services", "r"),
++          ("/etc/protocols", "r"),
++          ("/etc/localtime", "r")
 +        ]
 +          <> staticPaths
 +          <> textPath "WEB" "cert" "r"
@@ -61,7 +66,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
 +          postgresSandbox connstr >>= either (exitError . ("PostgreSQL sandbox: " <>)) pure
 +        else pure ([], [])
      defaultServerPort = "443"
-@@ -393,3 +432,3 @@ cliCommandP cfgPath logPath iniFile =
+@@ -393,3 +437,3 @@ cliCommandP cfgPath logPath iniFile =
                <> help "Signature algorithm used for TLS certificates: ED25519, ED448"
 -              <> value ED448
 +              <> value ED25519

@@ -116,7 +116,15 @@ and
 .Xr unveil 2 .
 It allows the configuration directory, the state directory, the configured
 file store path, the configured web static path and HTTPS certificate and
-key files, and the random devices used by the cryptographic library.
+key files, the random devices used by the cryptographic library, and the
+resolver and time zone files
+(.Pa /etc/resolv.conf ,
+.Pa /etc/hosts ,
+.Pa /etc/services ,
+.Pa /etc/protocols ,
+and
+.Pa /etc/localtime )
+read-only.
 Keep the configured file store path stable across restarts; stored paths
 outside it are not accessible under the sandbox.
 The path list is locked before listeners, credentials, and stores are
@@ -137,6 +145,8 @@ and the allowlist adds only the configured Unix-domain socket file with write
 permission and explicitly configured libpq TLS and password file paths with
 read permission.
 PostgreSQL service files are rejected in the sandboxed start path.
+Empty sandbox paths, paths containing NUL bytes, root path rules, and invalid
+sandbox permissions reject startup.
 The PostgreSQL data directory and socket directory are not revealed.
 The
 .Dq exec ,

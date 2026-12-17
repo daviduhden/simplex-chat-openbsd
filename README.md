@@ -230,4 +230,4 @@ The patches and manual pages were imported from `net/simplex-chat` and
 The source trees and tarballs preserve upstream notices. Before
 redistributing the artifacts, review the obligations for the vendored
 C libraries and all linked packages against the actual plan for each
-variant. [wip-openbsd-ports](https://github.com/daviduhden/wip-openbsd-ports/tree/b0145b7)
+variant. [wip-openbsd-ports](https://github.com/daviduhden/wip-openbsd-ports/tree/12121e5)

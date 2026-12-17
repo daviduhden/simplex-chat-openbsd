@@ -127,8 +127,10 @@ that variant keep memory and store-log storage and can select PostgreSQL for
 file metadata storage with `store_files = database` (or the corresponding
 server setting). SMP PostgreSQL queue/message storage requires both
 `store_queues = database` and `store_messages = database` together; upstream
-rejects mixing database storage with memory or journal storage, and the
-sandbox only adds PostgreSQL socket/TLS paths when both are set to `database`.
+rejects mixing database storage with memory or journal storage. The sandbox
+selects PostgreSQL socket/TLS paths when either `store_queues` or
+`store_messages` is set to `database`, so even a mixed configuration that
+upstream rejects later receives only the narrow PostgreSQL path allowlist.
 The `sqlite` variant rejects PostgreSQL storage settings; install the
 `postgresql` variant to use them.
 
@@ -283,9 +285,11 @@ those separately only after confirming a backup is retained.
 The server `start` commands apply `pledge(2)` and `unveil(2)` on OpenBSD.
 They allow only the configuration and state directories, the XFTP file
 store, configured web static and TLS paths, the random devices used by the
-cryptographic library, and the system CA file when the `[NAMES]` resolver
-is enabled. They lock the `unveil` list before opening listeners, stores,
-or credentials, drop the temporary `unveil` promise, and continue with
+cryptographic library, the resolver and time zone files
+(`/etc/resolv.conf`, `/etc/hosts`, `/etc/services`, `/etc/protocols`, and
+`/etc/localtime`) read-only, and the system CA file when the `[NAMES]`
+resolver is enabled. They lock the `unveil` list before opening listeners,
+stores, or credentials, drop the temporary `unveil` promise, and continue with
 `stdio rpath wpath cpath inet dns`.
 
 In the `postgresql` variant with database storage configured, the policy also
@@ -304,7 +308,9 @@ the sandboxed `start` path because their configuration can name additional
 files; use direct connection settings instead. The PostgreSQL data directory,
 configuration directory, password files in the service account home, and the
 socket directory itself are never revealed. Default memory and store-log
-storage modes do not request `unix` or any PostgreSQL paths.
+storage modes do not request `unix` or any PostgreSQL paths. For SMP,
+PostgreSQL sandbox mode applies when either `store_queues` or `store_messages`
+is `database`; for XFTP it applies when `store_files` is `database`.
 
 The `exec`, `error`, `proc`, and `prot_exec` promises are not used. `init`,
 `cert`, `delete`, and database import/export/delete commands are not
@@ -315,8 +321,9 @@ forward migrations and refuse downgrades; back up the database before
 restarting after an upgrade. The flag is accepted by the CLI in both variants
 and has no effect when PostgreSQL storage is not selected.
 
-Empty sandbox paths and invalid sandbox permissions reject startup instead
-of widening access. If a `start` fails with a permissions error, check that
+Empty sandbox paths, paths containing NUL bytes, canonical root (`/`) rules,
+and invalid sandbox permissions reject startup instead of widening access.
+If a `start` fails with a permissions error, check that
 the configured directories exist, are real directories or symlinks with
 accessible targets, and are owned by the service account, and check that the
 configured PostgreSQL socket directory and TLS/password file paths are

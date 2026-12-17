@@ -5,18 +5,33 @@ opening listeners, credentials, stores, or web files. Reject empty or
 invalid sandbox paths and permissions. Parse PostgreSQL connection
 strings and URIs so PostgreSQL server mode reveals only configured Unix
 socket, TLS, and password file paths and adds the unix promise. Reject
-service files in the sandboxed server start path.
+service files in the sandboxed server start path. Enable FFI for pledge
+and unveil imports.
 
 Index: src/Simplex/Messaging/Server/CLI.hs
 --- src/Simplex/Messaging/Server/CLI.hs.orig
 +++ src/Simplex/Messaging/Server/CLI.hs
-@@ -53,2 +53,5 @@ module Simplex.Messaging.Server.CLI
+@@ -10,6 +10,7 @@
+ {-# LANGUAGE TemplateHaskell #-}
+ {-# LANGUAGE TupleSections #-}
+ {-# LANGUAGE TypeApplications #-}
++{-# LANGUAGE ForeignFunctionInterface #-}
+
+ module Simplex.Messaging.Server.CLI
+   ( SignAlgorithm (..),
+@@ -51,6 +52,9 @@ module Simplex.Messaging.Server.CLI
+     printServiceInfo,
+     clearDirIfExists,
      getEnvPath,
 +    sandboxServer,
 +    sandboxServerWith,
 +    postgresSandbox,
    ) where
-@@ -60,5 +63,7 @@ import Data.ByteString.Char8 (ByteString
+
+ import Control.Logger.Simple (LogLevel (..))
+@@ -58,9 +62,11 @@ import Control.Monad
+ import Data.ASN1.Types (asn1CharacterToString)
+ import Data.ByteString.Char8 (ByteString)
  import qualified Data.ByteString.Char8 as B
 +import Data.Char (digitToInt, isAlphaNum, isHexDigit, isSpace, toLower)
  import Data.Either (fromRight)
@@ -25,12 +40,16 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +import Data.List ((\\), intercalate, isPrefixOf, nub, partition, sort, sortOn)
 +import Data.Maybe (fromMaybe)
  import Data.Text (Text)
-@@ -81,3 +86,3 @@ import Simplex.Messaging.Transport.Serve
+ import qualified Data.Text as T
+ import Data.Text.Encoding (encodeUtf8)
+@@ -79,15 +85,23 @@ import Simplex.Messaging.Server.QueueSto
+ import Simplex.Messaging.Transport (ASrvTransport, ATransport (..), TLS, Transport (..), simplexMQVersion)
+ import Simplex.Messaging.Transport.Server (AddHTTP, loadFileFingerprint)
  import Simplex.Messaging.Transport.WebSockets (WS)
 -import Simplex.Messaging.Util (eitherToMaybe, whenM)
 +import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8, whenM)
  import System.Directory (doesDirectoryExist, listDirectory, removeDirectoryRecursive, removePathForcibly)
-@@ -85,7 +90,15 @@ import System.Environment (lookupEnv)
+ import System.Environment (lookupEnv)
  import System.Exit (exitFailure)
 -import System.FilePath (combine)
 +import System.FilePath (combine, normalise)
@@ -48,12 +67,20 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +import System.IO.Error (tryIOError)
 +
  exitError :: String -> IO a
-@@ -119,3 +132,3 @@ defaultX509Config =
+ exitError msg = putStrLn msg >> exitFailure
+
+@@ -117,7 +131,7 @@ defaultX509Config :: X509Config
+ defaultX509Config =
+   X509Config
      { commonName = "127.0.0.1",
 -      signAlgorithm = ED448,
 +      signAlgorithm = ED25519,
        caKeyFile = "ca.key",
-@@ -156,12 +169,24 @@ createServerX509_ createCA cfgPath x509c
+       caCrtFile = "ca.crt",
+       serverKeyFile = "server.key",
+@@ -154,16 +168,28 @@ createServerX509_ createCA cfgPath x509c
+   -- CA certificate (identity/offline)
+   when createCA $ do
      createOpensslCaConf
 -    run $ "openssl genpkey -algorithm " <> alg <> " -out " <> c caKeyFile
 -    run $ "openssl req -new -x509 -days 999999 -config " <> c opensslCaConfFile <> " -extensions v3 -key " <> c caKeyFile <> " -out " <> c caCrtFile
@@ -84,7 +111,11 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +    run args = void $ readCreateProcess (proc openssl args) ""
 +    openssl = if os == "openbsd" then "/usr/bin/openssl" else "openssl"
      c = combine cfgPath . ($ x509cfg)
-@@ -478,1 +503,294 @@ getEnvPath :: String -> FilePath -> IO F
+     createOpensslCaConf =
+       writeFile
+@@ -476,3 +502,302 @@ clearDirIfExists path = whenM (doesDirec
+
+ getEnvPath :: String -> FilePath -> IO FilePath
  getEnvPath name def = maybe def (\case "" -> def; f -> f) <$> lookupEnv name
 +
 +-- | Restrict a running server on OpenBSD using pledge(2) and unveil(2).
@@ -121,14 +152,20 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +    resolve (path, perms) = do
 +      when (null path) $ ioError $ userError "Empty sandbox path"
 +      when (null perms) $ ioError $ userError "Empty sandbox permissions"
++      when ('\0' `elem` path) $ ioError $ userError "NUL byte in sandbox path"
++      when ('\0' `elem` perms) $ ioError $ userError "NUL byte in sandbox permissions"
 +      unless (all (`elem` ("rwcx" :: String)) perms) $
 +        ioError $ userError "Invalid sandbox permissions"
++      when (normalise path == "/") $ ioError $ userError "Refusing root sandbox path"
 +      absPath <- makeAbsolute path
 +      canonical <- tryIOError $ canonicalizePath absPath
 +      let resolved = case canonical of
 +            Right p | p /= absPath -> [absPath, p]
 +            _ -> [absPath]
-+      pure [(normalise p, perms) | p <- resolved]
++          rules = [(normalise p, perms) | p <- resolved]
++      when (any ((== "/") . fst) rules) $
++        ioError $ userError "Refusing root sandbox path"
++      pure rules
 +    -- Merge identical paths and drop paths already covered by a directory rule
 +    -- with at least the same permissions. unveil(2) does not allow increasing
 +    -- permissions by calling it again for the same path.
