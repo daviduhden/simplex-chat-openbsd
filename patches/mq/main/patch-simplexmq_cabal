@@ -3,7 +3,7 @@ Keep libbbs memory loops from being lowered to libc builtins.
 Index: simplexmq.cabal
 --- simplexmq.cabal.orig
 +++ simplexmq.cabal
-@@ -349,3 +349,3 @@ library
+@@ -348,3 +348,3 @@ library
    -- libsecp256k1's only -D flag enables its recovery module: every other setting has an #ifndef default that matches the checked-in tables
 -  cc-options: -D__BLST_PORTABLE__ -DENABLE_MODULE_RECOVERY=1
 +  cc-options: -D__BLST_PORTABLE__ -DENABLE_MODULE_RECOVERY=1 -fno-builtin

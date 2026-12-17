@@ -41,7 +41,8 @@ The GHC build keeps OpenBSD's linker/RTS port flags from `lang/ghc`:
 
 ## SimpleX GHC 9.10 compatibility cleanup
 
-SimpleX snapshots are pinned at Chat `f596a3ca` and SimpleXMQ `ab2e289d`.
+SimpleX snapshots are pinned at Chat `0777fb0d` (with its upstream-declared
+vendored SimpleXMQ `ab2e289d`) and standalone SimpleXMQ `63690e6c`.
 Their upstream code targets GHC 9.14 (`data` namespace specifiers, `base-4.22`
 bounds, and related syntax). The previous OpenBSD build used the GHC 9.10.3
 package from ports and carried compatibility patches for GHC 9.10. With the
