@@ -384,8 +384,11 @@ for my $record (@manifests) {
 }
 
 # Normalize line endings before applying patches, as in prepare-sources.pl.
+# Never rewrite the staged bootstrap archives or Cabal revisions: their exact
+# bytes are checked against the bootstrap plans.
 run(
-    'find',  $tree, '-type', 'f',        '(',  '-name',
+    'find',  $tree, '-path', '*/_build/tarballs', '-prune', '-o',
+    '-type', 'f',    '(',  '-name',
     '*.hs',    '-o', '-name', '*.hsc',    '-o', '-name',
     '*.cabal', '-o', '-name', '*.project', '-o', '-name',
     '*.sql',   '-o', '-name', '*.h',      '-o', '-name',

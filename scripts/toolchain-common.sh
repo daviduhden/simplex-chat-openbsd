@@ -248,12 +248,15 @@ verify_bootstrap_tarballs() {
     actual=$(find "$directory" -type f | wc -l | tr -d ' ')
     [ "$actual" -eq "$expected" ] ||
         die "Unexpected file count in $directory: expected $expected, found $actual"
-    while IFS='	' read -r destination _; do
+    while IFS='	' read -r destination digest _; do
         case $destination in
         "$consumer"/*)
             name=${destination#"$consumer"/}
             [ -f "$directory/$name" ] ||
                 die "Missing bootstrap tarball: $directory/$name"
+            actual_digest=$(file_sha256 "$directory/$name")
+            [ "$actual_digest" = "$digest" ] ||
+                die "Bootstrap tarball digest mismatch: $directory/$name"
             ;;
         esac
     done <"$manifest"
