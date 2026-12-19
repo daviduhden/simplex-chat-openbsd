@@ -265,7 +265,7 @@ sub validate_archive_paths {
         die "Invalid archive member metadata in $url\n" unless defined $mode;
         my $type = substr( $mode, 0, 1 );
         die "Unsupported archive member type in $url: $members[$index]\n"
-          unless $type =~ /\A[-dl]\z/;
+          unless $type =~ /\A[-dlh]\z/;
         if ( $type eq 'l' ) {
             my $arrow = rindex( $line, ' -> ' );
             die "Cannot parse symlink target in $url: $members[$index]\n"
@@ -292,8 +292,33 @@ sub validate_archive_paths {
             }
             next;
         }
+        if ( $type eq 'h' ) {
+            my $marker =
+                $line =~ / link to / ? ' link to '
+              : $line =~ / -> /    ? ' -> '
+              :                      '';
+            die "Cannot parse hardlink target in $url: $members[$index]\n"
+              unless length $marker;
+            my $arrow = rindex( $line, $marker );
+            die "Cannot parse hardlink target in $url: $members[$index]\n"
+              if $arrow < 0;
+            my $target = substr( $line, $arrow + length $marker );
+            die "Invalid hardlink target in $url: $members[$index] -> $target\n"
+              if $target eq ''
+              || $target =~ m{\A/}
+              || $target =~ /[\0\r]/;
+            $target =~ s{\A(?:\./)+}{};
+            die "Invalid hardlink target in $url: $members[$index] -> $target\n"
+              if $target eq ''
+              || $target =~ m{(?:\A|/)\.{1,2}(?:/|\z)}
+              || $target =~ m{//};
+            $target =~ s{/\z}{};
+            die "Unknown hardlink target in $url: $members[$index] -> $target\n"
+              unless exists $seen_members{$target};
+            next;
+        }
         die "Unsafe archive member mode in $url: $members[$index]\n"
-          if $mode =~ /[sStT]/ || substr( $mode, 8, 1 ) eq 'w';
+          if $mode =~ /[sStT]/;
     }
 }
 

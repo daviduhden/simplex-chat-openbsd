@@ -22,9 +22,10 @@ All downloaded inputs are declared in strict tab-separated manifests:
 `scripts/prepare-toolchain.pl` stores cache entries at `CACHE/<sha256>` and
 verifies every reused entry before copying it to a private temporary file.
 Archive listings and verbose metadata are checked for absolute paths,
-traversal, duplicate members, unexpected multi-root layouts, special files,
-setuid/setgid bits, unsafe modes, and escaping symlinks before extraction; the
-extracted trees are validated again before use. The plan comparison in `prepare-toolchain.pl` rejects a missing,
+traversal, duplicate members, unexpected multi-root layouts, special-file
+types, setuid/setgid/sticky mode bits, and escaping symlink or hardlink
+targets before extraction; the extracted trees are validated again before
+use. The plan comparison in `prepare-toolchain.pl` rejects a missing,
 extra, or digest-mismatched bootstrap record relative to both pinned plans.
 `SOURCE_OFFLINE=1` disables fetching and fails on missing cache entries.
 

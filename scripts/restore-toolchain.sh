@@ -12,6 +12,8 @@ script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 . "$script_dir/toolchain-common.sh"
 
 umask 077
+LC_ALL=C
+export LC_ALL
 if [ "$#" -ne 2 ]; then
     die "Usage: $0 ARTIFACT_DIR NEW_PREFIX"
 fi
@@ -86,7 +88,7 @@ perl -e '
           unless defined $mode;
         my $type = substr( $mode, 0, 1 );
         die "Unsupported archive member type in $archive: $line\n"
-          unless $type =~ /\A[-dl]\z/;
+          unless $type =~ /\A[-dlh]\z/;
         if ( $type eq "l" ) {
             die "Cannot parse symlink member in $archive: $line\n"
               unless $line =~ / (\.\/.*?) -> (.*)\z/s;
@@ -113,8 +115,28 @@ perl -e '
             }
             next;
         }
+        if ( $type eq "h" ) {
+            my $marker =
+                $line =~ / link to / ? " link to "
+              : $line =~ / -> /    ? " -> "
+              :                      "";
+            die "Cannot parse hardlink target in $archive: $line\n"
+              unless length $marker;
+            my $arrow = rindex( $line, $marker );
+            die "Cannot parse hardlink target in $archive: $line\n"
+              if $arrow < 0;
+            my $target = substr( $line, $arrow + length $marker );
+            die "Invalid hardlink target in $archive: $target\n"
+              if $target eq "" || $target =~ m{\A/} || $target =~ /[\0\r]/;
+            $target =~ s{\A\./}{};
+            die "Invalid hardlink target in $archive: $target\n"
+              if $target eq ""
+              || $target =~ m{(?:\A|/)\.{1,2}(?:/|\z)}
+              || $target =~ m{//};
+            next;
+        }
         die "Unsafe archive member mode in $archive: $line\n"
-          if $mode =~ /[sStT]/ || substr( $mode, 8, 1 ) eq "w";
+          if $mode =~ /[sStT]/;
     }
 ' "$archive" <"$verbose"
 rm -f "$verbose"
