@@ -1,2 +1,16 @@
 /out/
 /dist-newstyle/
+# Local credentials, environment files, and generated secret material.
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+id_rsa
+id_ecdsa
+id_ed25519
+# Local logs and temporary output.
+*.log
