@@ -21,9 +21,10 @@ All downloaded inputs are declared in strict tab-separated manifests:
 
 `scripts/prepare-toolchain.pl` stores cache entries at `CACHE/<sha256>` and
 verifies every reused entry before copying it to a private temporary file.
-Archive listings are checked for absolute paths, traversal, duplicate members,
-unexpected multi-root layouts, special files, setuid/setgid bits, and escaping
-symlinks. The plan comparison in `prepare-toolchain.pl` rejects a missing,
+Archive listings and verbose metadata are checked for absolute paths,
+traversal, duplicate members, unexpected multi-root layouts, special files,
+setuid/setgid bits, unsafe modes, and escaping symlinks before extraction; the
+extracted trees are validated again before use. The plan comparison in `prepare-toolchain.pl` rejects a missing,
 extra, or digest-mismatched bootstrap record relative to both pinned plans.
 `SOURCE_OFFLINE=1` disables fetching and fails on missing cache entries.
 
@@ -54,7 +55,8 @@ marker bound to the build-info digest; `package-toolchain.sh` refuses to
 package a stale or unvalidated prefix and writes an OpenBSD `sha256(1)`
 manifest beside the compressed archive. `scripts/restore-toolchain.sh` checks
 the single archive/manifest pair with `sha256 -C`, validates archive member
-names, and extracts into a new prefix.
+names, types, modes, and symlink targets before extraction, validates the
+extracted tree, and moves it into a new prefix.
 
 The GHC binary distribution is installed as relocatable sibling `bin/` and
 `lib/` directories with relative symlinks. Validation is repeated on a fresh

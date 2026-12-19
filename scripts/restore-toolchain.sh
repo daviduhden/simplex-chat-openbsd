@@ -3,8 +3,9 @@ set -eu
 
 # Verify and restore exactly one packaged toolchain archive into a new private
 # prefix. The archive and its OpenBSD sha256(1) manifest must be the only two
-# files in the artifact directory, and archive member names are checked before
-# extraction.
+# files in the artifact directory. Member names, types, modes, and symlink
+# targets are checked before extraction, and the extracted tree is validated
+# before it is moved into place.
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=scripts/toolchain-common.sh
@@ -16,6 +17,8 @@ if [ "$#" -ne 2 ]; then
 fi
 require_tool sha256
 require_tool tar
+require_tool perl
+require_tool mktemp
 artifact_dir=$(canonical_path ARTIFACT_DIR "$1") || exit 1
 prefix=$(canonical_path TOOLCHAIN_PREFIX "$2") || exit 1
 [ -d "$artifact_dir" ] || die "Missing toolchain artifact directory: $artifact_dir"
@@ -44,26 +47,121 @@ done
     sha256 -C "$(basename "$manifest")" "$(basename "$archive")"
 )
 
-listing=$(tar -tzf "$archive")
-[ -n "$listing" ] || die "Empty toolchain archive: $archive"
-old_ifs=$IFS
-IFS='
-'
-for member in $listing; do
+prefix_parent=$(dirname "$prefix")
+mkdir -p "$prefix_parent"
+staging=$(mktemp -d "$prefix_parent/.simplex-toolchain.XXXXXX") ||
+    die "Cannot create toolchain staging directory in $prefix_parent"
+cleanup_staging() {
+    rm -rf "$staging"
+}
+trap cleanup_staging EXIT HUP INT TERM
+
+members="$staging/members.txt"
+tar -tzf "$archive" >"$members" ||
+    die "Cannot list toolchain archive: $archive"
+[ -s "$members" ] || die "Empty toolchain archive: $archive"
+while IFS= read -r member; do
     case $member in
     /* | '' | *'..'* | *'//'*)
         die "Unsafe toolchain archive member: $member"
         ;;
     esac
-done
-IFS=$old_ifs
+done <"$members"
+rm -f "$members"
 
-prefix_parent=$(dirname "$prefix")
-mkdir -p "$prefix_parent"
-cleanup_prefix() {
-    rm -rf "$prefix"
-}
-trap cleanup_prefix EXIT HUP INT TERM
-mkdir "$prefix"
-tar -xzf "$archive" -C "$prefix"
+verbose="$staging/verbose.txt"
+tar -tvzf "$archive" >"$verbose" ||
+    die "Cannot inspect toolchain archive metadata: $archive"
+perl -e '
+    use strict;
+    use warnings;
+    my $archive = shift;
+    my @lines = <STDIN>;
+    die "Empty toolchain archive metadata: $archive\n" unless @lines;
+    for my $line (@lines) {
+        chomp $line;
+        die "Unsafe archive metadata line in $archive\n" if $line =~ /[\0\r]/;
+        my ($mode) = $line =~ /\A(\S+)/;
+        die "Missing archive member mode in $archive: $line\n"
+          unless defined $mode;
+        my $type = substr( $mode, 0, 1 );
+        die "Unsupported archive member type in $archive: $line\n"
+          unless $type =~ /\A[-dl]\z/;
+        if ( $type eq "l" ) {
+            die "Cannot parse symlink member in $archive: $line\n"
+              unless $line =~ / (\.\/.*?) -> (.*)\z/s;
+            my ( $path, $target ) = ( $1, $2 );
+            die "Invalid symlink target in $archive: $path -> $target\n"
+              if $target eq "" || $target =~ m{\A/} || $target =~ /[\0\r]/;
+            $path =~ s{\A\./}{};
+            die "Invalid symlink path in $archive: $path\n"
+              if $path eq ""
+              || $path =~ m{(?:\A|/)\.{1,2}(?:/|\z)}
+              || $path =~ m{//};
+            my @parts = split m{/}, $path;
+            pop @parts;
+            for my $part ( split m{/}, $target ) {
+                next if $part eq "" || $part eq ".";
+                die "Escaping symlink in $archive: $path -> $target\n"
+                  if $part eq ".." && !@parts;
+                if ( $part eq ".." ) {
+                    pop @parts;
+                }
+                else {
+                    push @parts, $part;
+                }
+            }
+            next;
+        }
+        die "Unsafe archive member mode in $archive: $line\n"
+          if $mode =~ /[sStT]/ || substr( $mode, 8, 1 ) eq "w";
+    }
+' "$archive" <"$verbose"
+rm -f "$verbose"
+
+mkdir "$staging/root"
+tar -xzf "$archive" -C "$staging/root"
+perl -e '
+    use strict;
+    use warnings;
+    use File::Spec;
+    my ( $root, $archive ) = @ARGV;
+    my @dirs = ($root);
+    while ( defined( my $dir = pop @dirs ) ) {
+        opendir my $handle, $dir or die "opendir $dir: $!\n";
+        my @names = sort grep { $_ ne "." && $_ ne ".." } readdir $handle;
+        closedir $handle or die "closedir $dir: $!\n";
+        for my $name (@names) {
+            my $path = "$dir/$name";
+            my @stat = lstat $path;
+            die "Cannot lstat $path: $!\n" unless @stat;
+            my $mode = $stat[2];
+            if ( -l _ ) {
+                my $target = readlink $path;
+                die "Cannot read symlink $path: $!\n" unless defined $target;
+                die "Absolute symlink in $archive: $path -> $target\n"
+                  if File::Spec->file_name_is_absolute($target);
+                my $resolved =
+                  File::Spec->canonpath( File::Spec->rel2abs( $target, $dir ) );
+                my $relative = File::Spec->abs2rel( $resolved, $root );
+                die "Escaping symlink in $archive: $path -> $target\n"
+                  if $relative eq ".."
+                  || $relative =~ m{\A\.\./}
+                  || File::Spec->file_name_is_absolute($relative);
+            }
+            elsif ( -d _ ) {
+                push @dirs, $path;
+            }
+            elsif ( -f _ ) {
+                die "Unsafe file mode in $archive: $path\n"
+                  if $mode & oct("07002");
+            }
+            else {
+                die "Unsupported file type in $archive: $path\n";
+            }
+        }
+    }
+' "$staging/root" "$archive"
+mv "$staging/root" "$prefix"
+rmdir "$staging"
 trap - EXIT HUP INT TERM

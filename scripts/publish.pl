@@ -381,9 +381,8 @@ for my $channel (qw(stable current)) {
 
         # Each directory must contain exactly one variant-named checksum
         # manifest; its name also determines the two archive names.
-        my @sums = grep {
-/\Asimplex-7\.2\.0\.0-openbsd-([0-9]+\.[0-9]+)-\Q$channel\E-amd64-\Q$backend\E\.sha256\z/
-        } @files;
+        my $manifest_pattern = qr{\Asimplex-\Q$simplex_version\E-openbsd-([0-9]+\.[0-9]+)-\Q$channel\E-amd64-\Q$backend\E\.sha256\z};
+        my @sums = grep { $_ =~ $manifest_pattern } @files;
         die "Expected one SHA-256 manifest for $label\n" unless @sums == 1;
         my ($sums)    = @sums;
         my ($release) = $sums =~ /-openbsd-([0-9]+\.[0-9]+)-/;

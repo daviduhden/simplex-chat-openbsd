@@ -205,6 +205,46 @@ sub validate_archive_paths {
         $roots{$root} = 1;
     }
     die "Unexpected archive layout: $url\n" unless keys %roots == 1;
+
+    my $verbose = capture( 'tar', '-tvzf', $archive );
+    my @metadata = split /\n/, $verbose;
+    die "Cannot parse archive metadata: $url\n" unless @metadata == @members;
+    for my $index ( 0 .. $#members ) {
+        my $line = $metadata[$index];
+        my ($mode) = $line =~ /\A(\S+)/;
+        die "Invalid archive member metadata in $url\n" unless defined $mode;
+        my $type = substr( $mode, 0, 1 );
+        die "Unsupported archive member type in $url: $members[$index]\n"
+          unless $type =~ /\A[-dl]\z/;
+        if ( $type eq 'l' ) {
+            my $arrow = rindex( $line, ' -> ' );
+            die "Cannot parse symlink target in $url: $members[$index]\n"
+              if $arrow < 0;
+            my $target = substr( $line, $arrow + 4 );
+            die "Invalid symlink target in $url: $members[$index] -> $target\n"
+              if $target eq ''
+              || $target =~ m{\A/}
+              || $target =~ /[\0\r]/;
+            my $name = $members[$index];
+            $name =~ s{\A(?:\./)+}{};
+            my @parts = split m{/}, $name;
+            pop @parts;
+            for my $part ( split m{/}, $target ) {
+                next if $part eq '' || $part eq '.';
+                die "Escaping symlink in $url: $members[$index] -> $target\n"
+                  if $part eq '..' && !@parts;
+                if ( $part eq '..' ) {
+                    pop @parts;
+                }
+                else {
+                    push @parts, $part;
+                }
+            }
+            next;
+        }
+        die "Unsafe archive member mode in $url: $members[$index]\n"
+          if $mode =~ /[sStT]/ || substr( $mode, 8, 1 ) eq 'w';
+    }
 }
 
 # Walk an extracted tree and reject escaping symlinks, special files, and

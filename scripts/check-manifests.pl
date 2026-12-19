@@ -128,4 +128,29 @@ for my $line (@diff) {
       unless $1 eq 'patch-cabal_project';
 }
 
+# The configure headers are installed verbatim into both prepared trees; keep
+# the Chat and MQ copies byte-identical so generated builds cannot drift.
+for my $pair (
+    [
+        'patches/chat/network/HsNetworkConfig.h',
+        'patches/mq/network/HsNetworkConfig.h'
+    ],
+    [
+        'patches/chat/unix-time/UnixTimeConfig.h',
+        'patches/mq/unix-time/UnixTimeConfig.h'
+    ]
+  )
+{
+    my ( $left, $right ) = @$pair;
+    open my $left_fh, '<:raw', $left or die "open $left: $!\n";
+    open my $right_fh, '<:raw', $right or die "open $right: $!\n";
+    local $/;
+    my $left_content  = <$left_fh>  // '';
+    my $right_content = <$right_fh> // '';
+    close $left_fh  or die "close $left: $!\n";
+    close $right_fh or die "close $right: $!\n";
+    die "Configure headers differ: $left and $right\n"
+      unless $left_content eq $right_content;
+}
+
 print "Manifest and repository consistency checks passed.\n";

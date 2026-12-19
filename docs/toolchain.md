@@ -147,9 +147,10 @@ cabal-install plan, and both patch directories. The GHC `bin/` and `lib/`
 directories are siblings with relative symlinks, so the extracted tree works
 under a different directory and does not contain wrapper scripts tied to the
 build prefix. `scripts/restore-toolchain.sh` verifies exactly one archive and
-manifest, checks archive member names, and extracts into a new prefix; verify
-the archive against its manifest with `sha256 -C MANIFEST ARCHIVE` on OpenBSD
-before extraction.
+manifest, checks archive member names, types, modes, and symlink targets
+before extraction, validates the extracted tree, and moves it into a new
+prefix; verify the archive against its manifest with
+`sha256 -C MANIFEST ARCHIVE` on OpenBSD before extraction.
 
 ## Restoring and using a packaged toolchain
 
