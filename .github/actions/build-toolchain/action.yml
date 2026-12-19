@@ -14,9 +14,8 @@ inputs:
 runs:
   using: composite
   steps:
-    # v1.4.9
     - name: Boot the OpenBSD VM
-      uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
+      uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
       with:
         release: "8.0"
         arch: x86_64
@@ -41,8 +40,7 @@ runs:
         CHANNEL: ${{ inputs.channel }}
         ARCH: ${{ inputs.arch }}
       run: perl scripts/run-in-guest.pl toolchain-build "$CHANNEL" "$ARCH"
-    # v7.0.2
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ inputs.artifact_name }}
         path: out/

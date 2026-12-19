@@ -1,0 +1,27 @@
+version: 2
+updates:
+  # The repository has no Dependabot-supported manifests for npm, pip,
+  # Cargo, Docker, or other package managers. Haskell/Cabal inputs are pinned
+  # directly in sources/*.tsv and are maintained by manual review.
+  #
+  # External GitHub Actions are pinned to full commit SHAs with a same-line
+  # release comment. The "/" directory covers .github/workflows; the local
+  # composite action directory is listed separately so its action references
+  # are updated too.
+  - package-ecosystem: "github-actions"
+    directories:
+      - "/"
+      - "/.github/actions/build-toolchain"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "UTC"
+    open-pull-requests-limit: 5
+    groups:
+      github-actions-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
