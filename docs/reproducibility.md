@@ -74,12 +74,18 @@ different VM snapshots or package versions.
 
 ## Workflow properties
 
-Every workflow uses `workflow_dispatch` as its sole trigger. There are no
-`push`, `pull_request`, `schedule`, `workflow_run`, or other automatic triggers.
-Every action reference is pinned to an immutable commit. Repository
-permissions default to `contents: read`; only the explicit manual release job
-in `native-release.yml` requests `contents: write` and `actions: read`, and
-release publication remains disabled unless the operator selects `publish`.
+Every repository-authored workflow uses `workflow_dispatch` as its sole
+trigger. There are no `push`, `pull_request`, `pull_request_target`, `schedule`,
+`workflow_run`, or other automatic triggers. Every action reference is pinned
+to an immutable commit with the matching release tag in a same-line comment so
+Dependabot can update both. Repository permissions default to
+`contents: read`; only the explicit manual release job in `native-release.yml`
+requests `contents: write` and `actions: read`, and release publication remains
+disabled unless the operator selects `publish`. GitHub-managed CodeQL default
+setup is configured in repository settings rather than in `.github/workflows`;
+do not add an advanced CodeQL workflow while default setup is enabled. See
+[security.md](security.md) for the security policy, Dependabot configuration,
+and administrative settings.
 
 `.github/workflows/toolchain.yml` builds and validates the private toolchain on
 stable and current amd64 OpenBSD guests and uploads read-only workflow
