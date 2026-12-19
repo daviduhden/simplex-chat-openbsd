@@ -1,0 +1,7 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/daviduhden/simplex-chat-openbsd/security/advisories/new
+    about: >-
+      Use GitHub Private Vulnerability Reporting. Do not include vulnerability
+      details, credentials, or private keys in a public issue.

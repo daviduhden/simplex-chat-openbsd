@@ -171,6 +171,24 @@ and matching source manifests across all variants. It also checks that the
 remote tag still points to the dispatched commit and that a release for the tag
 does not already exist. Each action reference is pinned to a full commit ID.
 
+## Security
+
+Report vulnerabilities privately through GitHub Private Vulnerability
+Reporting:
+https://github.com/daviduhden/simplex-chat-openbsd/security/advisories/new.
+Do not post vulnerability details in public issues, pull requests, or
+discussions. See [.github/SECURITY.md](.github/SECURITY.md) for supported
+versions, scope, and coordinated disclosure, and
+[docs/security.md](docs/security.md) for maintainer procedures, dependency
+handling, and GitHub security settings. Published advisories are listed at
+https://github.com/daviduhden/simplex-chat-openbsd/security/advisories.
+
+The repository pins downloaded sources by SHA-256 in `sources/*.tsv` and pins
+GitHub Actions to immutable commits. Dependabot monitors GitHub Actions and
+the local composite action for version updates; Haskell/Cabal inputs are
+updated by reviewing and refreshing the pinned manifests and replaying the
+patch series. Do not commit credentials, private keys, or other secrets.
+
 ## Sources, patches, and licenses
 
 1. Review the commits and submodule pins in the original upstream trees.

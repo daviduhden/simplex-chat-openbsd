@@ -21,6 +21,17 @@ Read [AGENTS.md](AGENTS.md), [README.md](README.md), and the relevant guides und
   cabal-install, and SimpleX patch series are maintained.
 - [docs/services.md](docs/services.md) documents service setup, PostgreSQL
   storage, migrations, backups, and the OpenBSD pledge/unveil policy.
+- [docs/security.md](docs/security.md) documents the security policy,
+  advisory workflow, dependency handling, and GitHub security settings.
+
+## Report a security vulnerability
+
+Do not report security vulnerabilities in public issues, pull requests, or
+discussions. Use GitHub Private Vulnerability Reporting at
+https://github.com/daviduhden/simplex-chat-openbsd/security/advisories/new
+and follow [.github/SECURITY.md](.github/SECURITY.md). Keep credentials,
+invitations, private keys, live databases, and raw sensitive diagnostics out
+of commits, issues, pull requests, and CI logs.
 
 Keep this build independent of the OpenBSD Ports tree and package recipes.
 Preserve Chat's vendored SimpleXMQ pin independently of standalone SimpleXMQ,
