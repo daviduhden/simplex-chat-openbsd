@@ -161,8 +161,9 @@ automatic triggers. The workflows must keep:
   `pull_request_target` or `workflow_run`.
 
 `tests/run-tests.pl` enforces the manual-only trigger, SHA pinning, same-line
-version comment, top-level read permission, credential persistence, and
-timeout invariants during static validation.
+version comments, minimal top-level and publish-job permissions, disabled
+checkout credential persistence, positive job timeouts, and non-cancelling
+concurrency during static validation.
 
 ## Supply chain and release integrity
 

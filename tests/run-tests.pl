@@ -93,27 +93,200 @@ sub run_command {
     my @actions   = sort glob '.github/actions/*/action.yml .github/actions/*/action.yaml';
     ok( @workflows > 0, 'workflow files are present' );
 
-    my ( $manual_only, $pinned, $commented, $read_only, $no_persist, $timeouts ) =
-      ( 1, 1, 1, 1, 1, 1 );
+    my ( $manual_only, $pinned, $commented, $read_only, $no_persist,
+        $timeouts, $concurrency_ok ) = ( 1, 1, 1, 1, 1, 1, 1 );
     my @problems;
+    my $clean = sub {
+        my ($value) = @_;
+        $value =~ s/^\s+//;
+        $value =~ s/\s+#.*$//;
+        $value =~ s/\s+$//;
+        return $value;
+    };
     for my $file ( @workflows, @actions ) {
         open my $fh, '<:raw', $file or die "open $file: $!\n";
         my $source = do { local $/; <$fh> // '' };
         close $fh;
         my @lines = split /\n/, $source;
         if ( $file =~ m{\A\.github/workflows/} ) {
-            $manual_only = 0 unless $source =~ /^  workflow_dispatch:/m;
-            $read_only = 0 unless $source =~ /^permissions:\n  contents: read\n/m;
-            $timeouts = 0
-              unless $source =~ /^    timeout-minutes:\s*[1-9][0-9]*\s*$/m;
+            my @on_lines;
+            my $in_on    = 0;
+            my $on_blocks = 0;
             for my $line (@lines) {
-                next if $line =~ /^\s*#/;
-                if ( $line
-                    =~ /^  (?:push|pull_request|pull_request_target|schedule|workflow_run|release|repository_dispatch|issues|issue_comment|workflow_call):/
-                  )
-                {
+                if ( $line =~ /^(?:"on"|'on'|on):\s*(?:#.*)?$/ ) {
+                    $on_blocks++;
+                    $in_on = 1;
+                    next;
+                }
+                if ( $line =~ /^(?:"on"|'on'|on):/ ) {
+                    $in_on = 0;
                     $manual_only = 0;
-                    push @problems, "$file has an automatic trigger: $line";
+                    push @problems, "$file uses an inline trigger declaration";
+                    next;
+                }
+                if ($in_on) {
+                    if ( $line =~ /^\S/ ) {
+                        $in_on = 0;
+                    }
+                    elsif ( $line !~ /^\s*(?:#.*)?$/ ) {
+                        push @on_lines, $line;
+                    }
+                }
+            }
+            my @event_lines = grep { /^  \S/ } @on_lines;
+            unless ( $on_blocks == 1
+                && @event_lines == 1
+                && $event_lines[0]
+                =~ /^  (?:"workflow_dispatch"|'workflow_dispatch'|workflow_dispatch):\s*(?:#.*)?$/ )
+            {
+                $manual_only = 0;
+                push @problems,
+                  "$file must use workflow_dispatch as its only trigger";
+            }
+            for my $line (@on_lines) {
+                next
+                  if $line
+                  =~ /^  (?:"workflow_dispatch"|'workflow_dispatch'|workflow_dispatch):\s*(?:#.*)?$/;
+                next if $line =~ /^\s{4,}\S/;
+                if ( $line !~ /^\s*#/ ) {
+                    $manual_only = 0;
+                    push @problems, "$file has an unexpected trigger: $line";
+                }
+            }
+
+            my @top_perms;
+            my $in_perms    = 0;
+            my $perm_blocks = 0;
+            for my $line (@lines) {
+                if ( $line =~ /^permissions:\s*(?:#.*)?$/ ) {
+                    $perm_blocks++;
+                    $in_perms = 1;
+                    next;
+                }
+                if ( $line =~ /^permissions:/ ) {
+                    $in_perms = 0;
+                    $read_only = 0;
+                    push @problems,
+                      "$file has an invalid top-level permissions declaration";
+                    next;
+                }
+                if ($in_perms) {
+                    if ( $line =~ /^\S/ ) {
+                        $in_perms = 0;
+                    }
+                    elsif ( $line !~ /^\s*(?:#.*)?$/ ) {
+                        push @top_perms, $clean->($line);
+                    }
+                }
+            }
+            unless ( $perm_blocks == 1
+                && @top_perms == 1
+                && $top_perms[0] eq 'contents: read' )
+            {
+                $read_only = 0;
+                push @problems,
+                  "$file must declare exactly top-level permissions: contents: read";
+            }
+
+            my @conc_lines;
+            my $in_conc    = 0;
+            my $conc_blocks = 0;
+            for my $line (@lines) {
+                if ( $line =~ /^concurrency:\s*(?:#.*)?$/ ) {
+                    $conc_blocks++;
+                    $in_conc = 1;
+                    next;
+                }
+                if ( $line =~ /^concurrency:/ ) {
+                    $in_conc = 0;
+                    $concurrency_ok = 0;
+                    push @problems,
+                      "$file has an invalid concurrency declaration";
+                    next;
+                }
+                if ($in_conc) {
+                    if ( $line =~ /^\S/ ) {
+                        $in_conc = 0;
+                    }
+                    elsif ( $line !~ /^\s*(?:#.*)?$/ ) {
+                        push @conc_lines, $clean->($line);
+                    }
+                }
+            }
+            my $conc_source = join "\n", @conc_lines;
+            unless ( $conc_blocks == 1
+                && $conc_source =~ /^group:\s*\S+/m
+                && $conc_source =~ /^cancel-in-progress:\s*false$/m )
+            {
+                $concurrency_ok = 0;
+                push @problems,
+                  "$file must set per-ref concurrency without cancelling runs";
+            }
+
+            my %jobs;
+            my $current_job;
+            my $in_jobs = 0;
+            for my $line (@lines) {
+                if ( $line =~ /^jobs:\s*(?:#.*)?$/ ) {
+                    $in_jobs = 1;
+                    next;
+                }
+                if ($in_jobs) {
+                    if ( $line =~ /^\S/ ) {
+                        $in_jobs = 0;
+                        next;
+                    }
+                    if ( $line =~ /^  (["']?)([A-Za-z0-9_-]+)\1:\s*(?:#.*)?$/ )
+                    {
+                        $current_job = $2;
+                        $jobs{$current_job} = [] unless exists $jobs{$current_job};
+                        next;
+                    }
+                    push @{ $jobs{$current_job} }, $line if defined $current_job;
+                }
+            }
+            $timeouts = 0 unless %jobs;
+            for my $job ( sort keys %jobs ) {
+                my @job_lines = @{ $jobs{$job} };
+                my $job_source = join "\n", @job_lines;
+                unless ( $job_source =~ /^    timeout-minutes:\s*[1-9][0-9]*\s*$/m )
+                {
+                    $timeouts = 0;
+                    push @problems,
+                      "$file job $job lacks a positive timeout-minutes";
+                }
+                my @job_perms;
+                my $job_perms_declared = 0;
+                for my $i ( 0 .. $#job_lines ) {
+                    my $jline = $job_lines[$i];
+                    if ( $jline =~ /^    permissions:\s*(?:#.*)?$/ ) {
+                        $job_perms_declared = 1;
+                        for my $k ( $i + 1 .. $#job_lines ) {
+                            next if $job_lines[$k] =~ /^\s*(?:#.*)?$/;
+                            last if $job_lines[$k] =~ /^    \S/;
+                            push @job_perms, $clean->($job_lines[$k]);
+                        }
+                    }
+                    elsif ( $jline =~ /^    permissions:/ ) {
+                        $job_perms_declared = 1;
+                        push @job_perms, 'INVALID';
+                    }
+                }
+                if ( $job eq 'publish' ) {
+                    my @expected = sort ( 'actions: read', 'contents: write' );
+                    my @actual   = sort @job_perms;
+                    unless ( $job_perms_declared
+                        && join( "\n", @actual ) eq join( "\n", @expected ) )
+                    {
+                        $read_only = 0;
+                        push @problems,
+                          "$file publish job must declare only actions: read and contents: write";
+                    }
+                }
+                elsif ($job_perms_declared) {
+                    $read_only = 0;
+                    push @problems,
+                      "$file job $job must not declare job-level permissions";
                 }
             }
         }
@@ -126,14 +299,25 @@ sub run_command {
                     $pinned = 0;
                     push @problems, "$file has an unpinned action reference: $ref";
                 }
-                if ( $rest !~ /\s#\s*v?\d/ ) {
+                if ( $rest !~ /\s#\s*v?\d+\.\d+/ ) {
                     $commented = 0;
                     push @problems, "$file lacks a same-line version comment: $ref";
                 }
             }
-            if ( $line =~ /uses:\s*actions\/checkout\@/ ) {
-                my $end   = $i + 6 > $#lines ? $#lines : $i + 6;
-                my $block = join "\n", @lines[ $i .. $end ];
+            if ( $line =~ /^(\s*)-\s+uses:\s*actions\/checkout\@/ ) {
+                my $step_indent = length $1;
+                my @step_lines  = ($line);
+                for my $k ( $i + 1 .. $#lines ) {
+                    my $next_line = $lines[$k];
+                    next if $next_line =~ /^\s*$/;
+                    if ( $next_line =~ /^(\s*)\S/
+                        && length($1) <= $step_indent )
+                    {
+                        last;
+                    }
+                    push @step_lines, $next_line;
+                }
+                my $block = join "\n", @step_lines;
                 if ( $block !~ /^\s+persist-credentials:\s*false\s*$/m ) {
                     $no_persist = 0;
                     push @problems,
@@ -146,9 +330,11 @@ sub run_command {
     ok( $pinned, 'external action references are pinned to full commit SHAs' );
     ok( $commented,
         'external action references have same-line version comments' );
-    ok( $read_only, 'workflows declare top-level read-only permissions' );
+    ok( $read_only,
+        'workflows declare minimal top-level and publish-job permissions' );
     ok( $no_persist, 'checkout steps disable credential persistence' );
-    ok( $timeouts, 'workflows define job timeouts' );
+    ok( $timeouts, 'every workflow job defines a positive timeout' );
+    ok( $concurrency_ok, 'workflows serialize runs without cancellation' );
     diag($_) for @problems;
 }
 
@@ -172,11 +358,26 @@ sub run_command {
       or die "open dependabot.yml: $!\n";
     my $source = do { local $/; <$dep> // '' };
     close $dep;
-    like( $source, qr/^version:\s*2$/m, 'dependabot configuration uses version 2' );
+    like( $source, qr/^version:\s*2$/m,
+        'dependabot configuration uses version 2' );
     like( $source, qr/package-ecosystem:\s*"github-actions"/,
         'dependabot monitors GitHub Actions' );
-    unlike( $source, qr/^\s*ignore:/m,
-        'dependabot configuration does not ignore dependencies' );
+    for my $directory ( '"/"', '"/.github/actions/build-toolchain"' ) {
+        like( $source, qr/^\s*-\s*\Q$directory\E\s*$/m,
+            "dependabot monitors $directory" );
+    }
+    unlike( $source, qr/^\s*(?:allow|ignore):/m,
+        'dependabot configuration does not restrict or ignore dependencies' );
+
+    open my $publish, '<:raw', 'scripts/publish.pl'
+      or die "open publish.pl: $!\n";
+    my $publish_source = do { local $/; <$publish> // '' };
+    close $publish;
+    for my $doc ( sort glob 'docs/*.md' ) {
+        ( my $name = $doc ) =~ s{\A.*/}{};
+        like( $publish_source, qr/\b\Q$name\E\b/,
+            "publish.pl allowlists bundled doc $doc" );
+    }
 }
 
 done_testing();
