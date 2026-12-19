@@ -8,23 +8,27 @@ pins recorded in `sources/versions.tsv`, `sources/chat.tsv`, `sources/mq.tsv`,
 `sources/bootstrap.tsv`, and `sources/toolchain.tsv`. The current version is
 `7.2.0.0` for SimpleX Chat and SimpleXMQ (see `sources/versions.tsv`).
 
-Only builds produced from the current `main` branch with matching source pins
-and reproducible patch replay are covered by this policy. Older snapshots,
+Supported builds are the current `main` branch and tagged release builds
+produced by this repository's manual release workflow whose commit and source
+pins match `sources/*.tsv` and pass reproducible patch replay. Older snapshots,
 modified patches, third-party packages, and binaries not produced by this
 repository's build workflow are not supported.
 
 ## Scope
 
 This policy covers the files maintained in this repository: the build and
-release scripts, GitHub Actions workflows, patch series, source manifests, and
-published binary and source archives.
+release scripts, GitHub Actions workflows, source manifests, the patch series
+under `patches/` (including `patches/ghc`, `patches/cabal-install`,
+`patches/chat`, and `patches/mq`), and published binary and source archives.
 
 The SimpleX Chat and SimpleXMQ upstream projects, GHC, cabal-install, Hackage
 packages, OpenBSD packages, and vendored C libraries are maintained outside
 this repository. Report vulnerabilities in those components to their
-respective maintainers. If an upstream fix requires a new source pin or patch
-in this repository, coordinate with us privately as well so the pinned inputs
-and release artifacts can be updated.
+respective maintainers. Defects in this repository's patches, scripts,
+manifests, workflows, or build and release process are in scope here even when
+they affect an upstream component. If an upstream fix requires a new source
+pin or patch in this repository, coordinate with us privately as well so the
+pinned inputs and release artifacts can be updated.
 
 ## Reporting a vulnerability
 

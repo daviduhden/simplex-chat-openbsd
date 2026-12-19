@@ -104,11 +104,19 @@ changes.
 ## Code scanning and static analysis
 
 GitHub CodeQL default setup is managed in repository settings rather than in a
-workflow file. Do not add `.github/workflows/codeql.yml` while default setup
-is active; choose one CodeQL configuration mechanism. As of this audit,
-default setup is configured for GitHub Actions workflows. Perl and shell are
-not supported by CodeQL, and the repository's C files are small configuration
-headers rather than a buildable C project.
+repository-authored workflow file. Do not add `.github/workflows/codeql.yml`
+while default setup is active; choose one CodeQL configuration mechanism. As
+of this audit, default setup is configured remotely for GitHub Actions
+workflows. It is a GitHub-managed automatic workflow that runs on pushes and
+pull requests targeting the default branch and on a weekly schedule, so it is
+not covered by the `workflow_dispatch`-only rule for files in
+`.github/workflows`. Because `AGENTS.md` requires manual-only repository
+workflows, the maintainer must explicitly decide whether to keep default setup
+as a GitHub-managed exception or disable it administratively; disabling it
+removes automatic CodeQL Actions analysis unless the policy changes. Perl and
+shell are not supported by CodeQL, and there is no buildable C/C++ target in
+this repository; the C content is limited to small configuration headers and
+patches.
 
 `scripts/check-static.sh` is the local preflight for Perl syntax, shell syntax,
 manifest consistency, script regression tests, workflow linting with
@@ -134,11 +142,12 @@ scanning alerts were present at audit time.
 stores, and logs. If a future workflow requires credentials, store them in
 GitHub Actions secrets or protected environment secrets, pass them through
 environment variables rather than command lines, and never expose them to
-untrusted pull-request code. Custom secret scanning patterns are not available
-for this repository through the current API; do not add fake placeholder
-secrets to test the scanner. If approved by an administrator, enable generic
-non-provider patterns and validity checks in repository settings to improve
-coverage and triage.
+untrusted pull-request code. Custom secret scanning patterns and generic
+non-provider patterns are not available for this user-owned public repository
+under the current plan; they require an eligible organization-owned repository
+with GitHub Secret Protection. Validity checks apply only to some provider
+patterns on eligible plans and are not supported for generic patterns. Do not
+add fake placeholder secrets to test the scanner.
 
 ## GitHub Actions hardening
 
@@ -193,9 +202,11 @@ gh api repos/daviduhden/simplex-chat-openbsd/rulesets
 Recommended administrative actions, in priority order:
 
 1. Keep private vulnerability reporting, secret scanning, push protection,
-   Dependabot alerts, Dependabot security updates, and CodeQL default setup
-   enabled. Require SHA pinning for GitHub Actions after verifying the existing
-   pins:
+   Dependabot alerts, and Dependabot security updates enabled. Review whether
+   GitHub-managed CodeQL default setup is an intentional exception to the
+   manual-only workflow policy; if kept, do not add an advanced CodeQL
+   workflow alongside it. Require SHA pinning for GitHub Actions after
+   verifying the existing pins:
 
    ```sh
    gh api --method PUT \
@@ -213,9 +224,10 @@ Recommended administrative actions, in priority order:
    third-party `vmactions/openbsd-vm` action in addition to GitHub-maintained
    actions; all references are already pinned to full commit SHAs.
 
-2. Add rulesets that block deletion and force-push/update of `main` and block
-   deletion or update of release tags, without requiring an external reviewer
-   that would prevent a single maintainer from working. For example:
+2. Add rulesets that block deletion and force-pushes or history rewrites of
+   `main` (normal fast-forward pushes remain allowed) and block deletion or
+   update of release tags, without requiring an external reviewer that would
+   prevent a single maintainer from working. For example:
 
    ```sh
    gh api --method POST \
@@ -265,8 +277,9 @@ Recommended administrative actions, in priority order:
    If the maintainer needs to rewrite history or retag a release during an
    emergency, update the ruleset deliberately rather than weakening it
    permanently. Code scanning and dependency review are not added as required
-   branch checks because analysis is manual/default-scheduled and pull-request
-   workflows are not used.
+   branch checks: CodeQL default setup is GitHub-managed rather than a
+   repository-authored pull-request workflow, and dependency review has no
+   supported manifest here and no pull-request workflow trigger policy.
 
 3. Create a protected `release` environment for the manual publish job and
    restrict its deployment branches/tags to tags. Add `environment: release` to
@@ -274,10 +287,11 @@ Recommended administrative actions, in priority order:
    are reviewed; avoid required reviewers that the sole maintainer cannot
    satisfy.
 
-4. Optionally enable generic secret scanning non-provider patterns and validity
-   checks in repository settings, and enable CodeQL C/C++ only if a real
-   buildable C/C++ target is added. Do not add custom secret scanning patterns
-   unless a project-specific credential format exists.
+4. Do not attempt to enable generic secret scanning non-provider patterns or
+   custom patterns here: they require an eligible organization-owned repository
+   with GitHub Secret Protection. Validity checks are not supported for generic
+   patterns and apply only to some provider patterns on eligible plans. Enable
+   CodeQL C/C++ only if a real buildable C/C++ target is added.
 
 Do not modify these remote settings or create security advisories, CVEs, or
 releases without explicit maintainer authorization.
