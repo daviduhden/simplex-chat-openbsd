@@ -242,20 +242,22 @@ sub inspect_archive {
     return \%contents;
 }
 
+# Keep the bundled documentation list in one place so runtime and source
+# archive allowlists stay synchronized with scripts/build.pl.
+my @documentation = qw(
+    audit.md bootstrap.md openbsd-patches.md reproducibility.md security.md
+    services.md toolchain.md
+);
+
 # Exact runtime and source archive member contracts; keep these lists in sync
 # with scripts/build.pl whenever artifact layout changes.
 my %runtime = (
     'share/simplex/build-info.txt'            => 'read',
     'share/simplex/licenses.txt'              => 'read',
     'share/simplex/README.md'                 => 'read',
-    'share/simplex/docs/audit.md'             => 'read',
-    'share/simplex/docs/bootstrap.md'         => 'read',
-    'share/simplex/docs/openbsd-patches.md'   => 'read',
-    'share/simplex/docs/reproducibility.md'   => 'read',
-    'share/simplex/docs/services.md'          => 'read',
-    'share/simplex/docs/toolchain.md'         => 'read',
     'share/simplex/postgresql.tsv'            => 'read',
 );
+$runtime{"share/simplex/docs/$_"} = 'read' for @documentation;
 my %source = (
     'README.md'                        => 'read',
     'AGENTS.md'                        => 'file',
@@ -293,9 +295,7 @@ $source{"scripts/$_"} = 'file'
        build-ghc.sh build-cabal.sh build-toolchain.sh validate-toolchain.sh
        package-toolchain.sh restore-toolchain.sh check-static.sh
        check-manifests.pl run-native-tests.sh);
-$source{"docs/$_"} = 'read'
-  for qw(audit.md bootstrap.md openbsd-patches.md reproducibility.md services.md
-       toolchain.md);
+$source{"docs/$_"} = 'read' for @documentation;
 for my $profile (qw(chat mq)) {
     $source{"sources/$profile.tsv"}               = 'read';
     $source{"hackage/$profile/SHA256SUMS"}        = 'read';
@@ -494,8 +494,7 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
         die "README mismatch for $label\n"
           unless $source->{'README.md'} eq
           $runtime->{'share/simplex/README.md'};
-        for my $doc (qw(audit.md bootstrap.md openbsd-patches.md services.md
-                     reproducibility.md toolchain.md)) {
+        for my $doc (@documentation) {
             die "$doc mismatch for $label\n"
               unless $source->{"docs/$doc"} eq
               $runtime->{"share/simplex/docs/$doc"};
