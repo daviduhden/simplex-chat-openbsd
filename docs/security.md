@@ -68,8 +68,8 @@ The repository uses three distinct Dependabot features:
   for vulnerable dependencies when a supported manifest is present.
 - **Dependabot version updates** are enabled locally by
   `.github/dependabot.yml`. The only supported ecosystem present is
-  `github-actions`, covering `.github/workflows` and the local composite
-  action `.github/actions/build-toolchain/action.yml`.
+  `github-actions`, covering `.github/workflows` and composite actions under
+  `.github/actions`.
 
 The configuration checks weekly, groups minor and patch action updates, leaves
 major updates separate, and limits open pull requests to avoid volume. It does
@@ -120,8 +120,9 @@ patches.
 
 `scripts/check-static.sh` is the local preflight for Perl syntax, shell syntax,
 manifest consistency, script regression tests, workflow linting with
-`actionlint`, shell analysis with `shellcheck`, and whitespace checks.
-`STRICT_TOOLS=1` requires `actionlint` and `shellcheck`. No custom SARIF
+`actionlint`, YAML syntax validation when Ruby is available, shell analysis
+with `shellcheck`, and whitespace checks. `STRICT_TOOLS=1` requires
+`actionlint` and `shellcheck`. No custom SARIF
 workflow is added because the repository has no maintained native SARIF
 security analyzer for Perl or shell, actionlint diagnostics would duplicate
 CodeQL's GitHub Actions coverage, and repository-authored workflows are kept

@@ -49,10 +49,29 @@ else
 fi
 
 if command -v actionlint >/dev/null 2>&1; then
-    actionlint .github/workflows/*.yml
+    for file in .github/workflows/*.yml .github/workflows/*.yaml; do
+        [ -f "$file" ] || continue
+        actionlint "$file"
+    done
 else
     printf 'Skipping actionlint (not installed)\n'
     [ "$STRICT_TOOLS" -eq 0 ] || missing=1
+fi
+
+if command -v ruby >/dev/null 2>&1; then
+    ruby -ryaml -rdate -e '
+        files = Dir.glob(".github/**/*.{yml,yaml}", File::FNM_DOTMATCH).sort
+        abort "No YAML files found under .github" if files.empty?
+        files.each do |file|
+            YAML.safe_load(
+                File.read(file),
+                permitted_classes: [Date, Time],
+                aliases: true
+            )
+        end
+    '
+else
+    printf 'Skipping YAML syntax validation (ruby not installed)\n'
 fi
 
 perl scripts/check-manifests.pl

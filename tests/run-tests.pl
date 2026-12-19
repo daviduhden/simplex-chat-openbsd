@@ -299,7 +299,7 @@ sub run_command {
                     $pinned = 0;
                     push @problems, "$file has an unpinned action reference: $ref";
                 }
-                if ( $rest !~ /\s#\s*v?\d+\.\d+/ ) {
+                if ( $rest !~ /\s#\s*v?\d+\.\d+\.\d+/ ) {
                     $commented = 0;
                     push @problems, "$file lacks a same-line version comment: $ref";
                 }
@@ -362,10 +362,14 @@ sub run_command {
         'dependabot configuration uses version 2' );
     like( $source, qr/package-ecosystem:\s*"github-actions"/,
         'dependabot monitors GitHub Actions' );
-    for my $directory ( '"/"', '"/.github/actions/build-toolchain"' ) {
+    for my $directory ( '"/"', '"/.github/actions/*"' ) {
         like( $source, qr/^\s*-\s*\Q$directory\E\s*$/m,
             "dependabot monitors $directory" );
     }
+    like( $source, qr/^\s+interval:\s*"weekly"\s*$/m,
+        'dependabot checks for updates weekly' );
+    like( $source, qr/^\s+update-types:\s*$/m,
+        'dependabot groups update types' );
     unlike( $source, qr/^\s*(?:allow|ignore):/m,
         'dependabot configuration does not restrict or ignore dependencies' );
 
@@ -373,6 +377,8 @@ sub run_command {
       or die "open publish.pl: $!\n";
     my $publish_source = do { local $/; <$publish> // '' };
     close $publish;
+    unlike( $publish_source, qr/simplex-\d+\.\d+\.\d+\.\d+-openbsd/,
+        'publish.pl derives the release version from sources/versions.tsv' );
     for my $doc ( sort glob 'docs/*.md' ) {
         ( my $name = $doc ) =~ s{\A.*/}{};
         like( $publish_source, qr/\b\Q$name\E\b/,

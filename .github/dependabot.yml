@@ -11,7 +11,7 @@ updates:
   - package-ecosystem: "github-actions"
     directories:
       - "/"
-      - "/.github/actions/build-toolchain"
+      - "/.github/actions/*"
     schedule:
       interval: "weekly"
       day: "monday"
