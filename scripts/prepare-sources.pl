@@ -429,8 +429,10 @@ for my $group ( entries($patches) ) {
         print $log;
         die "Patch failed or applied with an offset: $profile/$group/$name\n"
           unless $applied
-          && $log !~ /offset|fuzz/i
-          && $log !~ /FAILED|Reversed/i;
+          && $log !~ /^Hunk #\d+ (?:FAILED|failed|ignored) at /mi
+          && $log !~ /^\d+ out of \d+ hunks (?:FAILED|failed|ignored)/mi
+          && $log !~ /^Hunk #\d+ succeeded at \d+ (?:with fuzz \d+|\(offset )/mi
+          && $log !~ /^Reversed \(or previously applied\) patch detected/mi;
     }
 }
 
