@@ -51,7 +51,11 @@ digest and commit, bootstrap GHC version, OpenBSD release/channel,
 architecture, and kernel in `share/simplex-toolchain/build-info.txt`, copies
 the manifests, versions, adapted cabal-install plan, both toolchain patch
 directories, and an `input-sha256.txt` digest list into the prefix, and writes
-`build-info.txt` before validation. `validate-toolchain.sh` writes a validation
+`build-info.txt` before validation. The sorted input list includes the source
+preparation chain (`bootstrap-toolchain.sh`, `prepare-toolchain.pl`, and
+`PatchResult.pm`). Compare these entries with the checkout used for the build
+when investigating changes in preparation or patch handling.
+`validate-toolchain.sh` writes a validation
 marker bound to the build-info digest; `package-toolchain.sh` refuses to
 package a stale or unvalidated prefix and writes an OpenBSD `sha256(1)`
 manifest beside the compressed archive. `scripts/restore-toolchain.sh` checks

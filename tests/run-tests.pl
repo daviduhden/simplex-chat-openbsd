@@ -102,6 +102,20 @@ sub run_command {
 }
 
 {
+    open my $fh, '<:raw', 'scripts/build-toolchain.sh'
+      or die "open build-toolchain.sh: $!\n";
+    my $script = do { local $/; <$fh> };
+    close $fh or die "close build-toolchain.sh: $!\n";
+
+    # Check the inputs to find, not incidental mentions elsewhere in the script.
+    my ($paths) = $script =~ /^\s*find\s+([^|]+?)\s+-type f -print\s*\|/m;
+    my %inputs = map { $_ => 1 } split /\s+/, ( $paths // '' );
+    for my $file (qw(bootstrap-toolchain.sh prepare-toolchain.pl PatchResult.pm)) {
+        ok( $inputs{"scripts/$file"}, "toolchain input inventory includes $file" );
+    }
+}
+
+{
     open my $fh, '<:raw', 'scripts/build-cabal.sh' or die "open build-cabal.sh: $!\n";
     my $source = do { local $/; <$fh> // '' };
     close $fh;
