@@ -9,6 +9,8 @@ use File::Path     qw(make_path remove_tree);
 use File::Spec;
 use File::Temp qw(tempfile);
 use FindBin    qw($RealBin);
+use lib $RealBin;
+use PatchResult ();
 
 # Prepare the private GHC and cabal-install source trees from pinned
 # manifests, verify every archive and Cabal revision, apply the OpenBSD
@@ -492,11 +494,7 @@ for my $component (qw(ghc cabal-install)) {
             my $applied = close $output;
             print $log;
             die "Patch failed or applied with an offset: $component/$group/$name\n"
-              unless $applied
-              && $log !~ /^Hunk #\d+ (?:FAILED|failed|ignored) at /mi
-              && $log !~ /^\d+ out of \d+ hunks (?:FAILED|failed|ignored)/mi
-              && $log !~ /^Hunk #\d+ succeeded at \d+ (?:with fuzz \d+|\(offset )/mi
-              && $log !~ /^Reversed \(or previously applied\) patch detected/mi;
+              unless PatchResult::is_exact( $applied, $log );
         }
     }
 }

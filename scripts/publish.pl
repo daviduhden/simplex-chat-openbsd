@@ -289,7 +289,7 @@ $source{"rc.d/$_"}                   = 'read'     for qw(smp_server xftp_server)
 $runtime{"share/simplex/LICENSE.$_"} = 'file'
   for qw(simplex-chat simplexmq simplexmq-chat);
 $source{"scripts/$_"} = 'file'
-  for qw(build.pl prepare-sources.pl prepare-toolchain.pl publish.pl
+  for qw(build.pl prepare-sources.pl prepare-toolchain.pl PatchResult.pm publish.pl
        run-in-guest.pl build-vm.ksh check-vm.ksh upgrade-vm.ksh
        toolchain-vm.ksh toolchain-common.sh bootstrap-toolchain.sh
        build-ghc.sh build-cabal.sh build-toolchain.sh validate-toolchain.sh

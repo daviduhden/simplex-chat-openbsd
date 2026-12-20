@@ -8,6 +8,8 @@ use File::Path     qw(make_path remove_tree);
 use File::Spec;
 use File::Temp qw(tempfile);
 use FindBin    qw($RealBin);
+use lib $RealBin;
+use PatchResult ();
 
 # Prepare one deterministic source tree from pinned manifests and patches.
 #
@@ -428,11 +430,7 @@ for my $group ( entries($patches) ) {
         my $applied = close $output;
         print $log;
         die "Patch failed or applied with an offset: $profile/$group/$name\n"
-          unless $applied
-          && $log !~ /^Hunk #\d+ (?:FAILED|failed|ignored) at /mi
-          && $log !~ /^\d+ out of \d+ hunks (?:FAILED|failed|ignored)/mi
-          && $log !~ /^Hunk #\d+ succeeded at \d+ (?:with fuzz \d+|\(offset )/mi
-          && $log !~ /^Reversed \(or previously applied\) patch detected/mi;
+          unless PatchResult::is_exact( $applied, $log );
     }
 }
 

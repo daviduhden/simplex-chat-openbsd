@@ -3,10 +3,13 @@
 Every patch is stored as a unified diff with normalized relative paths,
 deterministic application order, and exact zero-fuzz/zero-offset replay.
 `scripts/prepare-toolchain.pl` applies `patches/<component>/common`, then the
-architecture directory, then the channel directory, rejecting any `patch`
-message containing `offset` or `fuzz`, any failure, or any residual `.rej` or
-`.orig` file. SimpleX patches are replayed by `scripts/prepare-sources.pl` with
-the same zero-fuzz/offset rules.
+architecture directory, then the channel directory. Both this script and
+`scripts/prepare-sources.pl` run `patch -F 0` in the C locale and use
+`scripts/PatchResult.pm` to check the process status and diagnostics.
+A failed, ignored, reversed, shifted or fuzzy hunk stops preparation.
+Words such as `offset` in echoed patch headers are not diagnostics.
+The offline cases in `tests/run-tests.pl` cover this distinction. Native
+replay still checks the actual patches against fresh source trees.
 
 ## Toolchain patch tracking
 

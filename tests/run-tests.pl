@@ -6,6 +6,8 @@ use File::Path qw(make_path remove_tree);
 use File::Temp qw(tempdir);
 use FindBin qw($RealBin);
 use Test::More;
+use lib "$RealBin/../scripts";
+use PatchResult ();
 
 my $project = abs_path("$RealBin/..") // die "Cannot resolve project root\n";
 chdir $project or die "chdir $project: $!\n";
@@ -16,6 +18,27 @@ sub run_command {
     my $output = do { local $/; <$pipe> // '' };
     close $pipe;
     return ( $? == 0, $output, $? );
+}
+
+{
+    my $exact = "Hunk #1 succeeded at 7.\n";
+    ok( PatchResult::is_exact( 1, $exact ), 'exact patch accepted' );
+    ok( PatchResult::is_exact( 1, "|Report failed reads, fuzz and offset.\n$exact" ),
+        'echoed header text does not diagnose drift' );
+    ok( !PatchResult::is_exact( 0, $exact ), 'unsuccessful process rejected' );
+    for my $diagnostic (
+        'Hunk #2 succeeded at 28 (offset -1 lines).',
+        'Hunk #2 succeeded at 30 (offset 1 line).',
+        'Hunk #2 succeeded at 29 with fuzz 1.',
+        'Hunk #2 FAILED at 29.',
+        'Hunk #2 ignored at 29.',
+        '1 out of 2 hunks failed',
+        'Reversed (or previously applied) patch detected!'
+      )
+    {
+        ok( !PatchResult::is_exact( 1, "$exact$diagnostic\n" ),
+            "reject diagnostic after a clean hunk: $diagnostic" );
+    }
 }
 
 {
