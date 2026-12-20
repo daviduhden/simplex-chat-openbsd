@@ -70,11 +70,14 @@ extracted into a new private prefix before running `validate-toolchain.sh`.
 
 On an up-to-date OpenBSD 8.0 system, install the official binary packages for
 the requested variant (not `ghc` or `cabal-install`) and start the build with
-`TOOLCHAIN_PREFIX` pointing at the private toolchain. The default build selects
-the `sqlite` variant and matches the original two-argument command line.
+`TOOLCHAIN_PREFIX` pointing at the private toolchain. The `curl` package
+supplies the HTTPS transport for Cabal's Hackage index and package downloads;
+`build.pl` writes an isolated Cabal configuration that requires it. The
+default build selects the `sqlite` variant and matches the original two-argument
+command line.
 
 ```ksh
-doas pkg_add gmp libffi libiconv sqlcipher zstd dos2unix
+doas pkg_add gmp libffi libiconv sqlcipher zstd dos2unix curl
 TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" perl scripts/build.pl stable out
 ```
 
@@ -85,7 +88,7 @@ agent library, so `sqlcipher` remains installed for the build.
 
 ```ksh
 doas pkg_add gmp libffi libiconv \
-    sqlcipher postgresql-client zstd dos2unix
+    sqlcipher postgresql-client zstd dos2unix curl
 TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" perl scripts/build.pl stable out postgresql
 TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" perl scripts/build.pl stable out all
 ```
@@ -93,7 +96,7 @@ TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" perl scripts/build.pl stable out all
 On an OpenBSD-current snapshot, use the snapshot package repository.
 
 ```ksh
-doas pkg_add -Dsnap gmp libffi libiconv sqlcipher zstd dos2unix
+doas pkg_add -Dsnap gmp libffi libiconv sqlcipher zstd dos2unix curl
 TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" perl scripts/build.pl current out
 ```
 

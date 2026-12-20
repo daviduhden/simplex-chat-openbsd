@@ -376,6 +376,24 @@ sub run_command {
 }
 
 {
+    open my $fh, '<:raw', 'scripts/build-vm.ksh'
+      or die "open build-vm.ksh: $!\n";
+    my $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $source, qr/\bcurl\b/, 'build VM installs curl for HTTPS downloads' );
+
+    open $fh, '<:raw', 'scripts/build.pl' or die "open build.pl: $!\n";
+    $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $source, qr/for my \$tool \(qw\([^)]*\bcurl\b/,
+        'build.pl requires curl before running Cabal' );
+    like( $source, qr{url:\s*https://hackage\.haskell\.org/},
+        'build.pl pins the Hackage repository to HTTPS' );
+    like( $source, qr/http-transport:\s*curl\b/,
+        'build.pl selects the curl transport for Cabal' );
+}
+
+{
     ok( -f '.github/SECURITY.md', 'security policy is present' );
     ok( -f '.github/VULNERABILITY_REPORT.yml',
         'private vulnerability report form is present' );

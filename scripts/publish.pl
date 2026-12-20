@@ -454,8 +454,11 @@ for my $channel (qw(stable current)) {
         die "Missing or invalid storage backend metadata for $label\n"
           unless defined $storage && $storage eq $backend;
 
-        # PostgreSQL artifacts must record the official client package that
-        # supplies libpq on OpenBSD.
+        # All builds require curl for Cabal's HTTPS transport; PostgreSQL
+        # artifacts also record the official client package that supplies
+        # libpq on OpenBSD.
+        die "Missing curl package in build metadata for $label\n"
+          unless $build_info =~ /^curl-[0-9]\S*$/m;
         if ( $backend eq 'postgresql' ) {
             die
               "Missing postgresql-client package in build metadata for $label\n"

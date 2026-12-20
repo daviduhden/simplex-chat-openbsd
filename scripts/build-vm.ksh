@@ -21,13 +21,14 @@ case "$backend" in sqlite | postgresql | all) ;; *) exit 2 ;; esac
 
 # Build the pkg_add argv in "$@": -Dsnap selects the snapshot repository on
 # -current, sqlcipher is needed by both backends (the server PostgreSQL build
-# still compiles upstream SQLCipher agent modules), and postgresql-client supplies
-# libpq.pc for PostgreSQL variants. GHC and cabal-install are not installed from
-# packages; the workflow-built toolchain archive supplies them in a private
-# prefix.
+# still compiles upstream SQLCipher agent modules), postgresql-client supplies
+# libpq.pc for PostgreSQL variants, and curl supplies Cabal's HTTPS transport
+# for Hackage metadata and package tarballs. GHC and cabal-install are not
+# installed from packages; the workflow-built toolchain archive supplies them
+# in a private prefix.
 set --
 if [ "$channel" = current ]; then set -- -Dsnap -U; fi
-set -- "$@" gmp libffi libiconv sqlcipher zstd dos2unix
+set -- "$@" gmp libffi libiconv sqlcipher zstd dos2unix curl
 case "$backend" in
 sqlite) ;;
 postgresql | all) set -- "$@" postgresql-client ;;

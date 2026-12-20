@@ -41,9 +41,9 @@ OpenBSD base provides `cc`, `perl`, `tar`, `patch`, and `mktemp`.
 `9.10.3` before doing any work.
 
 SimpleX runtime/build packages for the target backend are `gmp`, `libffi`,
-`libiconv`, `sqlcipher`, `zstd`, `dos2unix`, and for PostgreSQL builds
-`postgresql-client`. SimpleX build jobs do not install `ghc` or
-`cabal-install`.
+`libiconv`, `sqlcipher`, `zstd`, `dos2unix`, and `curl` for Cabal's HTTPS
+transport, plus `postgresql-client` for PostgreSQL builds. SimpleX build jobs
+do not install `ghc` or `cabal-install`.
 
 ## Environment
 

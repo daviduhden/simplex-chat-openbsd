@@ -120,7 +120,9 @@ SimpleX runtime tests, and release publication must be reported only when
 those stages actually run on OpenBSD.
 
 The SimpleX build still depends on the Cabal package index and network unless
-`SIMPLEX_OFFLINE=1` is set with a prepopulated Cabal cache. With
+`SIMPLEX_OFFLINE=1` is set with a prepopulated Cabal cache. Each per-profile
+Cabal configuration pins `https://hackage.haskell.org/` and selects the OpenBSD
+`curl` transport, so index metadata and package tarballs use HTTPS. With
 `SIMPLEX_OFFLINE=1`, `build.pl` skips `cabal update` and passes `--offline` to
 Cabal. A committed freeze/index lock is still needed for complete independent
 reproduction; the current source bundle records downloaded Hackage tarballs

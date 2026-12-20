@@ -137,7 +137,7 @@ sub find_tool {
     die "Missing tool: $tool\n";
 }
 
-for my $tool (qw(ghc cabal pkg-config dos2unix)) {
+for my $tool (qw(ghc cabal pkg-config dos2unix curl)) {
     find_tool($tool);
 }
 
@@ -325,6 +325,17 @@ for my $backend (@backends) {
         # restores the environment before the next profile starts.
         local $ENV{CABAL_DIR} = "$work/cabal-$profile-$backend";
         make_path( $ENV{CABAL_DIR} );
+
+        # The private cabal-install is built without a TLS-capable built-in
+        # transport. Pin the secure Hackage repository and select the OpenBSD
+        # curl package explicitly so index and tarball downloads use HTTPS.
+        write_file(
+            "$ENV{CABAL_DIR}/config",
+            "-- Isolated SimpleX build configuration.\n"
+              . "repository hackage.haskell.org\n"
+              . "  url: https://hackage.haskell.org/\n"
+              . "http-transport: curl\n"
+        );
         chdir "$tree/main" or die "chdir $tree/main: $!\n";
         if ($offline_build) {
             run( 'cabal', 'v2-build', '--offline', "-j$jobs",
@@ -516,7 +527,7 @@ for my $backend (@backends) {
     my $cabal_commit   = source_pin( 'cabal-install', 'cabal-install' );
     my $cabal_digest   = source_digest( 'cabal-install', 'cabal-install' );
     my @packages       = map {
-/\A((?:gmp|libffi|libiconv|sqlcipher|postgresql-client|zstd|dos2unix)-[0-9]\S*)/
+/\A((?:gmp|libffi|libiconv|sqlcipher|postgresql-client|zstd|dos2unix|curl)-[0-9]\S*)/
       }
       split /\n/, capture( 'pkg_info', '-a' );
     write_file(
