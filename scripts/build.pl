@@ -95,15 +95,44 @@ my %versions;
     }
     close $versions_file or die "close sources/versions.tsv: $!\n";
 }
-for my $key (qw(simplex ghc cabal-install openbsd-stable)) {
+for my $key (qw(simplex ghc cabal-install openbsd-stable source-date-epoch)) {
     die "Missing $key in sources/versions.tsv\n" unless defined $versions{$key};
 }
 my $version             = $versions{simplex};
 my $expected_ghc        = $versions{ghc};
 my $expected_cabal      = $versions{'cabal-install'};
 my $stable_release      = $versions{'openbsd-stable'};
+my $source_date_epoch   = $ENV{SOURCE_DATE_EPOCH} // $versions{'source-date-epoch'};
+die "SOURCE_DATE_EPOCH must be a non-negative decimal integer\n"
+  unless $source_date_epoch =~ /\A[0-9]+\z/ && $source_date_epoch <= 2147483647;
 my $offline_build       = $ENV{SIMPLEX_OFFLINE} // 0;
 die "SIMPLEX_OFFLINE must be 0 or 1\n" unless $offline_build =~ /\A[01]\z/;
+my $cabal_cache = $ENV{SIMPLEX_CABAL_CACHE};
+if ($offline_build) {
+    die "SIMPLEX_OFFLINE=1 requires SIMPLEX_CABAL_CACHE to name a prepopulated Cabal directory\n"
+      unless defined $cabal_cache && length $cabal_cache;
+    die "SIMPLEX_CABAL_CACHE must not be a symbolic link: $cabal_cache\n"
+      if -l $cabal_cache;
+    my $resolved_cache = abs_path($cabal_cache);
+    die "Missing SIMPLEX_CABAL_CACHE directory: $cabal_cache\n"
+      unless defined $resolved_cache && -d $resolved_cache;
+    $cabal_cache = $resolved_cache;
+}
+my $source_cache = $ENV{SIMPLEX_SOURCE_CACHE};
+if ($offline_build) {
+    if (!defined $source_cache || !length $source_cache) {
+        $source_cache = "$project/downloads" if -d "$project/downloads";
+    }
+    die "SIMPLEX_OFFLINE=1 requires SIMPLEX_SOURCE_CACHE to name a prepopulated source-archive directory\n"
+      unless defined $source_cache && length $source_cache;
+    die "SIMPLEX_SOURCE_CACHE must not be a symbolic link: $source_cache\n"
+      if -l $source_cache;
+    my $resolved_source_cache = abs_path($source_cache);
+    die "Missing SIMPLEX_SOURCE_CACHE directory: $source_cache\n"
+      unless defined $resolved_source_cache && -d $resolved_source_cache;
+    $source_cache = $resolved_source_cache;
+}
+$ENV{SOURCE_OFFLINE} = $offline_build ? 1 : 0;
 
 die "OpenBSD is required\n"                   unless $^O eq 'openbsd';
 die "Run the build as an unprivileged user\n" unless $< != 0 && $> != 0;
@@ -158,6 +187,12 @@ die "Private toolchain GHC $expected_ghc is required, found $toolchain_ghc_versi
 my $toolchain_cabal_version = capture( 'cabal', '--numeric-version' );
 die "Private toolchain cabal-install $expected_cabal is required, found $toolchain_cabal_version\n"
   unless $toolchain_cabal_version eq $expected_cabal;
+my $toolchain_libdir = abs_path( capture( 'ghc', '--print-libdir' ) // '' )
+  // die "Cannot resolve the private GHC library directory\n";
+my $toolchain_prefix_real = abs_path($toolchain_prefix)
+  // die "Cannot resolve private toolchain prefix: $toolchain_prefix\n";
+die "GHC library directory is outside the private toolchain prefix: $toolchain_libdir\n"
+  unless index( $toolchain_libdir . '/', $toolchain_prefix_real . '/' ) == 0;
 
 # PostgreSQL builds link the libpq from the official postgresql-client package
 # through libpq's pkg-config provider; fail early if its metadata is absent.
@@ -169,6 +204,55 @@ for my $backend (@backends) {
 
 make_path($output);
 $output = abs_path($output) // die "Cannot resolve output directory: $output\n";
+
+# Enforce the storage-backend linkage contract before packaging binaries.
+sub assert_backend_linkage {
+    my ( $program, $linkage, $backend ) = @_;
+    my $has_libpq      = $linkage =~ /\blibpq\b/i;
+    my $has_sqlcipher  = $linkage =~ /\blibsqlcipher\b/i;
+    if ( $program eq 'simplex-chat' ) {
+        if ( $backend eq 'sqlite' ) {
+            die "$program in the SQLite variant must link SQLCipher\n"
+              unless $has_sqlcipher;
+            die "$program in the SQLite variant must not link libpq\n" if $has_libpq;
+        }
+        else {
+            die "$program in the PostgreSQL variant must link libpq\n" unless $has_libpq;
+            die "$program in the PostgreSQL variant must not link SQLCipher\n"
+              if $has_sqlcipher;
+        }
+    }
+    else {
+        die "$program must link SQLCipher\n" unless $has_sqlcipher;
+        if ( $backend eq 'sqlite' ) {
+            die "$program in the SQLite variant must not link libpq\n" if $has_libpq;
+        }
+        else {
+            die "$program in the PostgreSQL variant must link libpq\n" unless $has_libpq;
+        }
+    }
+}
+
+# Set all non-symlink tree timestamps to the selected deterministic epoch
+# before tar creates a release archive.
+sub normalize_mtimes {
+    my ( $root, $epoch ) = @_;
+    my $count = 0;
+    find(
+        {
+            no_chdir => 1,
+            wanted   => sub {
+                my $path = $File::Find::name;
+                return if -l $path;
+                utime $epoch, $epoch, $path
+                  or die "utime $path: $!\n";
+                $count++;
+            }
+        },
+        $root
+    );
+    die "No files found under $root\n" unless $count;
+}
 
 # Build a sorted SHA-256 inventory of license and notice files in a prepared
 # source tree. Paths are relative to the tree root and prefixed by the profile
@@ -264,6 +348,7 @@ my $cwd = getcwd() // die "Cannot resolve build directory: $!\n";
 # Each backend is an independent variant. Chat selects SQLite or PostgreSQL at
 # compile time, so mixing outputs or Cabal stores between backends is forbidden.
 for my $backend (@backends) {
+    local $ENV{SOURCE_DATE_EPOCH} = $source_date_epoch;
     my $name = "simplex-$version-openbsd-$release-$channel-$arch-$backend";
     my $destination = "$output/$name";
     my $lock        = "$output/.$name.lock";
@@ -301,6 +386,30 @@ for my $backend (@backends) {
     $ENV{HOME}   = "$work/home";
     make_path( "$runtime/bin", "$runtime/man/man1", $metadata, "$runtime/rc.d",
         "$source/plans", "$source/hackage", $ENV{TMPDIR}, $ENV{HOME} );
+    if ($offline_build) {
+        make_path("$work/downloads");
+        my %required_digests;
+        for my $manifest_name ( 'chat', 'mq',
+            $backend eq 'postgresql' ? 'postgresql' : () )
+        {
+            open my $manifest, '<:raw', "$project/sources/$manifest_name.tsv"
+              or die "open sources/$manifest_name.tsv: $!\n";
+            while (<$manifest>) {
+                chomp;
+                my ( $target, $digest ) = split /\t/;
+                $required_digests{$digest} = 1
+                  if defined $digest && $digest =~ /\A[0-9a-f]{64}\z/;
+            }
+            close $manifest or die "close sources/$manifest_name.tsv: $!\n";
+        }
+        for my $digest ( sort keys %required_digests ) {
+            my $path = "$source_cache/$digest";
+            die "Missing or unsafe source cache entry: $path\n"
+              if -l $path || !-f $path;
+            copy( $path, "$work/downloads/$digest" )
+              or die "copy $path: $!\n";
+        }
+    }
 
     # Build Chat and SimpleXMQ separately from fresh prepared trees. Their
     # generated cabal.project.local files and Cabal stores stay per profile.
@@ -324,7 +433,12 @@ for my $backend (@backends) {
         # Keep one Cabal directory per profile and backend. The local scope
         # restores the environment before the next profile starts.
         local $ENV{CABAL_DIR} = "$work/cabal-$profile-$backend";
-        make_path( $ENV{CABAL_DIR} );
+        if ($offline_build) {
+            run( 'cp', '-R', $cabal_cache, $ENV{CABAL_DIR} );
+        }
+        else {
+            make_path( $ENV{CABAL_DIR} );
+        }
 
         # The private cabal-install is built without a TLS-capable built-in
         # transport. Pin the secure Hackage repository and select the OpenBSD
@@ -386,10 +500,10 @@ for my $backend (@backends) {
                 push @linkage, $row;
             }
             die "Missing linkage report for $program\n" unless @linkage;
-            write_file( "$metadata/$program.ldd",
-                    "bin/$program:\nType Open Ref GrpRef Name\n"
-                  . join( "\n", @linkage )
-                  . "\n" );
+            my $linkage_report = "bin/$program:\nType Open Ref GrpRef Name\n"
+              . join( "\n", @linkage ) . "\n";
+            assert_backend_linkage( $program, $linkage_report, $backend );
+            write_file( "$metadata/$program.ldd", $linkage_report );
 
             # Execute the packaged binary directly (no shell) and require it to
             # report the expected release version.
@@ -472,9 +586,10 @@ for my $backend (@backends) {
     # Copy the three main project license files under the names expected by
     # the runtime allowlist in publish.pl.
     for my $license (
-        [ 'chat/main',      'simplex-chat' ],
-        [ 'chat/simplexmq', 'simplexmq-chat' ],
-        [ 'mq/main',        'simplexmq' ]
+        [ 'chat/main',          'simplex-chat' ],
+        [ 'chat/simplexmq',     'simplexmq-chat' ],
+        [ 'mq/main',            'simplexmq' ],
+        [ 'mq/haskell-openbsd', 'haskell-openbsd' ]
       )
     {
         copy(
@@ -489,7 +604,7 @@ for my $backend (@backends) {
         'cp', '-R',
         (
             map { "$project/$_" }
-              qw(sources patches scripts tests man rc.d docs README.md AGENTS.md)
+              qw(sources patches scripts tests man rc.d docs README.md AGENTS.md LICENSE)
         ),
         $source
     );
@@ -510,6 +625,8 @@ for my $backend (@backends) {
     run( 'cp', "$project/sources/chat.tsv", "$project/sources/mq.tsv",
         "$project/sources/postgresql.tsv",
         "$project/README.md", $metadata );
+    run( 'install', '-m', '644', "$project/LICENSE",
+        "$metadata/LICENSE.simplex-chat-openbsd" );
     run( 'cp', '-R', "$project/docs", $metadata );
     my @licenses = (
         license_inventory( "$source/chat", 'chat' ),
@@ -523,6 +640,7 @@ for my $backend (@backends) {
     my $chat_commit    = source_pin( 'chat', 'main' );
     my $chat_mq_commit = source_pin( 'chat', 'simplexmq' );
     my $mq_commit      = source_pin( 'mq',   'main' );
+    my $haskell_openbsd_commit = source_pin( 'mq', 'haskell-openbsd' );
     my $ghc_digest     = source_digest( 'ghc', 'ghc' );
     my $cabal_commit   = source_pin( 'cabal-install', 'cabal-install' );
     my $cabal_digest   = source_digest( 'cabal-install', 'cabal-install' );
@@ -538,6 +656,7 @@ for my $backend (@backends) {
             "Chat commit: $chat_commit",
             "Chat SimpleXMQ commit: $chat_mq_commit",
             "MQ commit: $mq_commit",
+            "Haskell OpenBSD commit: $haskell_openbsd_commit",
             "OpenBSD: $release $channel",
             "Architecture: $arch",
             "Kernel: $kernel_line",
@@ -546,16 +665,26 @@ for my $backend (@backends) {
             "Toolchain GHC source SHA256: $ghc_digest",
             "Toolchain cabal-install commit: $cabal_commit",
             "Toolchain cabal-install source SHA256: $cabal_digest",
+            "Source date epoch: $source_date_epoch",
+            "SBOM: share/simplex/sbom.cdx.json",
             "Hackage chat package manifest SHA256: $hackage_manifests{chat}",
             "Hackage mq package manifest SHA256: $hackage_manifests{mq}",
             @packages )
           . "\n"
     );
+    run(
+        $^X, "$project/scripts/build-sbom.pl",
+        "$metadata/sbom.cdx.json", $backend, $name,
+        "$source/plans/chat.json", "$source/plans/mq.json"
+    );
     run( 'cp', '-R', $metadata,       "$source/build-info" );
     run( 'cp', '-R', "$source/plans", $metadata );
 
-    # Stage tarballs under the lock, hash exactly those files, then rename the
-    # complete staging directory into place as one publication step.
+    # Stage tarballs under the lock, normalize archive timestamps, hash exactly
+    # those files, then rename the complete staging directory into place as one
+    # publication step.
+    normalize_mtimes( $runtime, $source_date_epoch );
+    normalize_mtimes( $source,  $source_date_epoch );
     my $assets = "$lock/assets";
     make_path($assets);
     run( 'tar', '-czf', "$assets/$name.tar.gz",        '-C', $runtime, '.' );
