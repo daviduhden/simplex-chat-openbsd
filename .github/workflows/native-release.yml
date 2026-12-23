@@ -3,9 +3,11 @@
 #
 # This workflow is deliberately manual-only: workflow_dispatch is the sole
 # trigger, and release publication is a second explicit boolean input. The
-# build matrix runs read-only jobs on separate disposable OpenBSD guests; only
-# the publish job receives write permission after all four artifacts validate.
-# Action references are pinned to immutable commit IDs.
+# build matrix runs read-only jobs on separate disposable OpenBSD amd64 guests
+# for stable/current x sqlite/postgresql; arm64 is built on an operator-provided
+# OpenBSD arm64 host with the same scripts and is not simulated on amd64. Only
+# the publish job receives write permission after all four amd64 artifacts
+# validate. Action references are pinned to immutable commit IDs.
 name: Build native OpenBSD binaries
 
 "on":

@@ -30,7 +30,8 @@ cleanup_install() {
     [ -z "$manpage" ] || rm -f "$manpage"
     rmdir "$lock" 2>/dev/null || true
 }
-trap cleanup_install EXIT HUP INT TERM
+trap cleanup_install EXIT
+trap 'exit 1' HUP INT TERM
 
 source_tree="$TOOLCHAIN_WORKDIR/source/cabal-install"
 [ -d "$source_tree" ] ||
@@ -84,6 +85,7 @@ check_toolchain_tools
 rmdir "$lock" || die "Cannot release toolchain lock: $lock"
 trap - EXIT HUP INT TERM
 
+cd "$TOOLCHAIN_WORKDIR" || die "Cannot leave prepared source tree"
 if [ "$KEEP_BUILD_DIR" -eq 0 ]; then
     case $source_tree in
     "$TOOLCHAIN_WORKDIR"/source/cabal-install) rm -rf "$source_tree" ;;

@@ -56,7 +56,8 @@ staging=$(mktemp -d "$prefix_parent/.simplex-toolchain.XXXXXX") ||
 cleanup_staging() {
     rm -rf "$staging"
 }
-trap cleanup_staging EXIT HUP INT TERM
+trap cleanup_staging EXIT
+trap 'exit 1' HUP INT TERM
 
 members="$staging/members.txt"
 tar -tzf "$archive" >"$members" ||
@@ -64,12 +65,11 @@ tar -tzf "$archive" >"$members" ||
 [ -s "$members" ] || die "Empty toolchain archive: $archive"
 while IFS= read -r member; do
     case $member in
-    /* | '' | *'..'* | *'//'*)
+    /* | '' | *'//'* | .. | ../* | */.. | */../*)
         die "Unsafe toolchain archive member: $member"
         ;;
     esac
 done <"$members"
-rm -f "$members"
 
 verbose="$staging/verbose.txt"
 tar -tvzf "$archive" >"$verbose" ||
@@ -77,11 +77,21 @@ tar -tvzf "$archive" >"$verbose" ||
 perl -e '
     use strict;
     use warnings;
-    my $archive = shift;
+    my ( $archive, $members_file ) = @ARGV;
+    open my $mf, "<:raw", $members_file or die "open $members_file: $!\n";
+    my %member_path;
+    while (<$mf>) {
+        chomp;
+        my $p = $_;
+        $p =~ s{\A(?:\./)+}{};
+        $p =~ s{/\z}{};
+        $member_path{$p} = 1;
+    }
+    close $mf or die "close $members_file: $!\n";
     my @lines = <STDIN>;
+    chomp @lines;
     die "Empty toolchain archive metadata: $archive\n" unless @lines;
     for my $line (@lines) {
-        chomp $line;
         die "Unsafe archive metadata line in $archive\n" if $line =~ /[\0\r]/;
         my ($mode) = $line =~ /\A(\S+)/;
         die "Missing archive member mode in $archive: $line\n"
@@ -89,6 +99,9 @@ perl -e '
         my $type = substr( $mode, 0, 1 );
         die "Unsupported archive member type in $archive: $line\n"
           unless $type =~ /\A[-dlh]\z/;
+        die "Unsafe world-writable or special archive member mode in $archive: $line\n"
+          if $type ne "l"
+          && ( $mode =~ /[sStT]/ || ( length($mode) > 8 && substr( $mode, 8, 1 ) eq "w" ) );
         if ( $type eq "l" ) {
             die "Cannot parse symlink member in $archive: $line\n"
               unless $line =~ / (\.\/.*?) -> (.*)\z/s;
@@ -128,18 +141,19 @@ perl -e '
             my $target = substr( $line, $arrow + length $marker );
             die "Invalid hardlink target in $archive: $target\n"
               if $target eq "" || $target =~ m{\A/} || $target =~ /[\0\r]/;
-            $target =~ s{\A\./}{};
+            $target =~ s{\A(?:\./)+}{};
+            $target =~ s{/\z}{};
             die "Invalid hardlink target in $archive: $target\n"
               if $target eq ""
               || $target =~ m{(?:\A|/)\.{1,2}(?:/|\z)}
               || $target =~ m{//};
+            die "Unknown hardlink target in $archive: $target\n"
+              unless $member_path{$target};
             next;
         }
-        die "Unsafe archive member mode in $archive: $line\n"
-          if $mode =~ /[sStT]/;
     }
-' "$archive" <"$verbose"
-rm -f "$verbose"
+' "$archive" "$members" <"$verbose"
+rm -f "$members" "$verbose"
 
 mkdir "$staging/root"
 tar -xzf "$archive" -C "$staging/root"
@@ -172,6 +186,8 @@ perl -e '
                   || File::Spec->file_name_is_absolute($relative);
             }
             elsif ( -d _ ) {
+                die "Unsafe directory mode in $archive: $path\n"
+                  if $mode & oct("07002");
                 push @dirs, $path;
             }
             elsif ( -f _ ) {

@@ -2,6 +2,7 @@ Adapt cabal-install 3.16.1.0 to semaphore-compat 2.0 bundled with GHC 9.14.2.
 The v2 API separates server and client semaphores and passes a serialized
 SemaphoreIdentifier to GHC via -jsem.
 
+Index: cabal-install/src/Distribution/Client/JobControl.hs
 --- cabal-install/src/Distribution/Client/JobControl.hs.orig
 +++ cabal-install/src/Distribution/Client/JobControl.hs
 @@ -72,7 +72,7 @@
@@ -56,6 +57,7 @@ SemaphoreIdentifier to GHC via -jsem.
              atomically $ writeTChan outqVar res
          -- Try to give GHC enough time to compute the module graph and then
          -- request some additional capabilities if it can make use of them. The
+Index: cabal-install/src/Distribution/Client/ProjectBuilding.hs
 --- cabal-install/src/Distribution/Client/ProjectBuilding.hs.orig
 +++ cabal-install/src/Distribution/Client/ProjectBuilding.hs
 @@ -90,7 +90,7 @@
@@ -76,6 +78,7 @@ SemaphoreIdentifier to GHC via -jsem.
    -> BuildTimeSettings
    -> AsyncFetchMap
    -> Lock
+Index: cabal-install/src/Distribution/Client/ProjectBuilding/UnpackedPackage.hs
 --- cabal-install/src/Distribution/Client/ProjectBuilding/UnpackedPackage.hs.orig
 +++ cabal-install/src/Distribution/Client/ProjectBuilding/UnpackedPackage.hs
 @@ -108,7 +108,7 @@

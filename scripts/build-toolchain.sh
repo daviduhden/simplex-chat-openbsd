@@ -15,6 +15,15 @@ require_openbsd_user
 toolchain_target
 clean_toolchain_env
 project=$(dirname "$script_dir")
+require_tool mktemp
+
+meta_tmp=$(mktemp "$TOOLCHAIN_WORKDIR/toolchain-meta.XXXXXXXX") ||
+    die "Cannot create toolchain metadata temporary file"
+cleanup_meta() {
+    rm -f "$meta_tmp" "$meta_tmp.sorted" "$meta_tmp.sha"
+}
+trap cleanup_meta EXIT
+trap 'exit 1' HUP INT TERM
 
 sh "$script_dir/bootstrap-toolchain.sh"
 check_prepared_info
@@ -41,7 +50,7 @@ cabal_hash=$(awk -F '\t' '$1 == "cabal-install" { print $2 }' \
     "$project/sources/cabal-install.tsv")
 [ -n "$cabal_hash" ] || die "Invalid cabal-install source digest"
 
-cat >"$metadata/build-info.txt" <<EOF
+cat >"$meta_tmp" <<EOF
 Toolchain: simplex-chat-openbsd
 GHC: $GHC_VERSION
 cabal-install: $CABAL_VERSION
@@ -54,6 +63,8 @@ cabal-install source SHA256: $cabal_hash
 cabal-install commit: $cabal_commit
 SimpleX version: $SIMPLEX_VERSION
 EOF
+mv "$meta_tmp" "$metadata/build-info.txt"
+: >"$meta_tmp"
 
 cp "$project/sources/versions.tsv" "$project/sources/ghc.tsv" \
     "$project/sources/cabal-install.tsv" "$project/sources/bootstrap.tsv" \
@@ -63,7 +74,7 @@ cp -R "$project/patches/ghc/common" "$metadata/patches/ghc-common"
 cp -R "$project/patches/cabal-install/common" \
     "$metadata/patches/cabal-install-common"
 (
-    cd "$project"
+    cd "$project" || exit 1
     find sources/versions.tsv sources/ghc.tsv sources/cabal-install.tsv \
         sources/bootstrap.tsv sources/toolchain.tsv \
         sources/cabal-install.openbsd.json patches/ghc patches/cabal-install \
@@ -71,10 +82,17 @@ cp -R "$project/patches/cabal-install/common" \
         scripts/prepare-toolchain.pl scripts/PatchResult.pm \
         scripts/build-ghc.sh scripts/build-cabal.sh scripts/build-toolchain.sh \
         scripts/validate-toolchain.sh scripts/package-toolchain.sh \
-        -type f -print | LC_ALL=C sort | while IFS= read -r file; do
-        printf '%s  %s\n' "$(file_sha256 "$file")" "$file"
-    done
-) >"$metadata/input-sha256.txt"
+        -type f -print >"$meta_tmp" || exit 1
+    LC_ALL=C sort "$meta_tmp" >"$meta_tmp.sorted" || exit 1
+    : >"$meta_tmp.sha"
+    while IFS= read -r file; do
+        digest=$(file_sha256 "$file") || exit 1
+        printf '%s  %s\n' "$digest" "$file" >>"$meta_tmp.sha" || exit 1
+    done <"$meta_tmp.sorted"
+    mv "$meta_tmp.sha" "$metadata/input-sha256.txt" || exit 1
+)
+rm -f "$meta_tmp" "$meta_tmp.sorted" "$meta_tmp.sha"
+trap - EXIT HUP INT TERM
 
 if [ "$KEEP_BUILD_DIR" -eq 0 ]; then
     case $TOOLCHAIN_WORKDIR/source in

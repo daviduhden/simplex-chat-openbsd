@@ -6,7 +6,7 @@ inputs:
     description: OpenBSD channel (stable or current)
     required: true
   arch:
-    description: Guest architecture (amd64 or arm64)
+    description: Hosted guest architecture (only amd64 is supported by this action; arm64 uses an operator OpenBSD host)
     required: true
   artifact_name:
     description: Workflow artifact name for the packaged toolchain
@@ -14,6 +14,15 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Validate hosted architecture
+      shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
+      run: |
+        if [ "$ARCH" != "amd64" ]; then
+          echo "Hosted toolchain action supports amd64 only; run arm64 on an operator-provided OpenBSD host." >&2
+          exit 1
+        fi
     - name: Boot the OpenBSD VM
       uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
       with:

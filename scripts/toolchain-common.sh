@@ -17,8 +17,13 @@ versions_file="$script_dir/../sources/versions.tsv"
 
 version_value() {
     awk -F '\t' -v key="$1" '
-        $1 == key { print $2; found = 1 }
-        END { if (!found) exit 1 }
+        NF != 2 || $1 !~ /^[A-Za-z0-9][A-Za-z0-9._-]*$/ ||
+            $2 !~ /^[0-9][A-Za-z0-9._-]*$/ { invalid = 1 }
+        $1 == key { if (found++) duplicate = 1; value = $2 }
+        END {
+            if (invalid || duplicate || found != 1 || value == "") exit 1
+            print value
+        }
     ' "$versions_file"
 }
 
@@ -94,6 +99,49 @@ file_sha256() {
     perl -MDigest::SHA -e '
         open my $fh, "<:raw", $ARGV[0] or die "open $ARGV[0]: $!\n";
         print Digest::SHA->new(256)->addfile($fh)->hexdigest;
+    ' "$1"
+}
+
+# Hash the installed compiler entry points, package database metadata, and
+# settings deterministically so validation is bound to more than version
+# strings. This is not a full hash of every library object, but it detects
+# post-validation changes to the executables or registered package set.
+toolchain_runtime_digest() {
+    perl -MDigest::SHA -MFile::Find -e '
+        use strict;
+        use warnings;
+        my $root = shift;
+        my @files;
+        find(
+            {
+                no_chdir => 1,
+                wanted   => sub {
+                    my $path = $File::Find::name;
+                    my $rel  = substr( $path, length($root) + 1 );
+                    return unless $rel =~ m{\A(?:bin/|lib/settings\z|lib/package\.conf\.d/[^/]+\.conf\z)};
+                    push @files, $rel if -f $path || -l $path;
+                }
+            },
+            $root
+        );
+        die "No toolchain runtime files found under $root\n" unless @files;
+        my $all = Digest::SHA->new(256);
+        for my $rel ( sort @files ) {
+            my $path = "$root/$rel";
+            my $digest;
+            if ( -l $path ) {
+                my $target = readlink $path;
+                die "readlink $path: $!\n" unless defined $target;
+                $digest = "symlink:" . $target;
+            }
+            else {
+                open my $fh, "<:raw", $path or die "open $path: $!\n";
+                $digest = Digest::SHA->new(256)->addfile($fh)->hexdigest;
+                close $fh or die "close $path: $!\n";
+            }
+            $all->add( $rel . "\0" . $digest . "\n" );
+        }
+        print $all->hexdigest;
     ' "$1"
 }
 
@@ -245,14 +293,20 @@ verify_bootstrap_tarballs() {
         END { print count + 0 }
     ' "$manifest")
     [ "$expected" -gt 0 ] || die "No bootstrap records for $consumer"
-    actual=$(find "$directory" -type f | wc -l | tr -d ' ')
+    actual=0
+    for entry in "$directory"/* "$directory"/.[!.]* "$directory"/..?*; do
+        [ -e "$entry" ] || [ -L "$entry" ] || continue
+        [ -f "$entry" ] && [ ! -L "$entry" ] ||
+            die "Unexpected non-regular bootstrap entry: $entry"
+        actual=$((actual + 1))
+    done
     [ "$actual" -eq "$expected" ] ||
         die "Unexpected file count in $directory: expected $expected, found $actual"
     while IFS='	' read -r destination digest _; do
         case $destination in
         "$consumer"/*)
             name=${destination#"$consumer"/}
-            [ -f "$directory/$name" ] ||
+            [ -f "$directory/$name" ] && [ ! -L "$directory/$name" ] ||
                 die "Missing bootstrap tarball: $directory/$name"
             actual_digest=$(file_sha256 "$directory/$name")
             [ "$actual_digest" = "$digest" ] ||

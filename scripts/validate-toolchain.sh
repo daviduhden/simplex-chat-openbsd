@@ -82,7 +82,10 @@ main = do
           exitFailure
         Just path -> putStrLn ("executablePath=" <> path)
 EOF
-ghc -O0 -o "$work/hello" "$work/Hello.hs"
+(
+    cd "$work" || exit 1
+    ghc -O0 -o "$work/hello" "$work/Hello.hs"
+)
 hello_output=$(cd "$work" && ./hello)
 printf '%s\n' "$hello_output" | grep -Fqx '42'
 printf '%s\n' "$hello_output" |
@@ -100,14 +103,37 @@ build-type: Simple
 executable toolchain-smoke
   main-is: Main.hs
   hs-source-dirs: .
+  c-sources: toolchain-smoke.c
+  cc-options: -std=c23 -Wall -Wextra -Werror
   build-depends: base >= 4.22 && < 5
-  default-language: Haskell2010
+  default-language: GHC2024
+EOF
+cat >"$work/project/toolchain-smoke.c" <<'EOF'
+#include <stddef.h>
+
+int
+toolchain_smoke_value(void)
+{
+	return 42;
+}
 EOF
 cat >"$work/project/Main.hs" <<'EOF'
+{-# LANGUAGE ForeignFunctionInterface #-}
+
 module Main where
 
+import Foreign.C.Types (CInt (..))
+import System.Exit (exitFailure)
+
+foreign import ccall unsafe "toolchain_smoke_value"
+    cSmokeValue :: IO CInt
+
 main :: IO ()
-main = putStrLn "cabal-smoke-ok"
+main = do
+    value <- cSmokeValue
+    if value == 42
+        then putStrLn "cabal-smoke-ok"
+        else exitFailure
 EOF
 (
     cd "$work/project"
@@ -122,7 +148,8 @@ marker_tmp="$marker.tmp.$$"
 cleanup_marker() {
     rm -f "$marker_tmp"
 }
-trap cleanup_marker EXIT HUP INT TERM
+trap cleanup_marker EXIT
+trap 'exit 1' HUP INT TERM
 {
     printf 'GHC: %s\n' "$GHC_VERSION"
     printf 'cabal-install: %s\n' "$CABAL_VERSION"
@@ -130,6 +157,7 @@ trap cleanup_marker EXIT HUP INT TERM
     printf 'OpenBSD: %s %s\n' "$TOOLCHAIN_RELEASE" "$TOOLCHAIN_CHANNEL"
     printf 'Architecture: %s\n' "$TOOLCHAIN_ARCH"
     printf 'Build-info SHA256: %s\n' "$(file_sha256 "$metadata")"
+    printf 'Toolchain runtime SHA256: %s\n' "$(toolchain_runtime_digest "$TOOLCHAIN_PREFIX")"
 } >"$marker_tmp"
 [ -s "$marker_tmp" ] || die "Failed to write validation marker"
 mv "$marker_tmp" "$marker"

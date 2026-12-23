@@ -47,7 +47,7 @@ my %versions;
     }
     close $vf or die "close sources/versions.tsv: $!\n";
 }
-for my $key (qw(simplex ghc ghc-bootstrap cabal-install openbsd-stable)) {
+for my $key (qw(simplex ghc ghc-bootstrap cabal-install openbsd-stable source-date-epoch)) {
     die "Missing $key in sources/versions.tsv\n"
       unless defined $versions{$key};
 }
@@ -324,6 +324,17 @@ sub validate_archive_paths {
     }
 }
 
+# Remove world-write permission from a verified extracted entry. Some
+# upstream archives carry 0666 modes; clearing the bit keeps private build
+# trees non-writable by other users.
+sub strip_world_write {
+    my ( $path, $mode, $url ) = @_;
+    my $perms = $mode & oct('07777');
+    return unless $perms & oct('0002');
+    my $safe = $perms & ~oct('0002');
+    chmod $safe, $path or die "chmod $path from $url: $!\n";
+}
+
 sub validate_tree {
     my ( $root, $url ) = @_;
     my @dirs = ($root);
@@ -350,11 +361,15 @@ sub validate_tree {
                   || File::Spec->file_name_is_absolute($relative);
             }
             elsif ( -d _ ) {
+                die "Unsafe directory mode in $url: $path\n"
+                  if $mode & oct('07000');
+                strip_world_write( $path, $mode, $url );
                 push @dirs, $path;
             }
             elsif ( -f _ ) {
-                die "Setuid or setgid file in $url: $path\n"
-                  if $mode & oct('06000');
+                die "Unsafe file mode in $url: $path\n"
+                  if $mode & oct('07000');
+                strip_world_write( $path, $mode, $url );
             }
             else {
                 die "Unsupported file type in $url: $path\n";
@@ -516,8 +531,12 @@ for my $record (@manifests) {
       if $target =~ m{\A(?:hadrian|cabal-install)/};
 }
 my $json = JSON::PP->new;
+(my $bootstrap_plan = $versions{'ghc-bootstrap'}) =~ s/\./_/g;
+$bootstrap_plan = "plan-bootstrap-$bootstrap_plan.json";
+die "Invalid GHC bootstrap plan name: $bootstrap_plan\n"
+  unless $bootstrap_plan =~ /\Aplan-bootstrap-[0-9_]+\.json\z/;
 for my $plan (
-    [ 'ghc',            'hadrian',       "$tree/ghc/hadrian/bootstrap/plan-bootstrap-9_10_3.json" ],
+    [ 'ghc',            'hadrian',       "$tree/ghc/hadrian/bootstrap/$bootstrap_plan" ],
     [ 'cabal-install',  'cabal-install', "$tree/cabal-install/bootstrap/openbsd.json" ]
   )
 {

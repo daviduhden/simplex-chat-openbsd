@@ -26,6 +26,9 @@ check_prepared_info
     die "Missing prepared GHC source tree; run bootstrap-toolchain.sh first"
 [ ! -e "$TOOLCHAIN_PREFIX" ] && [ ! -L "$TOOLCHAIN_PREFIX" ] ||
     die "Toolchain prefix already exists: $TOOLCHAIN_PREFIX"
+prefix_parent=$(dirname "$TOOLCHAIN_PREFIX")
+mkdir -p "$prefix_parent" ||
+    die "Cannot create toolchain prefix parent: $prefix_parent"
 lock="$TOOLCHAIN_PREFIX.lock"
 mkdir "$lock" 2>/dev/null || die "Toolchain prefix is locked: $lock"
 stage=
@@ -33,7 +36,8 @@ cleanup_stage() {
     [ -z "$stage" ] || rm -rf "$stage"
     rmdir "$lock" 2>/dev/null || true
 }
-trap cleanup_stage EXIT HUP INT TERM
+trap cleanup_stage EXIT
+trap 'exit 1' HUP INT TERM
 
 # The bootstrap script must consume only the verified tarballs staged by
 # prepare-toolchain.pl. Every Hadrian dependency must already be present.
@@ -63,11 +67,14 @@ CONF_GCC_LINKER_OPTS_STAGE0=$ghc_cc_opts \
     CC=cc
 
 # Fail instead of downloading if any prepared bootstrap input is missing.
+bootstrap_plan="plan-bootstrap-$(printf '%s' "$GHC_BOOTSTRAP_VERSION" | tr '.' '_').json"
+[ -f "hadrian/bootstrap/$bootstrap_plan" ] ||
+    die "Missing GHC bootstrap plan: hadrian/bootstrap/$bootstrap_plan"
 http_proxy=http://127.0.0.1:9 https_proxy=http://127.0.0.1:9 \
     HTTP_PROXY=http://127.0.0.1:9 HTTPS_PROXY=http://127.0.0.1:9 \
     python3 hadrian/bootstrap/bootstrap.py --no-archive \
     -w "$(command -v ghc)" \
-    -d hadrian/bootstrap/plan-bootstrap-9_10_3.json
+    -d "hadrian/bootstrap/$bootstrap_plan"
 
 verify_bootstrap_tarballs hadrian "$tarballs"
 
@@ -99,8 +106,6 @@ bindist=$1
 [ -d "$bindist/lib" ] ||
     die "Missing GHC library directory in binary distribution: $bindist"
 
-prefix_parent=$(dirname "$TOOLCHAIN_PREFIX")
-mkdir -p "$prefix_parent"
 stage="$TOOLCHAIN_PREFIX.stage.$$"
 mkdir "$stage"
 cp -RPp "$bindist/bin" "$bindist/lib" "$stage/"
@@ -121,6 +126,7 @@ installed_version=$("$TOOLCHAIN_PREFIX/bin/ghc" --numeric-version)
 [ "$installed_version" = "$GHC_VERSION" ] ||
     die "Installed GHC $GHC_VERSION expected, found $installed_version"
 
+cd "$TOOLCHAIN_WORKDIR" || die "Cannot leave prepared source tree"
 if [ "$KEEP_BUILD_DIR" -eq 0 ]; then
     case $source_tree in
     "$TOOLCHAIN_WORKDIR"/source/ghc) rm -rf "$source_tree" ;;

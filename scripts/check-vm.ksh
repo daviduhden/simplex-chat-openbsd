@@ -13,10 +13,25 @@ set -eu
 	echo "Missing /root/.simplex-upgrade/boottime" >&2
 	exit 2
 }
+release=$(awk -F '\t' '$1 == "openbsd-stable" { print $2; found = 1 }
+	END { if (!found) exit 1 }' sources/versions.tsv) || {
+	echo "Cannot read openbsd-stable from sources/versions.tsv" >&2
+	exit 2
+}
+case $release in
+[0-9]*.[0-9]*) ;;
+*) echo "Invalid openbsd-stable version: $release" >&2; exit 2 ;;
+esac
 before=$(cat /root/.simplex-upgrade/boottime)
 [ "$before" != "$(sysctl -n kern.boottime)" ]
-case "$1:$(sysctl -n kern.version)" in
+kernel=$(sysctl -n kern.version)
+case "$1:$kernel" in
 current:OpenBSD\ *-current\ *) ;;
-stable:OpenBSD\ 8.0\ * | stable:OpenBSD\ 8.0-stable\ *) ;;
+stable:*)
+	case $kernel in
+	"OpenBSD $release "* | "OpenBSD ${release}-stable "*) ;;
+	*) exit 1 ;;
+	esac
+	;;
 *) exit 1 ;;
 esac

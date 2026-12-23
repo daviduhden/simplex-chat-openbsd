@@ -26,10 +26,13 @@ rm -f "$TOOLCHAIN_WORKDIR/prepared.info"
 mkdir -p "$TOOLCHAIN_WORKDIR" "$TOOLCHAIN_CACHE"
 tmpdir=$(mktemp -d "$TOOLCHAIN_WORKDIR/tmp.XXXXXXXX") ||
     die "Cannot create temporary work directory"
+prepared_tmp="$TOOLCHAIN_WORKDIR/.prepared.info.$$"
 cleanup_tmp() {
     rm -rf "$tmpdir"
+    rm -f "$prepared_tmp"
 }
-trap cleanup_tmp EXIT HUP INT TERM
+trap cleanup_tmp EXIT
+trap 'exit 1' HUP INT TERM
 TMPDIR=$tmpdir
 export TMPDIR
 
@@ -38,13 +41,14 @@ export SOURCE_OFFLINE
 perl "$script_dir/prepare-toolchain.pl" \
     "$source_tree" "$TOOLCHAIN_CACHE" "$TOOLCHAIN_CHANNEL" "$TOOLCHAIN_ARCH"
 
-cat >"$TOOLCHAIN_WORKDIR/prepared.info" <<EOF
+cat >"$prepared_tmp" <<EOF
 GHC: $GHC_VERSION
 cabal-install: $CABAL_VERSION
 Bootstrap GHC: $GHC_BOOTSTRAP_VERSION
 OpenBSD: $TOOLCHAIN_RELEASE $TOOLCHAIN_CHANNEL
 Architecture: $TOOLCHAIN_ARCH
 EOF
+mv "$prepared_tmp" "$TOOLCHAIN_WORKDIR/prepared.info"
 rm -rf "$tmpdir"
 trap - EXIT HUP INT TERM
 
