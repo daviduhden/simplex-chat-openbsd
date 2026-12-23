@@ -9,3 +9,4 @@ cborg/serialise/serialise.cabal
 entropy/entropy.cabal
 network/network.cabal
 unix-time/unix-time.cabal
+haskell-openbsd/openbsd.cabal

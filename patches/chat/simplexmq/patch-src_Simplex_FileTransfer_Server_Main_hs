@@ -1,34 +1,136 @@
-LibreSSL's openssl(1) does not implement ED448. Use ED25519 as the
-portable default for XFTP TLS certificate generation; ED448 remains
-selectable when a compatible command-line implementation is installed.
-
 Apply the OpenBSD pledge and unveil policy to the server start path and
-create missing state, storage, and static directories before resolving
-the path list so unveil records them as directories. Reveal the resolver
-and time zone files read-only. Add PostgreSQL database sandbox paths and
-promises when file storage uses the database backend.
+create missing state, storage, and static directories before resolving the
+path list. Guard PostgreSQL sandbox paths with dbServerPostgres and keep
+SQLite-only builds free of PostgreSQL option imports.
+
+Add the experimental XFTP file-store privilege-separation path: intercept the
+private worker command before CLI parsing, start a fresh pledged helper when
+SIMPLEX_PRIVSEP=1, withhold the file-store directory from the network process
+unveil list after rejecting overlap with other unveiled paths, and add
+unix/sendfd/recvfd promises for descriptor passing.
+
+Both profiles default TLS certificate generation to Ed25519 because LibreSSL
+does not implement ED448; on OpenBSD the base /usr/bin/openssl is used, so
+ED448 is not usable with the packaged server.
 
 Index: src/Simplex/FileTransfer/Server/Main.hs
 --- src/Simplex/FileTransfer/Server/Main.hs.orig
 +++ src/Simplex/FileTransfer/Server/Main.hs
-@@ -41,2 +41,3 @@ import Simplex.Messaging.Protocol (Proto
+@@ -1,4 +1,5 @@
+ {-# LANGUAGE ApplicativeDo #-}
++{-# LANGUAGE CPP #-}
+ {-# LANGUAGE DuplicateRecordFields #-}
+ {-# LANGUAGE ExplicitNamespaces #-}
+ {-# LANGUAGE LambdaCase #-}
+@@ -19,7 +20,7 @@
+ import Data.Functor (($>))
+ import Data.Ini (Ini, lookupValue, readIniFile)
+ import Data.Int (Int64)
+-import Data.List (find)
++import Data.List (find, isPrefixOf)
+ import qualified Data.List.NonEmpty as L
+ import Data.Map.Strict (Map)
+ import qualified Data.Map.Strict as M
+@@ -33,12 +34,16 @@
+ import Simplex.FileTransfer.Description (FileSize (..))
+ import Simplex.FileTransfer.Server (runXFTPServer)
+ import Simplex.FileTransfer.Server.Env (XFTPServerConfig (..), XFTPStoreConfig, defFileExpirationHours, defaultFileExpiration, defaultInactiveClientExpiration, readFileStoreType, runWithStoreConfig, checkFileStoreMode, importToDatabase, exportFromDatabase)
++import Simplex.FileTransfer.Server.Privsep (privsepEnabled, runFileWorker, startFileWorker, workerArg)
+ import Simplex.FileTransfer.Transport (alpnSupportedXFTPhandshakes, supportedFileServerVRange)
+ import qualified Simplex.Messaging.Crypto as C
+ import Simplex.Messaging.Crypto.Entitlement (entitlementIssuerKeys)
+ import Simplex.Messaging.Encoding.String
+ import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), data XFTPServer)
  import Simplex.Messaging.Agent.Store.Shared (MigrationConfirmation (..))
++#if defined(dbServerPostgres)
 +import Simplex.Messaging.Agent.Store.Postgres.Options (DBOpts (..))
++#endif
  import Simplex.Messaging.Server.CLI
-@@ -77,3 +78,8 @@ xftpServerCLI_ generateSite serveStaticF
+ import Simplex.Messaging.Server.Expiration
+ import Simplex.Messaging.Server.Information (ServerPublicInfo (..))
+@@ -49,9 +54,12 @@
+ import Simplex.Messaging.Transport.HTTP2 (httpALPN)
+ import Simplex.Messaging.Transport.Server (ServerCredentials (..), TransportServerConfig (..), acceptCredential, defaultCredentialCheckInterval, mkTransportServerConfig)
+ import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8, tshow)
+-import System.Directory (createDirectoryIfMissing, doesFileExist)
+-import System.FilePath (combine)
++import System.Directory (canonicalizePath, createDirectoryIfMissing, doesFileExist, makeAbsolute)
++import System.Environment (getArgs)
++import System.Exit (exitSuccess)
++import System.FilePath (combine, normalise)
+ import System.IO (BufferMode (..), hSetBuffering, stderr, stdout)
++import System.IO.Error (tryIOError)
+ import Text.Read (readMaybe)
+
+ xftpServerCLI :: FilePath -> FilePath -> IO ()
+@@ -64,6 +72,16 @@
+   FilePath ->
+   IO ()
+ xftpServerCLI_ generateSite serveStaticFiles cfgPath logPath = do
++  args <- getArgs
++  case args of
++    (arg : _) | arg == workerArg ->
++      case args of
++        [_, fdArg, root] ->
++          case readMaybe fdArg :: Maybe Int of
++            Just fd | fd >= 3 -> runFileWorker fd root >> exitSuccess
++            _ -> exitError "Error: invalid private file worker descriptor."
++        _ -> exitError "Error: invalid private file worker arguments."
++    _ -> pure ()
+   getCliCommand' (cliCommandP cfgPath logPath iniFile) serverVersion >>= \case
+     Init opts ->
+       doesFileExist iniFile >>= \case
+@@ -75,7 +93,23 @@
+         _ -> exitError $ "Error: server is not initialized (" <> iniFile <> " does not exist).\nRun `" <> executableName <> " init`."
+     Start opts ->
        doesFileExist iniFile >>= \case
 -        True -> readIniFile iniFile >>= either exitError (runServer opts)
 +        True ->
 +          readIniFile iniFile >>= either exitError (\ini -> do
 +            (dbPromises, dbPaths) <- postgresSandboxPaths ini
-+            serverPaths <- serverSandboxPaths ini
-+            sandboxServerWith dbPromises (serverPaths <> dbPaths)
-+            runServer opts ini)
++            privsep <- privsepEnabled
++            serverPaths <- serverSandboxPaths ini privsep
++            let configuredStore = T.unpack $ strictIni "FILES" "path" ini
++            fileStorePath <-
++              if privsep
++                then do
++                  validateStoreIsolation configuredStore (serverPaths <> dbPaths)
++                  startFileWorker configuredStore
++                else pure configuredStore
++            let extraPromises =
++                  dbPromises
++                    <> (if privsep then ["unix", "sendfd", "recvfd"] else [])
++            sandboxServerWith extraPromises (serverPaths <> dbPaths)
++            runServer opts ini fileStorePath)
          _ -> exitError $ "Error: server is not initialized (" <> iniFile <> " does not exist).\nRun `" <> executableName <> " init`."
-@@ -93,2 +99,40 @@ xftpServerCLI_ generateSite serveStaticF
+     Database cmd ->
+       doesFileExist iniFile >>= \case
+@@ -91,6 +125,69 @@
+   where
+     iniFile = combine cfgPath "file-server.ini"
      serverVersion = "SimpleX XFTP server v" <> simplexmqVersionCommit
-+    serverSandboxPaths :: Ini -> IO [(FilePath, String)]
-+    serverSandboxPaths ini = do
++    validateStoreIsolation :: FilePath -> [(FilePath, String)] -> IO ()
++    validateStoreIsolation store paths = do
++      storeAbs <- makeAbsolute store
++      storeCanonical <- canonicalizePath storeAbs
++      others <- mapM (canonicalOrAbsolute . fst) paths
++      when (any (pathsOverlap (normalise storeCanonical) . normalise) others) $
++        exitError "Error: SIMPLEX_PRIVSEP requires the [FILES] path to be separate from every other unveiled path."
++      where
++        canonicalOrAbsolute path = do
++          absPath <- makeAbsolute path
++          resolved <- tryIOError (canonicalizePath absPath)
++          pure (either (const absPath) id resolved)
++        pathsOverlap left right =
++          left == right
++            || isPrefixOf (withSlash left) right
++            || isPrefixOf (withSlash right) left
++        withSlash path
++          | null path = "/"
++          | last path == '/' = path
++          | otherwise = path <> "/"
++    serverSandboxPaths :: Ini -> Bool -> IO [(FilePath, String)]
++    serverSandboxPaths ini privsep = do
 +      let textPath section key perms =
 +            maybe [] (\p -> [(T.unpack p, perms)]) $ eitherToMaybe $ lookupValue section key ini
 +          staticPaths = textPath "WEB" "static_path" "rwc"
@@ -38,20 +140,22 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
 +      forM_ staticPaths $ \(path, _) -> createDirectoryIfMissing True path
 +      pure $
 +        [ (cfgPath, "r"),
-+          (logPath, "rwc"),
-+          (fileStorePath, "rwc"),
-+          ("/dev/random", "r"),
-+          ("/dev/urandom", "r"),
-+          ("/etc/resolv.conf", "r"),
-+          ("/etc/hosts", "r"),
-+          ("/etc/services", "r"),
-+          ("/etc/protocols", "r"),
-+          ("/etc/localtime", "r")
++          (logPath, "rwc")
 +        ]
++          <> [(fileStorePath, "rwc") | not privsep]
++          <> [ ("/dev/random", "r"),
++               ("/dev/urandom", "r"),
++               ("/etc/resolv.conf", "r"),
++               ("/etc/hosts", "r"),
++               ("/etc/services", "r"),
++               ("/etc/protocols", "r"),
++               ("/etc/localtime", "r")
++             ]
 +          <> staticPaths
 +          <> textPath "WEB" "cert" "r"
 +          <> textPath "WEB" "key" "r"
 +    postgresSandboxPaths :: Ini -> IO ([String], [(FilePath, String)])
++#if defined(dbServerPostgres)
 +    postgresSandboxPaths ini =
 +      if fromRight "memory" (lookupValue "STORE_LOG" "store_files" ini) == "database"
 +        then do
@@ -65,9 +169,36 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
 +                    }
 +          postgresSandbox connstr >>= either (exitError . ("PostgreSQL sandbox: " <>)) pure
 +        else pure ([], [])
++#else
++    postgresSandboxPaths _ = pure ([], [])
++#endif
      defaultServerPort = "443"
-@@ -393,3 +437,3 @@ cliCommandP cfgPath logPath iniFile =
+     executableName = "file-server"
+     storeLogFilePath = combine logPath "file-server-store.log"
+@@ -213,7 +310,7 @@
+                \# TLS credentials for HTTPS web server on the same port as XFTP.\n\
+                \# cert = " <> T.pack (cfgPath `combine` "web.crt") <> "\n\
+                \# key = " <> T.pack (cfgPath `combine` "web.key") <> "\n"
+-    runServer StartOptions {confirmMigrations} ini = do
++    runServer StartOptions {confirmMigrations} ini fileStorePath = do
+       hSetBuffering stdout LineBuffering
+       hSetBuffering stderr LineBuffering
+       fp <- checkSavedFingerprint cfgPath defaultX509Config
+@@ -290,7 +387,7 @@
+               fileIdSize = 16,
+               serverStoreCfg,
+               storeLogFile = enableStoreLog $> storeLogFilePath,
+-              filesPath = T.unpack $ strictIni "FILES" "path" ini,
++              filesPath = fileStorePath,
+               fileSizeQuota = either error unFileSize <$> strDecodeIni "FILES" "storage_quota" ini,
+               allowedChunkSizes = serverChunkSizes,
+               allowNewFiles = fromMaybe True $ iniOnOff "AUTH" "new_files" ini,
+@@ -391,7 +488,7 @@
+           ( long "sign-algorithm"
+               <> short 'a'
                <> help "Signature algorithm used for TLS certificates: ED25519, ED448"
 -              <> value ED448
 +              <> value ED25519
                <> showDefault
+               <> metavar "ALG"
+           )

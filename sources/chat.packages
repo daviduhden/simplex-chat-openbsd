@@ -15,3 +15,4 @@ entropy/entropy.cabal
 network/network.cabal
 unix-time/unix-time.cabal
 wide-word/wide-word.cabal
+haskell-openbsd/openbsd.cabal

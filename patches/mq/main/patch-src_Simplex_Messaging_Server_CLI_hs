@@ -1,25 +1,18 @@
-Use LibreSSL's Ed25519 default and pass certificate arguments directly.
-Use the OpenBSD base openssl binary. Add the pledge(2) and unveil(2)
-policy for the server start path, locking a path allowlist before
-opening listeners, credentials, stores, or web files. Reject empty or
-invalid sandbox paths and permissions. Parse PostgreSQL connection
-strings and URIs so PostgreSQL server mode reveals only configured Unix
-socket, TLS, and password file paths and adds the unix promise. Reject
-service files in the sandboxed server start path. Enable FFI for pledge
-and unveil imports.
+Use haskell-openbsd typed pledge/unveil bindings and the OpenBSD 8.0 promise
+inventory instead of local raw FFI, while preserving the fail-closed path
+allowlist, PostgreSQL connection parsing, and controlled extra promises
+(unix, sendfd, recvfd) for database and experimental file-worker modes.
 
 Index: src/Simplex/Messaging/Server/CLI.hs
 --- src/Simplex/Messaging/Server/CLI.hs.orig
 +++ src/Simplex/Messaging/Server/CLI.hs
-@@ -10,6 +10,7 @@
- {-# LANGUAGE TemplateHaskell #-}
- {-# LANGUAGE TupleSections #-}
- {-# LANGUAGE TypeApplications #-}
-+{-# LANGUAGE ForeignFunctionInterface #-}
-
- module Simplex.Messaging.Server.CLI
-   ( SignAlgorithm (..),
-@@ -51,6 +52,9 @@ module Simplex.Messaging.Server.CLI
+@@ -1,4 +1,5 @@
+ {-# LANGUAGE ApplicativeDo #-}
++{-# LANGUAGE CPP #-}
+ {-# LANGUAGE DataKinds #-}
+ {-# LANGUAGE DuplicateRecordFields #-}
+ {-# LANGUAGE FlexibleContexts #-}
+@@ -51,6 +52,9 @@
      printServiceInfo,
      clearDirIfExists,
      getEnvPath,
@@ -29,11 +22,11 @@ Index: src/Simplex/Messaging/Server/CLI.hs
    ) where
 
  import Control.Logger.Simple (LogLevel (..))
-@@ -58,9 +62,11 @@ import Control.Monad
+@@ -58,9 +62,11 @@
  import Data.ASN1.Types (asn1CharacterToString)
  import Data.ByteString.Char8 (ByteString)
  import qualified Data.ByteString.Char8 as B
-+import Data.Char (digitToInt, isAlphaNum, isHexDigit, isSpace, toLower)
++import Data.Char (digitToInt, isAlphaNum, isDigit, isHexDigit, isSpace, toLower)
  import Data.Either (fromRight)
  import Data.Ini (Ini, lookupValue)
 -import Data.List ((\\))
@@ -42,7 +35,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
  import Data.Text (Text)
  import qualified Data.Text as T
  import Data.Text.Encoding (encodeUtf8)
-@@ -79,15 +85,23 @@ import Simplex.Messaging.Server.QueueSto
+@@ -79,15 +85,23 @@
  import Simplex.Messaging.Transport (ASrvTransport, ATransport (..), TLS, Transport (..), simplexMQVersion)
  import Simplex.Messaging.Transport.Server (AddHTTP, loadFileFingerprint)
  import Simplex.Messaging.Transport.WebSockets (WS)
@@ -59,17 +52,17 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +import System.Process (proc, readCreateProcess)
  import Text.Read (readMaybe)
 
-+import Foreign.C.Error (throwErrno)
-+import Foreign.C.String (CString, withCString)
-+import Foreign.C.Types (CInt (..))
-+import Foreign.Ptr (nullPtr)
++#if defined(openbsd_HOST_OS)
 +import System.Directory (canonicalizePath, makeAbsolute)
 +import System.IO.Error (tryIOError)
++import System.OpenBSD (Permission (..), Promise (..))
++import qualified System.OpenBSD as OpenBSD
++#endif
 +
  exitError :: String -> IO a
  exitError msg = putStrLn msg >> exitFailure
 
-@@ -117,7 +131,7 @@ defaultX509Config :: X509Config
+@@ -117,7 +131,7 @@
  defaultX509Config =
    X509Config
      { commonName = "127.0.0.1",
@@ -78,7 +71,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
        caKeyFile = "ca.key",
        caCrtFile = "ca.crt",
        serverKeyFile = "server.key",
-@@ -154,16 +168,28 @@ createServerX509_ createCA cfgPath x509c
+@@ -154,16 +168,28 @@
    -- CA certificate (identity/offline)
    when createCA $ do
      createOpensslCaConf
@@ -113,7 +106,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
      c = combine cfgPath . ($ x509cfg)
      createOpensslCaConf =
        writeFile
-@@ -476,3 +502,302 @@ clearDirIfExists path = whenM (doesDirec
+@@ -476,3 +502,330 @@
 
  getEnvPath :: String -> FilePath -> IO FilePath
  getEnvPath name def = maybe def (\case "" -> def; f -> f) <$> lookupEnv name
@@ -126,35 +119,46 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +-- promises cover the server's runtime: stdio for memory, timers, and threads
 +-- (OpenBSD allows __tfork under stdio); rpath, wpath, and cpath for unlocked
 +-- configuration, credentials, logs, web files, and XFTP storage; inet and dns
-+-- for listeners, proxies, and outbound HTTPS resolution. No exec, error, proc,
-+-- or prot_exec promise is used. PostgreSQL database mode additionally requests
++-- for listeners, proxies, and outbound HTTPS resolution. The server parent does
++-- not request exec, error, proc, or prot_exec; the optional file worker uses a
++-- transient prot_exec startup promise only for the dynamic loader. PostgreSQL
++-- database mode additionally requests
 +-- the unix promise and reveals only configured socket, TLS, and password file
-+-- paths. The paths must be restricted to the daemon's configuration, writable
-+-- state, storage, and entropy or trust files.
++-- paths. The experimental XFTP file-worker mode adds unix, sendfd, and recvfd
++-- for bounded descriptor passing on the pre-created socket pair. The paths must
++-- be restricted to the daemon's configuration, writable state, storage, and
++-- entropy or trust files.
 +sandboxServer :: [(FilePath, String)] -> IO ()
 +sandboxServer = sandboxServerWith []
 +
++#if defined(openbsd_HOST_OS)
 +sandboxServerWith :: [String] -> [(FilePath, String)] -> IO ()
 +sandboxServerWith extraPromises paths = do
-+  unless (all (`elem` (["unix"] :: [String])) extraPromises) $
-+    ioError $ userError "Invalid sandbox promise"
-+  let extra = concatMap (" " ++) extraPromises
-+      finalPromises = "stdio rpath wpath cpath inet dns" ++ extra
-+      initialPromises = finalPromises ++ " unveil"
++  extra <- mapM parsePromise (nub extraPromises)
++  let basePromises = [Stdio, Rpath, Wpath, Cpath, Inet, Dns]
++      finalPromises = basePromises <> extra
++      initialPromises = finalPromises <> [Unveil]
 +  merged <- mergeRules . concat =<< mapM resolve paths
 +  let rules = sortOn (negate . length . fst) $ filter (notCovered merged) merged
-+  setPledge initialPromises
++  OpenBSD.pledge initialPromises
 +  mapM_ (uncurry unveilPath) rules
-+  lockUnveil
-+  setPledge finalPromises
++  OpenBSD.lockUnveil
++  OpenBSD.pledge finalPromises
 +  where
++    parsePromise :: String -> IO Promise
++    parsePromise = \case
++      "unix" -> pure Unix
++      "sendfd" -> pure Sendfd
++      "recvfd" -> pure Recvfd
++      _ -> ioError $ userError "Invalid sandbox promise"
 +    resolve :: (FilePath, String) -> IO [(FilePath, String)]
 +    resolve (path, perms) = do
 +      when (null path) $ ioError $ userError "Empty sandbox path"
 +      when (null perms) $ ioError $ userError "Empty sandbox permissions"
-+      when ('\0' `elem` path) $ ioError $ userError "NUL byte in sandbox path"
++      when (any (`elem` ("\0\r\n" :: String)) path) $
++        ioError $ userError "Control character in sandbox path"
 +      when ('\0' `elem` perms) $ ioError $ userError "NUL byte in sandbox permissions"
-+      unless (all (`elem` ("rwcx" :: String)) perms) $
++      unless (all (`elem` ("rwc" :: String)) perms) $
 +        ioError $ userError "Invalid sandbox permissions"
 +      when (normalise path == "/") $ ioError $ userError "Refusing root sandbox path"
 +      absPath <- makeAbsolute path
@@ -180,29 +184,21 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +      not $ any (\(dir, dirPerms) -> isParent dir path && all (`elem` dirPerms) perms) merged
 +    isParent :: FilePath -> FilePath -> Bool
 +    isParent dir path = dir /= path && (dir ++ "/") `isPrefixOf` path
-+    setPledge :: String -> IO ()
-+    setPledge promises =
-+      withCString promises $ \cPromises -> do
-+        rc <- c_pledge cPromises nullPtr
-+        check rc ("pledge " ++ promises)
 +    unveilPath :: FilePath -> String -> IO ()
-+    unveilPath path perms =
-+      withCString path $ \cPath ->
-+        withCString perms $ \cPerms -> do
-+          rc <- c_unveil cPath cPerms
-+          check rc ("unveil " ++ path)
-+    lockUnveil :: IO ()
-+    lockUnveil = do
-+      rc <- c_unveil nullPtr nullPtr
-+      check rc "unveil lock"
-+    check :: CInt -> String -> IO ()
-+    check rc action = when (rc /= 0) (throwErrno action)
-+
-+foreign import ccall unsafe "pledge"
-+  c_pledge :: CString -> CString -> IO CInt
-+
-+foreign import ccall unsafe "unveil"
-+  c_unveil :: CString -> CString -> IO CInt
++    unveilPath path perms = do
++      permissions <- mapM toPermission perms
++      OpenBSD.unveil path permissions
++    toPermission :: Char -> IO Permission
++    toPermission = \case
++      'r' -> pure Read
++      'w' -> pure Write
++      'c' -> pure Create
++      _ -> ioError (userError "Invalid sandbox permission")
++#else
++sandboxServerWith :: [String] -> [(FilePath, String)] -> IO ()
++sandboxServerWith _ _ =
++  ioError $ userError "OpenBSD pledge/unveil sandbox is only available on OpenBSD"
++#endif
 +
 +-- | Parse a PostgreSQL connection string or URI and return the OpenBSD
 +-- sandbox rules needed by libpq. Only paths explicitly configured in the
@@ -336,6 +332,12 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +  | hasService =
 +      Left
 +        "PostgreSQL service files are not supported under the OpenBSD server sandbox; configure db_connection directly"
++  | not validPorts =
++      Left
++        "Invalid PostgreSQL port in connection settings; ports must be decimal integers from 1 to 65535"
++  | any (not . validSocketHost) socketHosts =
++      Left
++        "Invalid PostgreSQL Unix socket host; use an absolute path without control characters or dot components"
 +  | otherwise =
 +      Right (if null unixPaths then [] else ["unix"], paths)
 +  where
@@ -364,11 +366,30 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +    hosts = map (\host -> if null host then "/tmp" else host) (splitOn ',' hostVal)
 +    ports = splitOn ',' portVal
 +    hostAddrs = if null hostAddrVal then [] else splitOn ',' hostAddrVal
++    validPort port =
++      not (null port)
++        && length port <= 5
++        && all isDigit port
++        && maybe False (\n -> n >= 1 && n <= 65535) (readMaybe port :: Maybe Int)
++    validPorts = not (null ports) && all validPort ports && (length ports == 1 || length ports == length hosts)
++    validSocketHost host =
++      not (null host)
++        && head host == '/'
++        && not (any (`elem` ("\0\r\n" :: String)) host)
++        && not (any (\part -> part == "." || part == "..") (splitOn '/' host))
 +    portAt index =
 +      case drop (if length ports == 1 then 0 else index) ports of
-+        port : _ | not (null port) -> port
++        port : _ -> port
 +        _ -> "5432"
 +    hostAddrAt index = maybe False (not . null) (listAt hostAddrs index)
++    socketHosts =
++      [ host
++        | (index, host) <- zip [0 ..] hosts,
++          not (hostAddrAt index),
++          case host of
++            ('/' : _) -> True
++            _ -> False
++      ]
 +    unixPaths =
 +      [ (normalise (combine host (".s.PGSQL." ++ portAt index)), "w")
 +        | (index, host) <- zip [0 ..] hosts,

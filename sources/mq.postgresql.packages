@@ -13,3 +13,4 @@ postgresql-libpq/postgresql-libpq.cabal
 postgresql-libpq-pkgconfig/postgresql-libpq-pkgconfig.cabal
 postgresql-simple/postgresql-simple.cabal
 raw-strings-qq/raw-strings-qq.cabal
+haskell-openbsd/openbsd.cabal

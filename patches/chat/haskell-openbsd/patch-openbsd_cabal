@@ -1,0 +1,29 @@
+Expose the bounded IPC/descriptor-passing and native spawn support and
+record the GHC 9.14 compatibility target alongside the existing GHC 9.10
+target.
+
+Index: openbsd.cabal
+--- openbsd.cabal.orig
++++ openbsd.cabal
+@@ -25,7 +25,7 @@
+ license-file:       LICENSE
+ author:             James Hobson, David Uhden Collado
+ maintainer:         David Uhden Collado
+-tested-with:        GHC == 9.10.*
++tested-with:        GHC == 9.10.*, GHC == 9.14.*
+ extra-doc-files:
+     README.md
+
+@@ -59,10 +59,12 @@
+         System.OpenBSD.Rtable
+         System.OpenBSD.Memory
+         System.OpenBSD.Authentication
++        System.OpenBSD.Ipc
+     other-modules:
+         System.OpenBSD.Internal
+     hs-source-dirs:   src
+     c-sources:        cbits/openbsd.c
++                      cbits/ipc.c
+     cc-options:       -std=c23 -Wall -Wextra
+     extra-libraries:  util
+     if flag(openbsd80)

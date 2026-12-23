@@ -1,0 +1,62 @@
+Route XFTP file-store reads, streaming, existence checks, and deletions
+through the optional privilege-separation storage module. Without
+SIMPLEX_PRIVSEP the wrappers use the original direct file APIs; with it, the
+server holds only stream descriptors received from the file worker.
+
+Index: src/Simplex/FileTransfer/Server.hs
+--- src/Simplex/FileTransfer/Server.hs.orig
++++ src/Simplex/FileTransfer/Server.hs
+@@ -53,6 +53,7 @@
+ import Simplex.FileTransfer.Server.Env
+ import Simplex.FileTransfer.Server.Prometheus
+ import Simplex.FileTransfer.Server.Stats
++import qualified Simplex.FileTransfer.Server.Privsep as Privsep
+ import Simplex.FileTransfer.Server.Store
+ import Simplex.FileTransfer.Server.StoreLog
+ import Simplex.FileTransfer.Transport
+@@ -454,7 +455,7 @@
+               send $ byteString t
+               -- timeout sending file in the same way as receiving
+               forM_ serverFile_ $ \ServerFile {filePath, fileSize, sbState} -> do
+-                withFile filePath ReadMode $ \h -> sendEncFile h send sbState fileSize
++                Privsep.withStorageFile filePath ReadMode $ \h -> sendEncFile h send sbState fileSize
+           done
+
+ #ifdef slow_servers
+@@ -613,14 +614,14 @@
+           release fPath = do
+             us <- asks usedStorage
+             atomically $ modifyTVar' us $ subtract (fromIntegral size)
+-            liftIO $ whenM (doesFileExist fPath) (removeFile fPath) `catch` logFileError
++            liftIO $ whenM (Privsep.storageFileExists fPath) (Privsep.removeStorageFile fPath) `catch` logFileError
+           receiveChunk spec = do
+             t <- asks $ fileTimeout . config
+             liftIO $ fromMaybe (Left TIMEOUT) <$> timeout t (runExceptT $ receiveFile getBody spec)
+     sendServerFile :: FileRec -> RcvPublicDhKey -> M s (FileResponse, Maybe ServerFile)
+     sendServerFile FileRec {senderId, filePath, fileInfo = FileInfo {size}} rDhKey = do
+       readTVarIO filePath >>= \case
+-        Just path -> ifM (doesFileExist path) sendFile (pure (FRErr AUTH, Nothing))
++        Just path -> ifM (Privsep.storageFileExists path) sendFile (pure (FRErr AUTH, Nothing))
+           where
+             sendFile = do
+               g <- asks random
+@@ -666,7 +667,7 @@
+ deleteOrBlockServerFile_ FileRec {filePath, fileInfo} stat storeAction = mask_ $ runExceptT $ do
+   path <- readTVarIO filePath
+   stats <- asks serverStats
+-  ExceptT $ first (\(_ :: SomeException) -> FILE_IO) <$> try (forM_ path $ \p -> whenM (doesFileExist p) (removeFile p >> deletedStats stats))
++  ExceptT $ first (\(_ :: SomeException) -> FILE_IO) <$> try (forM_ path $ \p -> whenM (Privsep.storageFileExists p) (Privsep.removeStorageFile p >> deletedStats stats))
+   st <- asks fileStore
+   ExceptT $ liftIO $ storeAction st
+   forM_ path $ \_ -> do
+@@ -700,8 +701,8 @@
+       forM_ expired $ \(_, filePath_, _) -> do
+         mapM_ threadDelay itemDelay
+         forM_ filePath_ $ \fp ->
+-          whenM (doesFileExist fp) $
+-            removeFile fp `catch` \(e :: SomeException) -> logError $ "failed to remove expired file " <> tshow fp <> ": " <> tshow e
++          whenM (Privsep.storageFileExists fp) $
++            Privsep.removeStorageFile fp `catch` \(e :: SomeException) -> logError $ "failed to remove expired file " <> tshow fp <> ": " <> tshow e
+       let sIds = map (\(sId, _, _) -> sId) expired
+       unless (null sIds) $ do
+         withFileLog $ \sl -> mapM_ (logDeleteFile sl) sIds

@@ -1,0 +1,570 @@
+Add the experimental OpenBSD XFTP file-store worker. A native fork/exec
+helper applies per-child exec promises before execve, closing inherited
+descriptors; the worker unveils only the configured canonical file-store root,
+drops to a fixed pledge set without exec/error, validates relative paths, opens
+files with O_NOFOLLOW and unlinkat relative to the root descriptor, and
+transfers descriptors with bounded versioned IPC frames. The worker PID is
+tracked and reaped. The default server path is unchanged.
+
+Index: src/Simplex/FileTransfer/Server/Privsep.hs
+--- /dev/null
++++ src/Simplex/FileTransfer/Server/Privsep.hs
+@@ -0,0 +1,558 @@
++{-# LANGUAGE CPP #-}
++{-# LANGUAGE LambdaCase #-}
++
++{- | Experimental OpenBSD privilege separation for the XFTP file store.
++
++The network-facing server process keeps its configuration, TLS, database,
++and state permissions, but does not reveal the XFTP file-store directory.
++A fresh helper process owns only that directory and exchanges bounded,
++versioned frames over a close-on-exec socket pair.  File contents never
++cross the IPC channel: the helper opens a file below its root directory
++with @O_NOFOLLOW@ and transfers the descriptor with @SCM_RIGHTS@; the
++server streams directly on the descriptor.
++
++This module is opt-in through @SIMPLEX_PRIVSEP=1@.  Without it, every
++operation uses the original direct file APIs.  On non-OpenBSD builds the
++helpers fail closed and the direct path remains available.
++-}
++module Simplex.FileTransfer.Server.Privsep
++  ( privsepEnabled,
++    startFileWorker,
++    stopFileWorker,
++    withStorageFile,
++    storageFileExists,
++    removeStorageFile,
++    runFileWorker,
++    workerArg,
++  )
++where
++
++import Control.Exception (finally, onException)
++import Control.Monad (unless, when)
++import Data.ByteString (ByteString)
++import qualified Data.ByteString as BS
++import qualified Data.ByteString.Char8 as B
++import Data.Char (isControl)
++import Data.IORef (IORef, newIORef, readIORef, writeIORef)
++import Data.Word (Word8)
++import System.Directory (canonicalizePath, createDirectoryIfMissing, doesFileExist, removeFile)
++import System.Environment (lookupEnv)
++import System.FilePath (dropTrailingPathSeparator, isAbsolute, isRelative, makeRelative, normalise, (</>))
++import System.IO (Handle, IOMode (..), hClose, hSetBinaryMode, withFile)
++import System.IO.Error (isDoesNotExistError, tryIOError, userError)
++import System.IO.Unsafe (unsafePerformIO)
++
++#if defined(openbsd_HOST_OS)
++import Control.Concurrent.MVar (MVar, modifyMVar_, newMVar, putMVar, takeMVar)
++import Control.Exception (mask, throwIO)
++import System.OpenBSD (Permission (..), Promise (..))
++import qualified System.OpenBSD as OpenBSD
++import qualified System.OpenBSD.Ipc as Ipc
++import System.Posix.Files (getFdStatus, isRegularFile)
++import System.Posix.IO (OpenFileFlags (..), OpenMode (..), closeFd, defaultFileFlags, fdToHandle, openFd, openFdAt)
++import System.Posix.Process (getProcessStatus)
++import System.Posix.Types (Fd (..), ProcessID)
++#endif
++
++-- | Command-line marker used by the fresh helper process image.
++workerArg :: String
++workerArg = "--privsep-file-worker"
++
++-- | Explicit experimental opt-in.  Unset, empty, and \"0\" disable the
++-- integration; \"1\" enables it; any other value rejects startup.
++privsepEnabled :: IO Bool
++privsepEnabled =
++  lookupEnv "SIMPLEX_PRIVSEP" >>= \case
++    Nothing -> pure False
++    Just "" -> pure False
++    Just "0" -> pure False
++    Just "1" -> pure True
++    Just other ->
++      ioError $
++        userError ("SIMPLEX_PRIVSEP must be 0 or 1, got " <> show other)
++
++validateRootInput :: FilePath -> IO ()
++validateRootInput root = do
++  when (null root || length root > 4096 || any badChar root) $
++    ioError (userError "file worker: invalid file-store path")
++  when (not (isAbsolute root)) $
++    ioError (userError "file worker: file-store path must be absolute")
++  when (normalise root == "/") $
++    ioError (userError "file worker: refusing the filesystem root")
++  where
++    badChar c = c == '\0' || isControl c
++
++validateCanonicalRoot :: FilePath -> IO ()
++validateCanonicalRoot root = do
++  validateRootInput root
++  when (root == "/" || normalise root /= root) $
++    ioError (userError "file worker: file-store path is not canonical")
++
++validRelativePath :: FilePath -> Bool
++validRelativePath path =
++  not (null path)
++    && length path <= 4096
++    && not (any (\c -> c == '\0' || isControl c) path)
++    && all validPart (splitComponents path)
++  where
++    validPart part = not (null part) && part /= "." && part /= ".."
++
++splitComponents :: FilePath -> [FilePath]
++splitComponents path =
++  case break (== '/') path of
++    (part, []) -> [part]
++    (part, _ : rest) -> part : splitComponents rest
++
++removeFileLocal :: FilePath -> IO ()
++removeFileLocal path = do
++  result <- tryIOError (removeFile path)
++  case result of
++    Left e | isDoesNotExistError e -> pure ()
++    Left e -> ioError e
++    Right () -> pure ()
++
++#if defined(openbsd_HOST_OS)
++
++protocolMagic :: String
++protocolMagic = "SXFTW1"
++
++frameHello, frameReady, frameOpenRead, frameOpenWrite, frameOpenReadWrite, frameOpenAppend, frameOpenOk, frameExists, frameExistsReply, frameRemove, frameOk, frameError :: Word8
++frameHello = 1
++frameReady = 2
++frameOpenRead = 10
++frameOpenWrite = 11
++frameOpenOk = 12
++frameExists = 13
++frameExistsReply = 14
++frameRemove = 15
++frameOk = 16
++frameOpenReadWrite = 17
++frameOpenAppend = 18
++frameError = 255
++
++ipcTimeoutMs :: Int
++ipcTimeoutMs = 30000
++
++workerInitialPromises :: [Promise]
++workerInitialPromises =
++  [Stdio, Rpath, Wpath, Cpath, Unix, Sendfd, Recvfd, Unveil, ProtExec]
++
++workerFinalPromises :: [Promise]
++workerFinalPromises =
++  [Stdio, Rpath, Wpath, Cpath, Unix, Sendfd, Recvfd]
++
++data FileWorker = FileWorker
++  { fwFd :: Fd,
++    fwLock :: MVar Bool,
++    fwRoot :: FilePath,
++    fwPid :: ProcessID
++  }
++
++{-# NOINLINE activeFileWorker #-}
++activeFileWorker :: IORef (Maybe FileWorker)
++activeFileWorker = unsafePerformIO (newIORef Nothing)
++
++tryCloseFd :: Fd -> IO ()
++tryCloseFd fd = do
++  _ <- tryIOError (closeFd fd)
++  pure ()
++
++showFd :: Fd -> String
++showFd (Fd fd) = show fd
++
++-- | Start the sandboxed file worker and install it as the active storage
++-- backend.  Returns the canonical file-store root for the server config.
++startFileWorker :: FilePath -> IO FilePath
++startFileWorker rootInput = do
++  existing <- readIORef activeFileWorker
++  case existing of
++    Just _ -> ioError (userError "file worker is already active")
++    Nothing -> pure ()
++  let normalizedInput = dropTrailingPathSeparator (normalise rootInput)
++  validateRootInput normalizedInput
++  createDirectoryIfMissing True normalizedInput
++  root <- canonicalizePath normalizedInput
++  validateCanonicalRoot root
++  unless (root == normalizedInput) $
++    ioError (userError "file worker: file-store path must be canonical and must not traverse symlinks")
++  (parentFd, childFd) <- Ipc.createSocketPair
++  let cleanupSockets = tryCloseFd parentFd >> tryCloseFd childFd
++  exe <-
++    ( do
++        Ipc.setSocketTimeouts parentFd ipcTimeoutMs ipcTimeoutMs
++        Ipc.setSocketTimeouts childFd 0 ipcTimeoutMs
++        execPath <- OpenBSD.getExecPath
++        unless (isAbsolute execPath) $
++          ioError (userError "file worker: executable path is not absolute")
++        pure execPath
++    )
++      `onException` cleanupSockets
++  lock <- newMVar True
++  pid <-
++    onException
++      ( Ipc.spawnPledged
++          workerInitialPromises
++          exe
++          [workerArg, showFd childFd, root]
++          childFd
++      )
++      cleanupSockets
++  let cleanupAfterSpawn = do
++        tryCloseFd parentFd
++        reapWorker pid
++  closeFd childFd `onException` cleanupAfterSpawn
++  ( do
++      Ipc.sendIpcMessage parentFd (Ipc.IpcMessage frameHello (B.pack protocolMagic) Nothing)
++      reply <- Ipc.recvIpcMessage parentFd
++      case reply of
++        Ipc.IpcMessage kind payload Nothing
++          | kind == frameReady && payload == B.pack protocolMagic -> do
++              let worker = FileWorker {fwFd = parentFd, fwLock = lock, fwRoot = root, fwPid = pid}
++              writeIORef activeFileWorker (Just worker)
++              pure root
++        Ipc.IpcMessage _ _ (Just stray) -> do
++          tryCloseFd stray
++          ioError (userError "file worker: handshake returned an unexpected descriptor")
++        _ -> ioError (userError "file worker: handshake failed")
++  ) `onException` cleanupAfterSpawn
++
++reapWorker :: ProcessID -> IO ()
++reapWorker pid = do
++  _ <- tryIOError (getProcessStatus True False pid)
++  pure ()
++
++tryReapWorker :: ProcessID -> IO ()
++tryReapWorker pid = do
++  _ <- tryIOError (getProcessStatus False False pid)
++  pure ()
++
++-- | Stop the active worker, if any, and close its IPC channel.
++stopFileWorker :: IO ()
++stopFileWorker = do
++  worker <- readIORef activeFileWorker
++  writeIORef activeFileWorker Nothing
++  case worker of
++    Nothing -> pure ()
++    Just FileWorker {fwFd, fwLock, fwPid} -> do
++      modifyMVar_ fwLock $ \alive -> do
++        when alive (tryCloseFd fwFd)
++        pure False
++      reapWorker fwPid
++
++workerRequest :: FileWorker -> Ipc.IpcMessage -> IO Ipc.IpcMessage
++workerRequest FileWorker {fwFd, fwLock, fwPid} message =
++  mask $ \restore -> do
++    alive <- takeMVar fwLock
++    if not alive
++      then do
++        putMVar fwLock False
++        ioError (userError "file worker is no longer available")
++      else do
++        result <-
++          restore
++            ( tryIOError $ do
++                Ipc.sendIpcMessage fwFd message
++                Ipc.recvIpcMessage fwFd
++            )
++            `onException` do
++              tryCloseFd fwFd
++              putMVar fwLock False
++              tryReapWorker fwPid
++        case result of
++          Right reply -> do
++            putMVar fwLock True
++            pure reply
++          Left e -> do
++            tryCloseFd fwFd
++            putMVar fwLock False
++            tryReapWorker fwPid
++            throwIO e
++
++withStorageFile :: FilePath -> IOMode -> (Handle -> IO a) -> IO a
++withStorageFile path mode action =
++  readIORef activeFileWorker >>= \case
++    Nothing -> withFile path mode action
++    Just worker -> do
++      handle <- openWorkerHandle worker path mode
++      action handle `finally` hClose handle
++
++openWorkerHandle :: FileWorker -> FilePath -> IOMode -> IO Handle
++openWorkerHandle worker path mode = do
++  relative <- relativeUnderRoot (fwRoot worker) path
++  let kind = case mode of
++        ReadMode -> frameOpenRead
++        WriteMode -> frameOpenWrite
++        ReadWriteMode -> frameOpenReadWrite
++        AppendMode -> frameOpenAppend
++  reply <- workerRequest worker (Ipc.IpcMessage kind (B.pack relative) Nothing)
++  case reply of
++    Ipc.IpcMessage rkind payload (Just fileFd)
++      | rkind == frameOpenOk && BS.null payload -> do
++          handle <- fdToHandle fileFd `onException` tryCloseFd fileFd
++          hSetBinaryMode handle True `onException` hClose handle
++          pure handle
++    Ipc.IpcMessage rkind payload Nothing
++      | rkind == frameError -> throwWorkerError payload
++    Ipc.IpcMessage _ _ (Just stray) -> tryCloseFd stray >> invalidReply
++    _ -> invalidReply
++  where
++    invalidReply = ioError (userError "file worker: unexpected open reply")
++
++storageFileExists :: FilePath -> IO Bool
++storageFileExists path =
++  readIORef activeFileWorker >>= \case
++    Nothing -> doesFileExist path
++    Just worker -> do
++      relative <- relativeUnderRoot (fwRoot worker) path
++      reply <- workerRequest worker (Ipc.IpcMessage frameExists (B.pack relative) Nothing)
++      case reply of
++        Ipc.IpcMessage kind payload Nothing
++          | kind == frameExistsReply ->
++              case BS.uncons payload of
++                Just (byte, rest) | BS.null rest && byte <= 1 -> pure (byte == 1)
++                _ -> invalidReply
++          | kind == frameError -> throwWorkerError payload
++        Ipc.IpcMessage _ _ (Just stray) -> tryCloseFd stray >> invalidReply
++        _ -> invalidReply
++  where
++    invalidReply = ioError (userError "file worker: unexpected exists reply")
++
++removeStorageFile :: FilePath -> IO ()
++removeStorageFile path =
++  readIORef activeFileWorker >>= \case
++    Nothing -> removeFileLocal path
++    Just worker -> do
++      relative <- relativeUnderRoot (fwRoot worker) path
++      reply <- workerRequest worker (Ipc.IpcMessage frameRemove (B.pack relative) Nothing)
++      case reply of
++        Ipc.IpcMessage kind payload Nothing
++          | kind == frameOk && BS.null payload -> pure ()
++          | kind == frameError -> throwWorkerError payload
++        Ipc.IpcMessage _ _ (Just stray) -> tryCloseFd stray >> invalidReply
++        _ -> invalidReply
++  where
++    invalidReply = ioError (userError "file worker: unexpected remove reply")
++
++throwWorkerError :: ByteString -> IO a
++throwWorkerError payload =
++  ioError (userError ("file worker: " <> B.unpack payload))
++
++relativeUnderRoot :: FilePath -> FilePath -> IO FilePath
++relativeUnderRoot root path = do
++  let root' = normalise root
++      path' = normalise path
++      relative = makeRelative root' path'
++  unless
++    ( isAbsolute root'
++        && isAbsolute path'
++        && isRelative relative
++        && relative /= "."
++        && validRelativePath relative
++        && normalise (root' </> relative) == path'
++    )
++    $ ioError (userError "file worker: path is outside the file store")
++  pure relative
++
++-- | Worker entry point.  Called only from the freshly executed helper
++-- process before any server state is opened.
++runFileWorker :: Int -> FilePath -> IO ()
++runFileWorker fdNumber rootInput = do
++  when (fdNumber < 3 || fdNumber > 1048576) $
++    ioError (userError "file worker: invalid descriptor")
++  validateRootInput rootInput
++  canonical <- canonicalizePath rootInput
++  when (canonical /= normalise rootInput) $
++    ioError (userError "file worker: file-store path is not canonical")
++  let root = canonical
++      ipcFd = Fd (fromIntegral fdNumber)
++  OpenBSD.setProcessTitle "xftp-server: file-worker"
++  rootFd <- openFd root ReadOnly (defaultFileFlags {directory = True, nofollow = True, cloexec = True})
++  OpenBSD.unveilAndLock [(root, [Read, Write, Create])]
++  OpenBSD.pledge workerFinalPromises
++  workerLoop ipcFd rootFd False `finally` tryCloseFd rootFd
++
++workerLoop :: Fd -> Fd -> Bool -> IO ()
++workerLoop ipcFd rootFd ready = do
++  incoming <- tryIOError (Ipc.recvIpcMessage ipcFd)
++  case incoming of
++    Left _ -> pure ()
++    Right (Ipc.IpcMessage kind payload maybeFd) ->
++      case maybeFd of
++        Just stray -> do
++          tryCloseFd stray
++          protocolFailure ipcFd "unexpected descriptor"
++        Nothing ->
++          case ready of
++            False
++              | kind == frameHello && payload == B.pack protocolMagic -> do
++                  Ipc.sendIpcMessage ipcFd (Ipc.IpcMessage frameReady (B.pack protocolMagic) Nothing)
++                  workerLoop ipcFd rootFd True
++            True
++              | kind == frameOpenRead -> do
++                  openRequest ipcFd rootFd payload ORRead
++                  workerLoop ipcFd rootFd True
++              | kind == frameOpenWrite -> do
++                  openRequest ipcFd rootFd payload ORWrite
++                  workerLoop ipcFd rootFd True
++              | kind == frameOpenReadWrite -> do
++                  openRequest ipcFd rootFd payload ORReadWrite
++                  workerLoop ipcFd rootFd True
++              | kind == frameOpenAppend -> do
++                  openRequest ipcFd rootFd payload ORAppend
++                  workerLoop ipcFd rootFd True
++              | kind == frameExists -> do
++                  existsRequest ipcFd rootFd payload
++                  workerLoop ipcFd rootFd True
++              | kind == frameRemove -> do
++                  removeRequest ipcFd rootFd payload
++                  workerLoop ipcFd rootFd True
++            _ -> protocolFailure ipcFd "unexpected worker frame"
++
++protocolFailure :: Fd -> String -> IO a
++protocolFailure ipcFd message = do
++  replyError ipcFd message
++  ioError (userError ("file worker: " <> message))
++
++data OpenRequestMode = ORRead | ORWrite | ORReadWrite | ORAppend
++
++openRequest :: Fd -> Fd -> ByteString -> OpenRequestMode -> IO ()
++openRequest ipcFd rootFd payload mode =
++  catchWorkerError
++    ( do
++        relative <- decodeWorkerPath payload
++        fileFd <- openWorkerFd rootFd relative mode
++        Ipc.sendIpcMessage ipcFd (Ipc.IpcMessage frameOpenOk BS.empty (Just fileFd))
++          `finally` tryCloseFd fileFd
++    )
++    (\message -> replyError ipcFd message)
++
++existsRequest :: Fd -> Fd -> ByteString -> IO ()
++existsRequest ipcFd rootFd payload =
++  catchWorkerError
++    ( do
++        relative <- decodeWorkerPath payload
++        exists <- checkExists rootFd relative
++        Ipc.sendIpcMessage
++          ipcFd
++          (Ipc.IpcMessage frameExistsReply (BS.singleton (if exists then 1 else 0)) Nothing)
++    )
++    (\message -> replyError ipcFd message)
++  where
++    checkExists root rel = do
++      result <- tryIOError (openWorkerFd root rel ORRead)
++      case result of
++        Left _ -> pure False
++        Right fd -> do
++          tryCloseFd fd
++          pure True
++
++removeRequest :: Fd -> Fd -> ByteString -> IO ()
++removeRequest ipcFd rootFd payload =
++  catchWorkerError
++    ( do
++        relative <- decodeWorkerPath payload
++        result <- tryIOError (withParentDirectory rootFd relative Ipc.unlinkAt)
++        case result of
++          Left e | isDoesNotExistError e -> pure ()
++          Left e -> ioError e
++          Right () -> pure ()
++        Ipc.sendIpcMessage ipcFd (Ipc.IpcMessage frameOk BS.empty Nothing)
++    )
++    (\message -> replyError ipcFd message)
++
++withParentDirectory :: Fd -> FilePath -> (Fd -> FilePath -> IO a) -> IO a
++withParentDirectory rootFd relative action =
++  case splitComponents relative of
++    [] -> ioError (userError "file worker: empty request path")
++    [name] -> action rootFd name
++    (name : rest) -> do
++      next <- openDirectoryAt rootFd name
++      go next rest `finally` tryCloseFd next
++  where
++    dirFlags = defaultFileFlags {directory = True, nofollow = True, cloexec = True}
++    openDirectoryAt dirFd name = openFdAt (Just dirFd) name ReadOnly dirFlags
++    go _ [] = ioError (userError "file worker: empty request path")
++    go dirFd [name] = action dirFd name
++    go dirFd (name : rest) = do
++      next <- openDirectoryAt dirFd name
++      go next rest `finally` tryCloseFd next
++
++openWorkerFd :: Fd -> FilePath -> OpenRequestMode -> IO Fd
++openWorkerFd rootFd relative mode = do
++  let baseFlags = defaultFileFlags {nofollow = True, cloexec = True}
++      (openMode, flags) = case mode of
++        ORRead -> (ReadOnly, baseFlags)
++        ORWrite -> (WriteOnly, baseFlags {creat = Just 0o600, trunc = True})
++        ORReadWrite -> (ReadWrite, baseFlags {creat = Just 0o600})
++        ORAppend -> (WriteOnly, baseFlags {creat = Just 0o600, append = True})
++  fileFd <- openRelative rootFd relative openMode flags
++  status <- getFdStatus fileFd `onException` tryCloseFd fileFd
++  unless (isRegularFile status) $ do
++    tryCloseFd fileFd
++    ioError (userError "file worker: target is not a regular file")
++  pure fileFd
++
++openRelative :: Fd -> FilePath -> OpenMode -> OpenFileFlags -> IO Fd
++openRelative rootFd relative mode flags =
++  case splitComponents relative of
++    [] -> ioError (userError "file worker: empty request path")
++    [name] -> openFdAt (Just rootFd) name mode flags
++    (name : rest) -> do
++      next <- openDirectoryAt rootFd name
++      go next rest `finally` tryCloseFd next
++  where
++    dirFlags = defaultFileFlags {directory = True, nofollow = True, cloexec = True}
++    openDirectoryAt dirFd name = openFdAt (Just dirFd) name ReadOnly dirFlags
++    go _ [] = ioError (userError "file worker: empty request path")
++    go dirFd [name] = openFdAt (Just dirFd) name mode flags
++    go dirFd (name : rest) = do
++      next <- openDirectoryAt dirFd name
++      go next rest `finally` tryCloseFd next
++
++decodeWorkerPath :: ByteString -> IO FilePath
++decodeWorkerPath payload = do
++  let path = B.unpack payload
++  unless (validRelativePath path) $
++    ioError (userError "file worker: invalid request path")
++  pure path
++
++catchWorkerError :: IO () -> (String -> IO ()) -> IO ()
++catchWorkerError action handler = do
++  result <- tryIOError action
++  case result of
++    Left e -> handler (show e)
++    Right () -> pure ()
++
++replyError :: Fd -> String -> IO ()
++replyError fd message =
++  Ipc.sendIpcMessage
++    fd
++    (Ipc.IpcMessage frameError (B.pack (take 512 (map printable message))) Nothing)
++  where
++    printable c = if c >= ' ' && c < '\DEL' then c else '?'
++
++#else
++
++data FileWorker = FileWorker
++
++startFileWorker :: FilePath -> IO FilePath
++startFileWorker _ =
++  ioError (userError "OpenBSD privilege separation is only available on OpenBSD")
++
++stopFileWorker :: IO ()
++stopFileWorker = pure ()
++
++withStorageFile :: FilePath -> IOMode -> (Handle -> IO a) -> IO a
++withStorageFile path mode action = withFile path mode action
++
++storageFileExists :: FilePath -> IO Bool
++storageFileExists = doesFileExist
++
++removeStorageFile :: FilePath -> IO ()
++removeStorageFile = removeFileLocal
++
++runFileWorker :: Int -> FilePath -> IO ()
++runFileWorker _ _ =
++  ioError (userError "OpenBSD privilege separation is only available on OpenBSD")
++
++#endif

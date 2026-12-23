@@ -1,10 +1,37 @@
 Keep libbbs memory loops from being lowered to libc builtins.
 
+Include the optional privilege-separation module in both library builds and
+depend on the pinned openbsd package and unix only on OpenBSD.
+
 Index: simplexmq.cabal
 --- simplexmq.cabal.orig
 +++ simplexmq.cabal
-@@ -349,3 +349,3 @@ library
+@@ -334,6 +334,7 @@
+               Simplex.Messaging.Server.QueueStore.Postgres
+               Simplex.Messaging.Server.QueueStore.Postgres.Migrations
+   other-modules:
++      Simplex.FileTransfer.Server.Privsep
+       Paths_simplexmq
+   hs-source-dirs:
+       src
+@@ -347,7 +348,7 @@
+       cbits/libbbs/include
+       cbits/libbbs/src
    -- libsecp256k1's only -D flag enables its recovery module: every other setting has an #ifndef default that matches the checked-in tables
 -  cc-options: -D__BLST_PORTABLE__ -DENABLE_MODULE_RECOVERY=1
 +  cc-options: -D__BLST_PORTABLE__ -DENABLE_MODULE_RECOVERY=1 -fno-builtin
    if flag(commoncrypto)
+     cc-options: -DBBS_CRYPTO_CC
+     frameworks: Security
+@@ -459,6 +460,11 @@
+         case-insensitive ==1.2.*
+       , crypton-x509-system ==1.10.*
+
++  if os(openbsd)
++    build-depends:
++        openbsd ==3.0.*
++      , unix >=2.8 && <2.9
++
+ executable ntf-server
+   if flag(client_library)
+       buildable: False

@@ -1,0 +1,29 @@
+Re-export the bounded IPC and native spawn module from the umbrella module.
+
+Index: src/System/OpenBSD.hs
+--- src/System/OpenBSD.hs.orig
++++ src/System/OpenBSD.hs
+@@ -33,6 +33,9 @@
+ * 'System.OpenBSD.Authentication': password hashing and key
+   derivation.
+
++* 'System.OpenBSD.Ipc': bounded Unix-domain framing and descriptor
++  passing for privilege-separated helpers.
++
+ These mechanisms restrict different dimensions of process authority
+ (system calls, filesystem access, and credentials respectively) and
+ are normally complementary; a typical OpenBSD daemon uses several
+@@ -83,11 +86,13 @@
+     module System.OpenBSD.Rtable,
+     module System.OpenBSD.Memory,
+     module System.OpenBSD.Authentication,
++    module System.OpenBSD.Ipc,
+ ) where
+
+ import System.OpenBSD.Authentication
+ import System.OpenBSD.Chroot
+ import System.OpenBSD.Credentials
++import System.OpenBSD.Ipc
+ import System.OpenBSD.Memory
+ import System.OpenBSD.Pledge
+ import System.OpenBSD.Privileges

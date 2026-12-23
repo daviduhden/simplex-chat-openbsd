@@ -14,3 +14,7 @@ package *
   extra-include-dirs: /usr/local/include
   extra-lib-dirs: /usr/local/lib
   ghc-options: -optP-Wno-expansion-to-defined
+
+-- Use the OpenBSD 8.0 typed pledge inventory (excludes legacy exec/error).
+package openbsd
+  flags: +openbsd80

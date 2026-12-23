@@ -4,18 +4,53 @@ SomeException inside it turned its timeout into FILE_IO and swallowed
 ThreadKilled too. HTTP2Error still maps to TIMEOUT, and IOException
 still maps to FILE_IO.
 
+Route chunk file writes and digest reads through the optional XFTP privilege
+separation storage wrapper and force the digest before closing the handle.
+
 Index: src/Simplex/FileTransfer/Transport.hs
 --- src/Simplex/FileTransfer/Transport.hs.orig
 +++ src/Simplex/FileTransfer/Transport.hs
-@@ -67,3 +67,3 @@ import Simplex.Messaging.Transport (ALPN
+@@ -59,16 +59,17 @@
+ import qualified Simplex.Messaging.Crypto as C
+ import qualified Simplex.Messaging.Crypto.Lazy as LC
+ import Simplex.Messaging.Crypto.Entitlement (EntitlementProof)
++import qualified Simplex.FileTransfer.Server.Privsep as Privsep
+ import Simplex.Messaging.Encoding
+ import Simplex.Messaging.Encoding.String
+ import Simplex.Messaging.Parsers
+ import Simplex.Messaging.Protocol (BlockingInfo, CommandError)
+ import Simplex.Messaging.Transport (ALPN, CertChainPubKey, ServiceCredentials, SessionId, THandle (..), THandleParams (..), TransportError (..), TransportPeer (..))
  import Simplex.Messaging.Transport.HTTP2.File
 -import Simplex.Messaging.Util (bshow, isAsyncCancellation, tshow, (<$?>), (<$$>))
 +import Simplex.Messaging.Util (bshow, tshow, (<$?>), (<$$>))
  import Simplex.Messaging.Version
-@@ -201,3 +201,5 @@ receiveFile getBody chunk = ExceptT $ ru
+ import Simplex.Messaging.Version.Internal
+-import System.IO (Handle, IOMode (..), withFile)
++import System.IO (Handle, IOMode (..))
+
+ data XFTPRcvChunkSpec = XFTPRcvChunkSpec
+   { filePath :: FilePath,
+@@ -199,7 +200,9 @@
+     receive h sz = hReceiveFile getBody h sz >>= \sz' -> pure $ if sz' == 0 then Right () else Left SIZE
+     handlers =
        [ E.Handler $ \(e :: HTTP2Error) -> logWarn (err e) $> Left TIMEOUT,
 -        E.Handler $ \(e :: E.SomeException) -> if isAsyncCancellation e then E.throwIO e else logError (err e) $> Left FILE_IO
 +        -- Let timeout and cancellation reach their owners. Catching
 +        -- SomeException here turns the server's receive timeout into FILE_IO.
 +        E.Handler $ \(e :: E.IOException) -> logError (err e) $> Left FILE_IO
        ]
+     err e = "receiveFile error: " <> tshow e
+
+@@ -238,8 +241,10 @@
+
+ receiveFile_ :: (Handle -> Word32 -> IO (Either XFTPErrorType ())) -> XFTPRcvChunkSpec -> ExceptT XFTPErrorType IO ()
+ receiveFile_ receive XFTPRcvChunkSpec {filePath, chunkSize, chunkDigest} = do
+-  ExceptT $ withFile filePath WriteMode (`receive` chunkSize)
+-  digest' <- liftIO $ LC.sha256Hash <$> LB.readFile filePath
++  ExceptT $ Privsep.withStorageFile filePath WriteMode (`receive` chunkSize)
++  digest' <- liftIO $ Privsep.withStorageFile filePath ReadMode $ \h -> do
++    bytes <- LB.hGetContents h
++    E.evaluate (LC.sha256Hash bytes)
+   when (digest' /= chunkDigest) $ throwE DIGEST
+
+ data XFTPErrorType

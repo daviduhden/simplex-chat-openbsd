@@ -1,0 +1,15 @@
+Use the OpenBSD header that actually declares initgroups(3) for the FFI
+prototype check.
+
+Index: src/System/OpenBSD/Internal.hs
+--- src/System/OpenBSD/Internal.hs.orig
++++ src/System/OpenBSD/Internal.hs
+@@ -96,7 +96,7 @@
+ foreign import ccall unsafe "unistd.h getresgid"
+     c_getresgid :: Ptr CGid -> Ptr CGid -> Ptr CGid -> IO CInt
+
+-foreign import ccall unsafe "grp.h initgroups"
++foreign import ccall unsafe "unistd.h initgroups"
+     c_initgroups :: CString -> CGid -> IO CInt
+
+ foreign import ccall unsafe "unistd.h chroot"
