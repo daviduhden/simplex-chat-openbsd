@@ -71,12 +71,17 @@ local packages kept from the tagged source:
 - `cabal-install-solver` 3.16.1.0
 - `cabal-install` 3.16.1.0
 
-The adaption keeps Hackage versions, revisions, flags, and SHA-256 digests
+The adaptation keeps Hackage versions, revisions, flags, and SHA-256 digests
 pinned. `patches/cabal-install/common/patch-cabal-install_cabal` and
 `patch-cabal-install-solver_cabal` raise the `base <4.22` bounds to `<4.23` so
-GHC 9.14.2 can build them. `patch-bootstrap_bootstrap_py` changes Hackage URLs
-from HTTP to HTTPS; because all inputs are prepopulated and hash-checked, no
-network request is made during the build.
+GHC 9.14.2 can build them; `patch-cabal-install_cabal` also adapts the
+semaphore-compat bound to the 2.0 API. `patch-semaphore_compat_v2` updates the
+job-control and project-building call sites for semaphore-compat 2.0, and
+`patch-bootstrap_bootstrap_py_ghc914` relaxes and asserts the HTTP 4000.4.1
+base/time bounds while building the prepopulated bootstrap inputs.
+`patch-bootstrap_bootstrap_py` changes Hackage URLs from HTTP to HTTPS; because
+all inputs are prepopulated and hash-checked, no network request is made
+during the build.
 
 ## Bootstrap command flow
 
@@ -88,9 +93,10 @@ bootstrap-toolchain.sh
 build-ghc.sh
   -> check ghc --numeric-version == 9.10.3
   -> ./configure ... (OpenBSD port flags)
-  -> python3 hadrian/bootstrap/bootstrap.py --no-archive -w $(command -v ghc)
+  -> python3 hadrian/bootstrap/bootstrap.py --no-archive -w $(command -v ghc) \
+         -d hadrian/bootstrap/plan-bootstrap-<ghc-bootstrap>.json
   -> _build/bin/hadrian --docs=none --flavour=release ... binary-dist-dir
-  -> install bindist bin/ and lib/ into TOOLCHAIN_PREFIX
+  -> install bindist bin/, lib/, and available share/, docs/, man/ into TOOLCHAIN_PREFIX
 
 build-cabal.sh
   -> python3 bootstrap/bootstrap.py -w PREFIX/bin/ghc -d bootstrap/openbsd.json
@@ -101,4 +107,6 @@ The bootstrap compiler is never copied into `TOOLCHAIN_PREFIX`; only the built
 GHC 9.14.2 and cabal-install 3.16.1.0 executables and libraries are installed
 there. `build-ghc.sh` validates the target marker and installs under a prefix
 lock; `build-cabal.sh` verifies GHC before compiling and validates cabal only
-after installation.
+after installation. Both scripts clean staging and locks on failure and write
+the prepared metadata and validation marker atomically. The 13 toolchain
+patches (eight GHC and five cabal-install) replay with zero fuzz and offset.

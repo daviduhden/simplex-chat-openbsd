@@ -12,15 +12,26 @@ Contributors are responsible for ensuring that their changes work as intended an
 
 Read [AGENTS.md](AGENTS.md), [README.md](README.md), and the relevant guides under [docs/](docs/):
 
+- [docs/architecture.md](docs/architecture.md) describes the pipeline,
+  variants, trust boundaries, and platform matrix.
 - [docs/audit.md](docs/audit.md) summarizes the design decisions and
   remaining native validation.
 - [docs/toolchain.md](docs/toolchain.md), [docs/bootstrap.md](docs/bootstrap.md),
   and [docs/reproducibility.md](docs/reproducibility.md) describe the private
-  GHC and cabal-install build, pinned inputs, and offline replay.
+  GHC and cabal-install build, pinned inputs, offline cache, and replay.
 - [docs/openbsd-patches.md](docs/openbsd-patches.md) describes how the GHC,
   cabal-install, and SimpleX patch series are maintained.
 - [docs/services.md](docs/services.md) documents service setup, PostgreSQL
-  storage, migrations, backups, and the OpenBSD pledge/unveil policy.
+  storage, migrations, backups, resource limits, and the OpenBSD pledge/unveil
+  policy.
+- [docs/privilege-separation.md](docs/privilege-separation.md) documents the
+  per-executable sandbox matrix, the pinned `haskell-openbsd` bindings, and
+  the experimental XFTP file-worker separation.
+- [docs/native-validation.md](docs/native-validation.md) is the disposable
+  OpenBSD validation runbook for amd64 and operator-provided arm64 hosts.
+- [docs/release.md](docs/release.md) is the version, refresh, workflow, and
+  publication checklist; [docs/packaging.md](docs/packaging.md) documents
+  artifact layout and experimental `pkg_create` packaging.
 - [docs/security.md](docs/security.md) documents the security policy,
   advisory workflow, dependency handling, and GitHub security settings.
 
@@ -50,6 +61,8 @@ Run the static validation and its unit tests before committing:
 
 ```sh
 sh scripts/check-static.sh
+perl scripts/check-manifests.pl
+perl tests/run-tests.pl
 ```
 
 When `shellcheck` and `actionlint` are available, also run:
@@ -57,6 +70,8 @@ When `shellcheck` and `actionlint` are available, also run:
 ```sh
 STRICT_TOOLS=1 sh scripts/check-static.sh
 ```
+
+On OpenBSD, also validate manuals with `mandoc -T lint -W warning man/*.1`.
 
 The static checks cover shell and Perl syntax, manifest consistency, script
 regressions, and workflow properties. Keep new scripts and workflows covered
@@ -68,11 +83,18 @@ not commit patch offsets or fuzz; replay must complete with zero fuzz and zero
 offset for both SQLite and PostgreSQL profiles:
 
 ```sh
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
 SOURCE_OFFLINE=1 perl scripts/prepare-sources.pl chat "$work/chat" /path/to/cache sqlite
 SOURCE_OFFLINE=1 perl scripts/prepare-sources.pl mq "$work/mq" /path/to/cache sqlite
 SOURCE_OFFLINE=1 perl scripts/prepare-sources.pl chat "$work/chat-pg" /path/to/cache postgresql
 SOURCE_OFFLINE=1 perl scripts/prepare-sources.pl mq "$work/mq-pg" /path/to/cache postgresql
 ```
+
+The cache contains files named by their SHA-256 digest. A normal SimpleX
+build with `SIMPLEX_OFFLINE=1` also requires `SIMPLEX_CABAL_CACHE` to point at a
+prepopulated Cabal directory containing the index and package/store cache and
+`SIMPLEX_SOURCE_CACHE` to point at the digest-addressed source archive cache.
 
 For toolchain changes, replay the pinned toolchain sources and bootstrap plan
 with `SOURCE_OFFLINE=1 perl scripts/prepare-toolchain.pl` as described in
@@ -94,8 +116,10 @@ the manuals and guides when changing commands, options, storage backends,
 services, or sandbox paths, and keep the PostgreSQL and SQLite behavior
 documented separately where they differ.
 
-Preserve upstream notices and review the license obligations for vendored
-libraries and resolved Cabal dependencies before redistributing artifacts. Do
-not commit generated files, build outputs, caches, temporary logs, secrets,
+Preserve upstream notices and the root BSD-3-Clause `LICENSE` in artifacts,
+and review the license obligations for vendored libraries and resolved Cabal
+dependencies before redistributing artifacts. Update the artifact allowlists
+and documentation when adding scripts, documentation, or runtime files. Do not
+commit generated files, build outputs, caches, temporary logs, secrets,
 private keys, credentials, database dumps, or other unrelated artifacts.
 Review `git status` and the staged diff before committing.

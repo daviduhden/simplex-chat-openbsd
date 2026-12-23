@@ -14,10 +14,13 @@ Install the official package matching the OpenBSD release, including with
 `sqlcipher` package because the upstream standalone agent library retains its
 SQLCipher dependency; inspect the `*.ldd` reports for the actual runtime
 libraries. To run a local PostgreSQL server, also install
-`postgresql-server` and `postgresql-contrib`; the SMP schema uses the
-`pgcrypto` extension. Do not mix binaries from different backend or channel
-directories on the same system without updating their configuration and
-service files together.
+`postgresql-server` and, when using the SMP or Chat PostgreSQL schemas,
+`postgresql-contrib` for the `pgcrypto` extension. The pinned XFTP file
+metadata schema does not call `pgcrypto`; the SMP queue schema and the Chat
+agent schema use `public.digest` and require the extension to be created in
+those databases by an administrator. Do not mix binaries from different
+backend or channel directories on the same system without updating their
+configuration and service files together.
 
 ## Install in a user-owned directory
 
@@ -70,8 +73,7 @@ doas install -d -m 755 /etc/simplex /var/simplex
 doas install -d -m 700 -o _simplexsmp -g _simplexsmp \
     /etc/simplex/smp-server /var/simplex/smp-server
 doas install -d -m 700 -o _simplexxftp -g _simplexxftp \
-    /etc/simplex/xftp-server /var/simplex/xftp-server \
-    /var/simplex/xftp-server/files
+    /etc/simplex/xftp-server /var/simplex/xftp-server /var/simplex/xftp-files
 ```
 
 Initialize each instance once as its service account. Replace the example
@@ -80,7 +82,7 @@ private.
 
 ```ksh
 doas -u _simplexsmp /bin/ksh -c 'umask 077; exec /usr/local/bin/smp-server init -n smp.example.org'
-doas -u _simplexxftp /bin/ksh -c 'umask 077; exec /usr/local/bin/xftp-server init -n xftp.example.org --path /var/simplex/xftp-server/files --quota 100gb'
+doas -u _simplexxftp /bin/ksh -c 'umask 077; exec /usr/local/bin/xftp-server init -n xftp.example.org --path /var/simplex/xftp-files --quota 100gb'
 ```
 
 Configure unprivileged ports before starting the services. In
@@ -119,13 +121,59 @@ system. Monitor inodes, memory, descriptors, and log growth as well.
 Check each log format before rotating or truncating it. Stop the service
 cleanly before rotating any state log that it keeps open.
 
+## Resource limits, RTS options, and log rotation
+
+The service accounts should run under a measured login class rather than the
+default login class when serving public traffic. A starting point for a small
+1 vCPU / 1 GB host is a login class whose `datasize-cur` and `openfiles-cur`
+limits cover the selected RTS heap and connection count; verify the actual
+peak before tightening. Add a class to `/etc/login.conf`, rebuild the login
+database with `cap_mkdb /etc/login.conf`, and assign it to each service account
+with `usermod -L` (or the equivalent account procedure for the target
+channel). For example:
+
+```text
+simplexsmp|SimpleX SMP relay:        :datasize-cur=768M:datasize-max=768M:        :openfiles-cur=1024:openfiles-max=4096:        :maxproc-cur=256:maxproc-max=512:
+
+simplexxftp|SimpleX XFTP relay:        :datasize-cur=768M:datasize-max=768M:        :openfiles-cur=4096:openfiles-max=8192:        :maxproc-cur=512:maxproc-max=1024:
+```
+
+The GHC runtime is compiled with the threaded RTS. Use `+RTS ... -RTS` in the
+service command only after measuring the workload:
+
+- Small guest (1 vCPU, 1 GB): start with `-N1 -A4m` to keep one capability and
+  a modest nursery, then check RSS, GC pauses, descriptor counts, and XFTP
+  transfer concurrency. A larger nursery reduces GC frequency but consumes
+  memory; do not raise heap limits beyond the login-class datasize bound.
+- Larger guest (2 or more vCPUs, several GB): start with `-N2 -A8m` and scale
+  `-N` only after confirming CPU parallelism and memory headroom. The servers
+  keep bounded network and transfer queues; keep upstream connection,
+  expiration, and quota settings enabled and monitor the logs before changing
+  them.
+
+The supplied `rc.d` scripts log through syslog at `daemon.info`. If optional
+file logs are enabled, rotate them with `newsyslog(8)` only after checking the
+format and stopping a service if it holds the file open; state/store logs must
+not be truncated while a server is running. A typical newsyslog entry for an
+optional SMP statistics file is shown below; verify the path and owner against
+the actual INI configuration before use:
+
+```text
+/var/simplex/smp-server/smp-server-stats.log _simplexsmp:_simplexsmp 640 7 1000 * Z
+```
+
+Monitor disk usage, inodes, descriptors, RSS, and log growth. Keep the XFTP
+file store on a separate filesystem when possible and leave headroom for
+incomplete transfers and metadata. Stop the service cleanly before upgrading
+or rotating any state log it keeps open.
+
 ## PostgreSQL storage
 
 The PostgreSQL variant lets Chat store its chat and agent databases in
 PostgreSQL instead of SQLCipher files. The standalone SMP and XFTP servers in
 that variant keep memory and store-log storage and can select PostgreSQL for
-file metadata storage with `store_files = database` (or the corresponding
-server setting). SMP PostgreSQL queue/message storage requires both
+file metadata storage with `store_files = database`. SMP PostgreSQL
+queue/message storage requires both
 `store_queues = database` and `store_messages = database` together; upstream
 rejects mixing database storage with memory or journal storage. The sandbox
 selects PostgreSQL socket/TLS paths when either `store_queues` or
@@ -152,10 +200,12 @@ using the configured host and port in `db_connection`; the server does not
 reveal the whole socket directory.
 
 Create the roles, databases, and empty schemas as the database administrator
-before the first service start. The default schemas can also be changed in
-each server's configuration. The SMP server schema functions require the
-`pgcrypto` extension provided by `postgresql-contrib`; the example also
-enables it in the XFTP database.
+before the first service start; do not rely on the server role for extension
+creation. The default schemas can also be changed in each server's
+configuration. The SMP server schema functions require the `pgcrypto`
+extension from `postgresql-contrib`; the pinned XFTP schema does not use it,
+while the Chat agent schema uses `public.digest` and should also have it
+installed in the Chat database.
 
 ```sql
 CREATE ROLE smp LOGIN PASSWORD 'replace-me';
@@ -167,11 +217,12 @@ CREATE SCHEMA smp_server AUTHORIZATION smp;
 CREATE ROLE xftp LOGIN PASSWORD 'replace-me';
 CREATE DATABASE xftp_server_store OWNER xftp;
 \connect xftp_server_store
-CREATE EXTENSION pgcrypto;
 CREATE SCHEMA xftp_server AUTHORIZATION xftp;
 
 CREATE ROLE simplex LOGIN PASSWORD 'replace-me';
 CREATE DATABASE simplex_v1 OWNER simplex;
+\connect simplex_v1
+CREATE EXTENSION pgcrypto;
 ```
 
 Grant only the privileges each role needs. Do not grant superuser or
@@ -193,7 +244,7 @@ libpq service files under the sandbox; service files (`service=` or
 [STORE_LOG]
 store_queues = database
 store_messages = database
-db_connection = postgresql://smp@/smp_server_store
+db_connection = host=/tmp port=5432 dbname=smp_server_store user=smp passfile=/etc/simplex/smp-server/pgpass
 db_schema = smp_server
 db_pool_size = 10
 # db_store_log = off
@@ -203,22 +254,25 @@ db_pool_size = 10
 # file-server.ini
 [STORE_LOG]
 store_files = database
-db_connection = postgresql://xftp@/xftp_server_store
+db_connection = host=/tmp port=5432 dbname=xftp_server_store user=xftp passfile=/etc/simplex/xftp-server/pgpass
 db_schema = xftp_server
 db_pool_size = 10
 # db_store_log = off
 ```
 
-The default connection strings use a local Unix-domain socket in `/tmp`. For a
-local TCP connection use a host such as `127.0.0.1:5432` in the
-`postgresql://` URI or keyword connection string. For a remote PostgreSQL
-server, enable TLS in PostgreSQL, set `sslmode=verify-full`, and supply
+The example connection strings use the local Unix-domain socket in `/tmp` and
+a mode-0600 libpq password file owned by the service account. A local
+`peer`/trust rule can omit the password only if the PostgreSQL cluster's
+`pg_hba.conf` is intentionally configured for that socket policy; under
+`scram-sha-256` provide a password directly or through `passfile` (avoid
+putting passwords in commands or logs). The sandboxed server is allowed to
+read only the configured passfile path. For a local TCP connection use a host
+such as `127.0.0.1:5432` in the URI or keyword connection string; using a
+TCP host does not request the `unix` promise. For a remote PostgreSQL server,
+enable TLS in PostgreSQL, set `sslmode=verify-full`, and supply
 `sslrootcert=/etc/ssl/cert.pem` or the application CA file, plus `sslcert` and
 `sslkey` if client certificate authentication is configured. Percent-encode
-special characters in the URI user or password. Alternatively put a password
-in a `passfile` such as `/etc/simplex/smp-server/pgpass` with mode 0600 and
-add `passfile=...` to the connection string; the configured path is revealed
-read-only to the sandboxed server.
+special characters in URI user/password values.
 
 The server schema migrations are applied by the server. For unattended
 service starts the provided `rc.d` scripts pass `--confirm-migrations up`,
@@ -312,7 +366,9 @@ storage modes do not request `unix` or any PostgreSQL paths. For SMP,
 PostgreSQL sandbox mode applies when either `store_queues` or `store_messages`
 is `database`; for XFTP it applies when `store_files` is `database`.
 
-The `exec`, `error`, `proc`, and `prot_exec` promises are not used. `init`,
+The default server parent does not use `exec`, `error`, `proc`, or
+`prot_exec`; the optional XFTP file worker uses a transient `prot_exec`
+startup promise for the dynamic loader and drops it before serving. `init`,
 `cert`, `delete`, and database import/export/delete commands are not
 sandboxed because they create files, invoke `openssl`, or perform
 administrative database work. The provided `rc.d` scripts pass
@@ -321,8 +377,27 @@ forward migrations and refuse downgrades; back up the database before
 restarting after an upgrade. The flag is accepted by the CLI in both variants
 and has no effect when PostgreSQL storage is not selected.
 
-Empty sandbox paths, paths containing NUL bytes, canonical root (`/`) rules,
-and invalid sandbox permissions reject startup instead of widening access.
+The shared sandbox uses the pinned `haskell-openbsd` typed bindings; the
+`xftp_server` service keeps direct file-store access by default. Setting
+`SIMPLEX_PRIVSEP=1` in the service environment enables the experimental
+file-store worker: the parent replaces its file-store unveil rule with
+`unix`, `sendfd`, and `recvfd` promises, and a freshly executed worker
+(`xftp-server: file-worker`) owns only the canonical absolute `[FILES] path`
+root with its own `unveil` lock and pledge set. The configured path must be
+absolute, canonical, free of symlink traversal, and separate from every other
+unveiled path (including the configuration, log/state, static, web, and
+PostgreSQL paths); overlapping paths reject startup instead of granting the
+parent access through a parent directory. The worker has no `exec` or `error`
+serving promise, uses `SCM_RIGHTS` descriptor passing, and fails closed if the
+channel or path checks fail. Do not enable this mode for production until the
+native checks in [native-validation.md](native-validation.md) pass.
+
+Empty sandbox paths, paths containing NUL/CR/LF bytes, canonical root (`/`)
+rules, invalid sandbox permissions, non-decimal or out-of-range PostgreSQL
+ports, and Unix socket hosts containing control characters or `.`/`..`
+components reject startup instead of widening access. Unveil permissions are
+limited to `r`, `w`, and `c`; `x` is rejected because no execution promise is
+requested.
 If a `start` fails with a permissions error, check that
 the configured directories exist, are real directories or symlinks with
 accessible targets, and are owned by the service account, and check that the
@@ -331,7 +406,12 @@ accessible to the service account. Check the syslog output for the path
 involved. Do not work around a failure by adding broad promises or removing
 the sandbox; report the missing path or operation for native review. These
 restrictions have been validated statically and still need native OpenBSD
-startup, reload, transfer, PostgreSQL connection, and shutdown tests.
+startup, reload, transfer, PostgreSQL connection, and shutdown tests. The
+configuration directory is revealed read-only as a whole; keep the offline CA
+key out of it after initialization unless it is temporarily needed for the
+documented `cert` procedure. See
+[privilege-separation.md](privilege-separation.md) for the per-executable
+phase/promise/path matrix.
 
 ## Upgrade and uninstall
 

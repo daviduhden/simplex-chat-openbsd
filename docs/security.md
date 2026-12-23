@@ -55,8 +55,15 @@ by reviewing upstream advisories and release notes, updating the affected
 and replaying the source preparation for every affected profile and backend.
 
 A committed freeze/index lock for Cabal resolution remains future work.
-Until then, artifact source bundles record the downloaded Hackage tarballs and
-per-profile `SHA256SUMS` manifests, and `scripts/publish.pl` validates them.
+Artifact source bundles record the downloaded Hackage tarballs and
+per-profile `SHA256SUMS` manifests, and `scripts/publish.pl` validates them
+along with the digest-addressed download cache and a generated CycloneDX 1.4
+SBOM. The `haskell-openbsd` binding package is pinned by full commit and
+SHA-256 in both profiles, patched identically in both profiles, and shipped
+with its BSD-3-Clause notice in the runtime license metadata. Offline builds
+require operator-supplied prepopulated Cabal and source-archive caches via
+`SIMPLEX_CABAL_CACHE` and `SIMPLEX_SOURCE_CACHE`; see
+[reproducibility.md](reproducibility.md) and [release.md](release.md).
 
 ### Dependabot
 
@@ -89,9 +96,13 @@ tags.
 The dependency graph for this repository recognizes GitHub Actions references
 in workflows. It does not represent the Haskell/Cabal dependencies, so an
 exported SPDX SBOM from the graph would be incomplete and must not be treated
-as a full software bill of materials. No fake or partial SBOM is added to the
-repository. A future full SBOM should be generated from the resolved Cabal
-plans during native builds and reviewed for completeness.
+as a full software bill of materials. Each native variant now includes a
+generated CycloneDX 1.4 JSON inventory (`share/simplex/sbom.cdx.json`) derived
+from the pinned manifests for its backend and the resolved Cabal plans;
+`scripts/publish.pl` verifies its content and copies. This generated inventory
+is provenance evidence, not a legal review or independent build attestation,
+and Hackage resolution still needs a committed freeze/index lock for complete
+reproducibility.
 
 Dependency review applies to pull requests that change supported manifests and
 the dependency-review action is designed to run on `pull_request` events.
@@ -137,7 +148,7 @@ enabled remotely. Secret scanning alerts are reviewed under **Security and
 quality -> Secret scanning**; rotate exposed credentials first, then remove
 them from the working tree and follow the provider's guidance. Do not rewrite
 Git history or delete security alerts as part of routine cleanup. No secret
-scanning alerts were present at audit time.
+scanning alerts were reported at the December 2026 check.
 
 `.gitignore` excludes local environment files, common private key/certificate
 stores, and logs. If a future workflow requires credentials, store them in
@@ -168,7 +179,12 @@ automatic triggers. The workflows must keep:
 - untrusted inputs passed through environment variables, not interpolated into
   shell or Perl source;
 - no secrets exposed to fork code or untrusted inputs, and no use of
-  `pull_request_target` or `workflow_run`.
+  `pull_request_target` or `workflow_run`;
+- runtime/source artifact allowlists, checksums, SBOMs, source download
+  caches, version reports, and backend linkage invariants validated before
+  publication; and
+- signal-safe cleanup, atomic metadata writes, and private staging/lock
+  handling in the build and packaging scripts.
 
 `tests/run-tests.pl` enforces the manual-only trigger, SHA pinning, same-line
 version comments, minimal top-level and publish-job permissions, disabled

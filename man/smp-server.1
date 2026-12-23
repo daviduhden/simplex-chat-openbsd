@@ -1,4 +1,4 @@
-.Dd December 15, 2026
+.Dd December 23, 2026
 .Dt SMP-SERVER 1
 .Os
 .Sh NAME
@@ -14,6 +14,7 @@
 .Op Ar options
 .Nm
 .Cm start
+.Op Fl -confirm-migrations Ar direction
 .Op Ar options
 .Nm
 .Cm cert
@@ -52,11 +53,23 @@ The generated configuration lists 5223 and 443.
 Read the configuration and run the server in the foreground.
 In the PostgreSQL variant, the server applies database schema migrations when
 starting with the database storage modes.
+The
+.Fl -confirm-migrations
+option accepts
+.Ar up
+or
+.Ar down .
+.Ar up
+applies pending forward migrations and refuses downgrades;
+.Ar down
+also permits downgrade migrations and must only be used after verifying a
+backup and binary compatibility.
+Without the option, the server asks for confirmation interactively.
 The provided
 .Cm smp_server
 service script passes
 .Fl -confirm-migrations Ar up
-to allow forward migrations without console prompts and to refuse downgrades.
+so unattended starts apply forward migrations and refuse downgrades.
 Take a database backup before restarting an upgraded server.
 .It Cm cert
 Generate replacement online TLS server credentials using the server CA.
@@ -135,8 +148,13 @@ and the allowlist adds only the configured Unix-domain socket file with write
 permission and explicitly configured libpq TLS and password file paths with
 read permission.
 PostgreSQL service files are rejected in the sandboxed start path.
-Empty sandbox paths, paths containing NUL bytes, root path rules, and invalid
-sandbox permissions reject startup.
+Empty sandbox paths, paths containing NUL, CR, or LF bytes, root path rules,
+invalid sandbox permissions, non-decimal or out-of-range PostgreSQL ports, and
+Unix socket hosts containing control characters or
+.Ql .
+or
+.Ql ..
+components reject startup.
 The PostgreSQL data directory and socket directory are not revealed.
 The
 .Dq exec ,
@@ -169,13 +187,29 @@ The
 .Fl a
 .Pq Fl -sign-algorithm
 option selects the certificate signature algorithm during initialization.
+The packaged build defaults to
+.Cm ED25519
+because
+.Ox
+base
+.Xr openssl 1
+uses LibreSSL, which does not implement ED448.
+Ed25519 is suitable for new installations.
+On
+.Ox ,
+the server invokes base
+.Pa /usr/bin/openssl ,
+so ED448 is not usable with the packaged server.
 Keep the CA private key offline after initialization and retain the CA
 certificate and online server credentials on the host.
 Verify the server address and fingerprint printed by
 .Cm init
 before sharing them with clients.
 .Sh ENVIRONMENT
-The default directories used by the installed service are listed below.
+The following environment variables override the default configuration and
+state directories for manual invocations.
+The installed service uses the directories listed under
+.Sx FILES .
 .Bl -tag -width SMP_SERVER_LOG_PATH
 .It Ev SMP_SERVER_CFG_PATH
 Override the configuration directory for manual invocations.
