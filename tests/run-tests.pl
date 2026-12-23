@@ -6,6 +6,7 @@ use File::Path qw(make_path remove_tree);
 use File::Temp qw(tempdir);
 use FindBin qw($RealBin);
 use Test::More;
+use JSON::PP;
 use lib "$RealBin/../scripts";
 use PatchResult ();
 
@@ -53,7 +54,8 @@ sub run_command {
     }
     close $fh;
     ok( !$failed, 'versions manifest is well formed' );
-    ok( exists $keys{ghc} && exists $keys{'cabal-install'}, 'versions manifest has required keys' );
+    ok( exists $keys{ghc} && exists $keys{'cabal-install'} && exists $keys{'source-date-epoch'},
+        'versions manifest has required keys' );
 }
 
 {
@@ -108,7 +110,7 @@ sub run_command {
     close $fh or die "close build-toolchain.sh: $!\n";
 
     # Check the inputs to find, not incidental mentions elsewhere in the script.
-    my ($paths) = $script =~ /^\s*find\s+([^|]+?)\s+-type f -print\s*\|/m;
+    my ($paths) = $script =~ /^\s*find\s+([^>|]+?)\s+-type f -print\b/m;
     my %inputs = map { $_ => 1 } split /\s+/, ( $paths // '' );
     for my $file (qw(bootstrap-toolchain.sh prepare-toolchain.pl PatchResult.pm)) {
         ok( $inputs{"scripts/$file"}, "toolchain input inventory includes $file" );
@@ -439,6 +441,498 @@ sub run_command {
         like( $publish_source, qr/\b\Q$name\E\b/,
             "publish.pl allowlists bundled doc $doc" );
     }
+}
+
+
+# Extended regression checks for hardening, SBOM, packaging metadata, and
+# sandbox policy invariants.
+{
+    ok( -f 'LICENSE', 'repository license is present' );
+    open my $lic, '<:raw', 'LICENSE' or die "open LICENSE: $!\n";
+    my $license_text = do { local $/; <$lic> // '' };
+    close $lic;
+    like( $license_text, qr/BSD 3-Clause License/, 'repository license is BSD-3-Clause' );
+}
+
+{
+    for my $profile ( 'chat/simplexmq', 'mq/main' ) {
+        open my $fh, '<:raw', "patches/$profile/patch-src_Simplex_FileTransfer_Server_Main_hs"
+          or die "open FileTransfer patch: $!\n";
+        my $patch = do { local $/; <$fh> // '' };
+        close $fh;
+        like( $patch, qr/#if defined\(dbServerPostgres\)/,
+            "$profile guards PostgreSQL sandbox in XFTP server" );
+        like( $patch, qr/#else\s*\n\+\s*postgresSandboxPaths _ = pure \(\[\], \[\]\)/,
+            "$profile provides SQLite fallback for XFTP sandbox" );
+        open $fh, '<:raw', "patches/$profile/patch-src_Simplex_Messaging_Server_CLI_hs"
+          or die "open CLI patch: $!\n";
+        $patch = do { local $/; <$fh> // '' };
+        close $fh;
+        like( $patch, qr/#if defined\(openbsd_HOST_OS\)/,
+            "$profile guards pledge and unveil FFI to OpenBSD" );
+        like( $patch, qr/validPorts = .*all validPort/,
+            "$profile validates PostgreSQL ports before socket unveil" );
+        like( $patch, qr/validSocketHost host =/,
+            "$profile validates PostgreSQL Unix socket hosts" );
+        like( $patch, qr/all \(`elem` \("rwc" :: String\)\)/,
+            "$profile restricts unveil permissions to rwc" );
+        unlike( $patch, qr/all \(`elem` \("rwcx" :: String\)\)/,
+            "$profile rejects execute permission in unveil rules" );
+        like( $patch, qr/import qualified System\.OpenBSD as OpenBSD/,
+            "$profile uses haskell-openbsd typed pledge and unveil bindings" );
+        unlike( $patch, qr/foreign import ccall unsafe "pledge"/,
+            "$profile removed raw pledge FFI declarations" );
+        like( $patch, qr/"sendfd"/,
+            "$profile allows sendfd for bounded file-worker IPC" );
+        like( $patch, qr/"recvfd"/,
+            "$profile allows recvfd for bounded file-worker IPC" );
+
+        open $fh, '<:raw', "patches/$profile/patch-src_Simplex_FileTransfer_Server_Main_hs"
+          or die "open XFTP Main patch: $!\n";
+        my $main_patch = do { local $/; <$fh> // '' };
+        close $fh;
+        like( $main_patch, qr/privsepEnabled/,
+            "$profile wires opt-in XFTP privilege separation" );
+        like( $main_patch, qr/startFileWorker/,
+            "$profile starts the pledged file worker before sandboxing" );
+        like( $main_patch, qr/\[\(fileStorePath, "rwc"\) \| not privsep\]/,
+            "$profile withholds the file store from the network process in privsep mode" );
+        like( $main_patch, qr/runFileWorker fd root/,
+            "$profile intercepts the private worker entry point" );
+        like( $main_patch, qr/validateStoreIsolation/,
+            "$profile rejects file-store overlap with other unveiled paths" );
+
+        open $fh, '<:raw', "patches/$profile/patch-src_Simplex_FileTransfer_Transport_hs"
+          or die "open XFTP Transport patch: $!\n";
+        my $transport_patch = do { local $/; <$fh> // '' };
+        close $fh;
+        like( $transport_patch, qr/Privsep\.withStorageFile/,
+            "$profile routes XFTP chunk writes through storage wrapper" );
+        like( $transport_patch, qr/E\.evaluate \(LC\.sha256Hash bytes\)/,
+            "$profile forces chunk digest before closing the handle" );
+
+        open $fh, '<:raw', "patches/$profile/patch-src_Simplex_FileTransfer_Server_hs"
+          or die "open XFTP Server patch: $!\n";
+        my $server_patch = do { local $/; <$fh> // '' };
+        close $fh;
+        like( $server_patch, qr/Privsep\.withStorageFile/,
+            "$profile streams XFTP files through storage wrapper" );
+        like( $server_patch, qr/Privsep\.storageFileExists/,
+            "$profile checks XFTP storage existence through wrapper" );
+        like( $server_patch, qr/Privsep\.removeStorageFile/,
+            "$profile removes XFTP storage files through wrapper" );
+
+        open $fh, '<:raw', "patches/$profile/patch-add_src_Simplex_FileTransfer_Server_Privsep_hs"
+          or die "open XFTP Privsep patch: $!\n";
+        my $privsep_patch = do { local $/; <$fh> // '' };
+        close $fh;
+        like( $privsep_patch, qr/SIMPLEX_PRIVSEP/,
+            "$profile provides explicit experimental privsep opt-in" );
+        like( $privsep_patch, qr/privsepEnabled,/,
+            "$profile exports the privsep opt-in helper" );
+        like( $privsep_patch, qr/kind == frameHello/,
+            "$profile matches worker handshake frame by value" );
+        like( $privsep_patch, qr/kind == frameOpenWrite/,
+            "$profile matches worker open frame by value" );
+        like( $privsep_patch, qr/Ipc\.unlinkAt/,
+            "$profile removes worker entries relative to opened parent" );
+        like( $privsep_patch, qr/Ipc\.spawnPledged/,
+            "$profile spawns the worker with native per-child exec promises" );
+        like( $privsep_patch, qr/OpenBSD\.unveilAndLock/,
+            "$profile locks worker unveil rules" );
+        like( $privsep_patch, qr/workerFinalPromises =/,
+            "$profile defines worker final promise set" );
+        unlike( $privsep_patch, qr/workerFinalPromises[^\n]*\b(?:Exec|Error)\b/,
+            "$profile omits exec and error promises from the worker" );
+        like( $privsep_patch, qr/nofollow = True/,
+            "$profile opens worker descriptors with O_NOFOLLOW" );
+        like( $privsep_patch, qr/openFdAt/,
+            "$profile resolves worker files relative to the root descriptor" );
+    }
+}
+
+{
+    for my $profile (qw(chat mq)) {
+        my $base =
+          $profile eq 'chat'
+          ? 'patches/chat/haskell-openbsd'
+          : 'patches/mq/haskell-openbsd';
+        ok( -d $base, "$profile haskell-openbsd patch group exists" );
+        for my $name (
+            qw(patch-add_cbits_ipc_c patch-add_src_System_OpenBSD_Ipc_hs
+               patch-internal_initgroups_header patch-openbsd_cabal
+               patch-system_openbsd_hs)
+          )
+        {
+            ok( -f "$base/$name", "$profile includes $name" );
+        }
+        open my $fh, '<:raw', "$base/patch-add_cbits_ipc_c"
+          or die "open $base/patch-add_cbits_ipc_c: $!\n";
+        my $c_patch = do { local $/; <$fh> // '' };
+        close $fh;
+        like( $c_patch, qr/MSG_NOSIGNAL/,
+            "$profile IPC sendmsg suppresses SIGPIPE without SO_NOSIGPIPE" );
+        like( $c_patch, qr/hs_ipc_spawn_pledged/,
+            "$profile provides native pledge-constrained fork/exec helper" );
+        like( $c_patch, qr/pledge\(NULL, exec_promises\)/,
+            "$profile applies explicit per-child exec promises" );
+        like( $c_patch, qr/SCM_RIGHTS/,
+            "$profile passes descriptors with SCM_RIGHTS" );
+        like( $c_patch, qr/closefrom/,
+            "$profile closes unrelated descriptors before worker exec" );
+        like( $c_patch, qr/MSG_CMSG_CLOEXEC/,
+            "$profile sets CLOEXEC atomically on received descriptors" );
+        like( $c_patch, qr/SOCK_CLOEXEC/,
+            "$profile creates the socket pair close-on-exec" );
+        like( $c_patch, qr/hs_ipc_unlink_at/,
+            "$profile provides unlinkat relative to an opened directory" );
+        open $fh, '<:raw', "$base/patch-add_src_System_OpenBSD_Ipc_hs"
+          or die "open $base/patch-add_src_System_OpenBSD_Ipc_hs: $!\n";
+        my $h_patch = do { local $/; <$fh> // '' };
+        close $fh;
+        like( $h_patch, qr/maxIpcPayload/,
+            "$profile bounds IPC payload length" );
+        like( $h_patch, qr/spawnPledged/,
+            "$profile exposes typed spawn helper" );
+        open $fh, '<:raw', "$base/patch-openbsd_cabal"
+          or die "open $base/patch-openbsd_cabal: $!\n";
+        my $cabal_patch = do { local $/; <$fh> // '' };
+        close $fh;
+        like( $cabal_patch, qr/System\.OpenBSD\.Ipc/,
+            "$profile exposes IPC module in openbsd.cabal" );
+        like( $cabal_patch, qr/GHC == 9\.14/,
+            "$profile records GHC 9.14 compatibility target" );
+        open $fh, '<:raw', "$base/patch-internal_initgroups_header"
+          or die "open $base/patch-internal_initgroups_header: $!\n";
+        my $header_patch = do { local $/; <$fh> // '' };
+        close $fh;
+        like( $header_patch, qr/"unistd\.h initgroups"/,
+            "$profile fixes initgroups FFI header annotation" );
+    }
+}
+
+{
+    open my $fh, '<:raw', 'scripts/build.pl' or die "open build.pl: $!\n";
+    my $build_source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $build_source, qr/Haskell OpenBSD commit/,
+        'build.pl records the haskell-openbsd commit pin in build metadata' );
+    like( $build_source, qr/mq\/haskell-openbsd/,
+        'build.pl ships the haskell-openbsd runtime license notice' );
+    like( $build_source, qr/SIMPLEX_SOURCE_CACHE/,
+        'build.pl supports an offline source-archive cache' );
+    like( $build_source, qr/SQLite variant must link SQLCipher/,
+        'build.pl requires SQLCipher linkage for SQLite Chat' );
+    like( $build_source, qr/must link SQLCipher/,
+        'build.pl requires SQLCipher linkage for server variants' );
+    open $fh, '<:raw', 'scripts/publish.pl' or die "open publish.pl: $!\n";
+    my $publish_source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $publish_source, qr/Haskell OpenBSD commit/,
+        'publish.pl verifies the haskell-openbsd commit pin' );
+    like( $publish_source, qr/haskell-openbsd/,
+        'publish.pl allowlists the haskell-openbsd runtime license' );
+    like( $publish_source, qr/license_copies/,
+        'publish.pl verifies runtime license contents against source' );
+    like( $publish_source, qr/does not link SQLCipher/,
+        'publish.pl requires SQLCipher linkage where expected' );
+    open $fh, '<:raw', 'scripts/validate-toolchain.sh'
+      or die "open validate-toolchain.sh: $!\n";
+    my $validate_source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $validate_source, qr/default-language: GHC2024/,
+        'toolchain smoke test exercises GHC2024' );
+    like( $validate_source, qr/-std=c23/, 'toolchain smoke test exercises C23' );
+    open $fh, '<:raw', 'scripts/run-native-tests.sh'
+      or die "open run-native-tests.sh: $!\n";
+    my $native_source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $native_source, qr/--privsep-file-worker 0/,
+        'native smoke test exercises the private worker dispatch' );
+    open $fh, '<:raw', 'docs/privilege-separation.md'
+      or die "open privilege-separation.md: $!\n";
+    my $privsep_doc = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $privsep_doc, qr/d081b2444b95a6536bc894b39dd61083e94bf340/,
+        'privilege-separation doc records the pinned haskell-openbsd commit' );
+    like( $privsep_doc, qr/SIMPLEX_PRIVSEP/,
+        'privilege-separation doc documents the experimental opt-in' );
+    unlike( $privsep_doc, qr/not added to the pinned source set/,
+        'privilege-separation doc no longer claims haskell-openbsd is absent' );
+}
+
+{
+    my $work = tempdir( CLEANUP => 1 );
+    my $chat_plan = "$work/chat.json";
+    my $mq_plan   = "$work/mq.json";
+    for my $spec ( [ $chat_plan, 'simplex-chat' ], [ $mq_plan, 'simplexmq' ] ) {
+        open my $fh, '>:raw', $spec->[0] or die "open $spec->[0]: $!\n";
+        print {$fh} '{"install-plan":[{"pkg-name":"' . $spec->[1]
+          . '","pkg-version":"7.2.0.0"}]}';
+        close $fh;
+    }
+    my $out = "$work/sbom.cdx.json";
+    my ( $ok, $stdout ) = run_command(
+        'env', 'SOURCE_DATE_EPOCH=1797292800', 'perl', 'scripts/build-sbom.pl',
+        $out, 'sqlite', 'simplex-7.2.0.0-openbsd-8.0-stable-amd64-sqlite',
+        $chat_plan, $mq_plan
+    );
+    ok( $ok, 'build-sbom generates an SBOM from resolved plans' );
+    ok( -f $out, 'build-sbom writes the requested output file' );
+    if ( -f $out ) {
+        open my $fh, '<:raw', $out or die "open $out: $!\n";
+        my $content = do { local $/; <$fh> // '' };
+        close $fh;
+        my $doc = JSON::PP->new->decode($content);
+        is( $doc->{bomFormat}, 'CycloneDX', 'SBOM declares CycloneDX format' );
+        is( $doc->{specVersion}, '1.4', 'SBOM uses CycloneDX 1.4' );
+        ok( ( ref $doc->{components} eq 'ARRAY' && @{ $doc->{components} } > 0 ),
+            'SBOM records components' );
+        ok( ( grep { ( $_->{name} // '' ) eq 'simplex-chat' } @{ $doc->{components} || [] } ),
+            'SBOM includes a resolved plan component' );
+        my %props = map { ( $_->{name} // '' ) => ( $_->{value} // '' ) }
+          @{ $doc->{metadata}{component}{properties} || [] };
+        is( $props{'simplex:storage-backend'}, 'sqlite',
+            'SBOM records the selected storage backend' );
+    }
+}
+
+{
+    open my $fh, '<:raw', 'scripts/build.pl' or die "open build.pl: $!\n";
+    my $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $source, qr/SIMPLEX_CABAL_CACHE/, 'build.pl supports a prepopulated offline Cabal cache' );
+    like( $source, qr/\$ENV\{SOURCE_OFFLINE\}\s*=\s*\$offline_build/,
+        'build.pl propagates SIMPLEX_OFFLINE to source preparation' );
+    like( $source, qr/assert_backend_linkage/, 'build.pl checks backend linkage invariants' );
+    like( $source, qr/build-sbom\.pl/, 'build.pl generates an SBOM for each variant' );
+    like( $source, qr/normalize_mtimes/, 'build.pl normalizes archive timestamps' );
+}
+
+{
+    open my $fh, '<:raw', 'scripts/publish.pl' or die "open publish.pl: $!\n";
+    my $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $source, qr/sbom\.cdx\.json/, 'publish.pl validates the SBOM copy' );
+    like( $source, qr/has_sqlcipher/, 'publish.pl checks SQLCipher linkage invariants' );
+    like( $source, qr/expected_downloads/, 'publish.pl validates the source download cache' );
+    like( $source, qr/build-sbom\.pl/, 'publish.pl allows build-sbom.pl in source bundles' );
+    like( $source, qr/package-openbsd\.sh/, 'publish.pl allows package-openbsd.sh in source bundles' );
+}
+
+{
+    open my $fh, '<:raw', '.github/workflows/native-release.yml'
+      or die "open native-release.yml: $!\n";
+    my $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $source, qr/channel:\s*\[stable,\s*current\]/,
+        'native release workflow covers both OpenBSD channels' );
+    like( $source, qr/backend:\s*\[sqlite,\s*postgresql\]/,
+        'native release workflow covers both storage backends' );
+}
+
+{
+    open my $fh, '<:raw', 'scripts/check-static.sh' or die "open check-static.sh: $!\n";
+    my $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $source, qr/scripts\/\*\.pm/, 'static checks compile Perl modules' );
+    like( $source, qr/rc\.d\/\*/, 'static checks cover rc.d scripts' );
+    like( $source, qr/mandoc -T lint/, 'static checks lint manual pages with mandoc' );
+}
+
+{
+    for my $man ( 'man/simplex-chat.1', 'man/smp-server.1', 'man/xftp-server.1' ) {
+        ok( -f $man, "manual page exists: $man" );
+    }
+    open my $fh, '<:raw', 'man/simplex-chat.1' or die "open simplex-chat.1: $!\n";
+    my $chat_man = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $chat_man, qr/Fl -create-schema/, 'Chat manual documents --create-schema' );
+    like( $chat_man, qr/Fl y \| Fl -yes-migrate/, 'Chat manual documents --yes-migrate' );
+    for my $man ( 'man/smp-server.1', 'man/xftp-server.1' ) {
+        open $fh, '<:raw', $man or die "open $man: $!\n";
+        my $text = do { local $/; <$fh> // '' };
+        close $fh;
+        like( $text, qr/Fl -confirm-migrations/, "$man documents --confirm-migrations" );
+    }
+}
+
+{
+    my $work = tempdir( CLEANUP => 1 );
+    make_path( "$work/bin", "$work/artifact", "$work/src/bin" );
+    open my $fake, '>:raw', "$work/bin/sha256" or die "open fake sha256: $!\n";
+    print {$fake} "#!/bin/sh\nexit 0\n";
+    close $fake;
+    chmod 0755, "$work/bin/sha256" or die "chmod fake sha256: $!\n";
+    open my $file, '>:raw', "$work/src/bin/hello" or die "open hello: $!\n";
+    print {$file} "payload\n";
+    close $file;
+    symlink 'hello', "$work/src/bin/hello-link" or die "symlink hello-link: $!\n";
+    my $archive = "$work/artifact/toolchain-openbsd-test.tar.gz";
+    my $tar_ok  = system( 'tar', '-czf', $archive, '-C', "$work/src", '.' ) == 0;
+    ok( $tar_ok, 'test creates a safe synthetic toolchain archive' );
+    if ($tar_ok) {
+        open my $manifest, '>:raw', "$archive.sha256"
+          or die "open synthetic manifest: $!\n";
+        print {$manifest} "SHA256 (toolchain-openbsd-test.tar.gz) = test\n";
+        close $manifest;
+        my $prefix = "$work/prefix";
+        my ( $ok, $stdout ) = run_command(
+            'env', "PATH=$work/bin:$ENV{PATH}",
+            'sh', 'scripts/restore-toolchain.sh', "$work/artifact", $prefix
+        );
+        ok( $ok, 'restore-toolchain accepts a safe archive with a valid manifest' );
+        ok( -f "$prefix/bin/hello", 'restore-toolchain installs extracted files' );
+    }
+}
+
+{
+    my $work = tempdir( CLEANUP => 1 );
+    make_path( "$work/bin", "$work/artifact", "$work/src/bin" );
+    open my $fake, '>:raw', "$work/bin/sha256" or die "open fake sha256: $!\n";
+    print {$fake} "#!/bin/sh\nexit 0\n";
+    close $fake;
+    chmod 0755, "$work/bin/sha256" or die "chmod fake sha256: $!\n";
+    my $file_path = "$work/src/bin/world-writable";
+    open my $file, '>:raw', $file_path or die "open $file_path: $!\n";
+    print {$file} "payload\n";
+    close $file;
+    chmod 0777, $file_path or die "chmod $file_path: $!\n";
+    my $archive = "$work/artifact/toolchain-openbsd-test.tar.gz";
+    my $tar_ok  = system( 'tar', '-czf', $archive, '-C', "$work/src", '.' ) == 0;
+    if ($tar_ok) {
+        open my $manifest, '>:raw', "$archive.sha256"
+          or die "open synthetic manifest: $!\n";
+        print {$manifest} "SHA256 (toolchain-openbsd-test.tar.gz) = test\n";
+        close $manifest;
+        my ( $ok, $stdout ) = run_command(
+            'env', "PATH=$work/bin:$ENV{PATH}",
+            'sh', 'scripts/restore-toolchain.sh', "$work/artifact", "$work/prefix"
+        );
+        ok( !$ok, 'restore-toolchain rejects a world-writable archive member' );
+        ok( !-e "$work/prefix", 'restore-toolchain leaves no prefix after rejection' );
+    }
+}
+
+
+{
+    my $valid = tempdir( CLEANUP => 1 );
+    my ( $copy_ok ) = run_command( 'cp', '-R', $project, "$valid/repo" );
+    ok( $copy_ok, 'test copies repository for manifest regression checks' );
+    if ($copy_ok) {
+        remove_tree("$valid/repo/.git");
+        my ( $ok, $out ) = run_command(
+            'perl', "$valid/repo/scripts/check-manifests.pl"
+        );
+        ok( $ok, 'check-manifests accepts an unmodified repository copy' );
+
+        open my $fh, '>>:raw', "$valid/repo/sources/chat.packages"
+          or die "append chat.packages: $!\n";
+        print {$fh} "postgresql-libpq/postgresql-libpq.cabal\n";
+        close $fh;
+        ( $ok, $out ) = run_command(
+            'perl', "$valid/repo/scripts/check-manifests.pl"
+        );
+        ok( !$ok, 'check-manifests rejects a PostgreSQL package in a SQLite list' );
+    }
+}
+
+{
+    my $work = tempdir( CLEANUP => 1 );
+    my ( $copy_ok ) = run_command( 'cp', '-R', $project, "$work/repo" );
+    if ($copy_ok) {
+        remove_tree("$work/repo/.git");
+        open my $fh, '>>:raw', "$work/repo/patches/chat/simplexmq/patch-simplexmq_cabal"
+          or die "append patch: $!\n";
+        print {$fh} "\n# unexpected content drift\n";
+        close $fh;
+        my ( $ok, $out ) = run_command(
+            'perl', "$work/repo/scripts/check-manifests.pl"
+        );
+        ok( !$ok, 'check-manifests rejects patch-series content drift' );
+    }
+}
+
+{
+    my $work = tempdir( CLEANUP => 1 );
+    my ( $copy_ok ) = run_command( 'cp', '-R', $project, "$work/repo" );
+    if ($copy_ok) {
+        remove_tree("$work/repo/.git");
+        open my $fh, '>>:raw', "$work/repo/sources/chat.tsv"
+          or die "append chat.tsv: $!\n";
+        print {$fh} "aeson\t953476e998402e4f00d73edcdd2b1f38fda7a11aa2c1d1a26d56f5d86e2638d9\thttps://codeload.github.com/simplex-chat/aeson/tar.gz/ffd6c0d89ab02b06991d8157724ba95885a72b34\n";
+        close $fh;
+        my ( $ok, $out ) = run_command(
+            'perl', "$work/repo/scripts/check-manifests.pl"
+        );
+        ok( !$ok, 'check-manifests rejects duplicate manifest destinations' );
+    }
+}
+
+
+{
+    open my $fh, '<:raw', 'scripts/publish.pl' or die "open publish.pl: $!\n";
+    my $source = do { local $/; <$fh> // '' };
+    close $fh;
+    if ( $source =~ /my \@documentation = qw\((.*?)\);/s ) {
+        my @docs = grep { length } split /\s+/, $1;
+        ok( @docs > 0, 'publish.pl defines the bundled documentation allowlist' );
+        for my $doc (@docs) {
+            ok( -f "docs/$doc", "documented allowlist entry exists: docs/$doc" );
+        }
+    }
+    else {
+        fail('publish.pl documentation allowlist is parseable');
+    }
+    ok( -f 'scripts/package-openbsd.sh', 'experimental OpenBSD pkg_create helper is present' );
+    open my $pkg_fh, '<:raw', 'scripts/package-openbsd.sh'
+      or die "open package-openbsd.sh: $!\n";
+    my $pkg_source = do { local $/; <$pkg_fh> // '' };
+    close $pkg_fh;
+    like( $pkg_source, qr/validate_runtime_archive/,
+        'package helper validates runtime archive paths and modes' );
+    like( $pkg_source, qr/\$pkgname\.tgz/,
+        'package helper passes a .tgz package name to pkg_create' );
+    like( $pkg_source, qr/simplex-openbsd-/,
+        'package helper uses a valid OpenBSD package name stem' );
+    ok( -f 'scripts/build-sbom.pl', 'SBOM generator is present' );
+}
+
+
+{
+    my $work = tempdir( CLEANUP => 1 );
+    my $log = "$work/build.log";
+    my ( $ok, $out ) = run_command(
+        'sh', '-c',
+        'SIMPLEX_OFFLINE=1 perl scripts/build.pl stable "$1" >"$2" 2>&1',
+        'sh', "$work/out", $log
+    );
+    ok( !$ok, 'build.pl rejects offline mode without a Cabal cache' );
+    my $message = -f $log ? do {
+        open my $fh, '<:raw', $log or die "open $log: $!\n";
+        local $/;
+        <$fh> // '';
+    } : '';
+    like( $message, qr/SIMPLEX_CABAL_CACHE/,
+        'build.pl offline failure explains SIMPLEX_CABAL_CACHE' );
+}
+
+{
+    my $work = tempdir( CLEANUP => 1 );
+    my $cabal_cache = "$work/cabal-cache";
+    mkdir $cabal_cache or die "mkdir $cabal_cache: $!\n";
+    my $log = "$work/build.log";
+    my ( $ok, $out ) = run_command(
+        'sh', '-c',
+        'SIMPLEX_OFFLINE=1 SIMPLEX_CABAL_CACHE="$1" perl scripts/build.pl stable "$2" >"$3" 2>&1',
+        'sh', $cabal_cache, "$work/out", $log
+    );
+    ok( !$ok, 'build.pl offline mode requires a source archive cache' );
+    open my $fh, '<:raw', $log or die "open $log: $!\n";
+    my $message = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $message, qr/SIMPLEX_SOURCE_CACHE/,
+        'build.pl offline failure explains SIMPLEX_SOURCE_CACHE' );
 }
 
 done_testing();
