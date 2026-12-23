@@ -39,7 +39,7 @@ pkg_add "$@"
 id simplexbuild >/dev/null 2>&1 ||
     useradd -m -s /bin/ksh -L pbuild simplexbuild
 build_home=/home/simplexbuild
-for path in scripts sources patches tests man rc.d docs README.md AGENTS.md; do
+for path in scripts sources patches tests man rc.d docs README.md AGENTS.md LICENSE; do
     [ ! -L "$path" ] || {
         print -u2 -- "Refusing symlinked input: $path"
         exit 1
@@ -51,7 +51,7 @@ if find scripts sources patches tests man rc.d docs -type l -print | grep -q .; 
 fi
 rm -rf "$build_home/artifact" "$build_home/out" "$build_home/toolchain" \
     "$build_home/validate-work"
-cp -RPp scripts sources patches tests man rc.d docs README.md AGENTS.md "$build_home/"
+cp -RPp scripts sources patches tests man rc.d docs README.md AGENTS.md LICENSE "$build_home/"
 [ -d toolchain ] || {
     print -u2 -- "Missing packaged toolchain artifact directory"
     exit 1

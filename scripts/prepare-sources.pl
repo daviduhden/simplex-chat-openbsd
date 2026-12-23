@@ -274,6 +274,17 @@ sub validate_archive_paths {
     }
 }
 
+# Remove world-write permission from a verified extracted entry. Some
+# upstream archives (for example GHC's top-level packages file) carry 0666
+# modes; clearing the bit keeps private build trees non-writable by others.
+sub strip_world_write {
+    my ( $path, $mode, $url ) = @_;
+    my $perms = $mode & oct('07777');
+    return unless $perms & oct('0002');
+    my $safe = $perms & ~oct('0002');
+    chmod $safe, $path or die "chmod $path from $url: $!\n";
+}
+
 # Walk an extracted tree and reject escaping symlinks, special files, and
 # setuid/setgid bits before it is moved into the prepared tree.
 sub validate_tree {
@@ -302,17 +313,37 @@ sub validate_tree {
                   || File::Spec->file_name_is_absolute($relative);
             }
             elsif ( -d _ ) {
+                die "Unsafe directory mode in $url: $path\n"
+                  if $mode & oct('07000');
+                strip_world_write( $path, $mode, $url );
                 push @dirs, $path;
             }
             elsif ( -f _ ) {
-                die "Setuid or setgid file in $url: $path\n"
-                  if $mode & oct('06000');
+                die "Unsafe file mode in $url: $path\n"
+                  if $mode & oct('07000');
+                strip_world_write( $path, $mode, $url );
             }
             else {
                 die "Unsupported file type in $url: $path\n";
             }
         }
     }
+}
+
+# Normalize text files in one freshly extracted archive before any pinned
+# Cabal metadata revision is overlaid. This keeps revision files byte-exact
+# with their verified SHA-256 digest.
+sub normalize_tree {
+    my ($root) = @_;
+    run(
+        'find',  $root, '-type', 'f',        '(',  '-name',
+        '*.hs',    '-o', '-name', '*.hsc',    '-o', '-name',
+        '*.cabal', '-o', '-name', '*.project', '-o', '-name',
+        '*.sql',   '-o', '-name', '*.h',      '-o', '-name',
+        '*.c',     '-o', '-name', '*.py',     '-o', '-name',
+        '*.T',     ')',  '-exec', 'dos2unix', '-q', '{}',
+        '+'
+    );
 }
 
 # Fetch or reuse each pinned archive, verify it in a private copy, then install
@@ -372,21 +403,10 @@ for my $record (@sources) {
         }
         run( 'mv', $root, $dest );
         rmdir $extract or die "rmdir $extract: $!\n";
+        normalize_tree($dest);
     }
     unlink $private or die "unlink $private: $!\n";
 }
-
-# Normalize text files before patching so CRLF differences in upstream archives
-# cannot make context matching depend on the source platform.
-run(
-    'find',  $tree, '-type', 'f',        '(',  '-name',
-    '*.hs',    '-o', '-name', '*.hsc',    '-o', '-name',
-    '*.cabal', '-o', '-name', '*.project', '-o', '-name',
-    '*.sql',   '-o', '-name', '*.h',      '-o', '-name',
-    '*.c',     '-o', '-name', '*.py',     '-o', '-name',
-    '*.T',     ')',  '-exec', 'dos2unix', '-q', '{}',
-    '+'
-);
 
 # Apply each patch group with the base-system patch(1). A child process receives
 # the patch on stdin and merges diagnostics into captured stdout; the parent
@@ -462,6 +482,7 @@ my $suffix        = $backend eq 'postgresql' ? '.postgresql' : '';
 my $packages_path = "$project/sources/$profile$suffix.packages";
 my $project_path  = "$project/sources/$profile$suffix.project";
 my $packages      = open_read($packages_path);
+my %seen_packages;
 
 # Each package path is relative to the prepared tree and must exist; package
 # lists do not support comments, so entries are validated strictly line by line.
@@ -470,6 +491,7 @@ while (<$packages>) {
     die "Invalid Cabal package path in $packages_path: $_\n"
       unless $_ =~ m{\A[A-Za-z0-9][A-Za-z0-9._+/\-]*\z}
       && $_ !~ m{(?:^|/)\.{1,2}(?:/|$)|//|/$};
+    die "Duplicate Cabal package in $packages_path: $_\n" if $seen_packages{$_}++;
     die "Missing Cabal package: $tree/$_\n" unless -f "$tree/$_";
     print {$config} "packages: ../$_\n" or die "write $local: $!\n";
 }
@@ -481,6 +503,12 @@ for my $settings ( "$project/sources/common.project", $project_path ) {
       or die "write $local: $!\n";
 }
 close $config or die "close $local: $!\n";
+
+# Reject residual reject or backup files after patch replay.
+my @residual = grep { /\A(?:.*\.rej|.*\.orig)\z/ }
+  split /\n/, capture( 'find', $tree, '-type', 'f' );
+die "Residual patch reject or backup files:\n" . join( "\n", @residual ) . "\n"
+  if @residual;
 
 # Mark the tree complete only after every source, patch, and config file is in
 # place so END removes partial trees on failure.

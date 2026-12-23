@@ -31,9 +31,16 @@ if [ -n "${SIMPLEX_BIN_DIR:-}" ]; then
             grep -Eq "(^|[^0-9.])$(printf '%s' "$SIMPLEX_VERSION" | sed 's/\./\\./g')([^0-9.]|$)" ||
             die "Unexpected version for $program: $version"
         "$binary_dir/$program" --help >/dev/null
-        ldd "$binary_dir/$program" | grep -qiE 'not found|cannot load' &&
+        ldd_output=$(ldd "$binary_dir/$program") ||
+            die "ldd failed for $binary_dir/$program"
+        printf '%s\n' "$ldd_output" |
+            grep -qiE 'not found|cannot load' &&
             die "Unresolved library in $binary_dir/$program"
     done
+    if "$binary_dir/xftp-server" --privsep-file-worker 0 /tmp \
+        >/dev/null 2>&1; then
+        die "xftp-server accepted an invalid private file worker descriptor"
+    fi
     printf 'Native SimpleX binary smoke checks passed in %s\n' "$binary_dir"
 fi
 

@@ -12,14 +12,14 @@ cd "$project"
 STRICT_TOOLS=${STRICT_TOOLS:-0}
 missing=0
 
-for tool in perl sh awk sed grep; do
+for tool in perl sh awk sed grep diff; do
     command -v "$tool" >/dev/null 2>&1 || {
         printf 'Missing required tool: %s\n' "$tool" >&2
         exit 1
     }
 done
 
-for file in scripts/*.pl tests/*.pl; do
+for file in scripts/*.pl scripts/*.pm tests/*.pl; do
     [ -f "$file" ] || continue
     perl -c "$file" >/dev/null
 done
@@ -29,7 +29,7 @@ for file in scripts/*.sh; do
 done
 
 if command -v ksh >/dev/null 2>&1; then
-    for file in scripts/*.ksh; do
+    for file in scripts/*.ksh rc.d/*; do
         ksh -n "$file"
     done
 else
@@ -40,7 +40,7 @@ if command -v shellcheck >/dev/null 2>&1; then
     for file in scripts/*.sh; do
         shellcheck -x -s sh "$file"
     done
-    for file in scripts/*.ksh; do
+    for file in scripts/*.ksh rc.d/*; do
         shellcheck -x -s ksh "$file"
     done
 else
@@ -55,6 +55,13 @@ if command -v actionlint >/dev/null 2>&1; then
     done
 else
     printf 'Skipping actionlint (not installed)\n'
+    [ "$STRICT_TOOLS" -eq 0 ] || missing=1
+fi
+
+if command -v mandoc >/dev/null 2>&1; then
+    mandoc -T lint -W warning man/*.1
+else
+    printf 'Skipping mandoc lint (mandoc not installed)\n'
     [ "$STRICT_TOOLS" -eq 0 ] || missing=1
 fi
 
@@ -79,6 +86,7 @@ perl tests/run-tests.pl
 
 if [ -d .git ]; then
     git diff --check
+    git diff --cached --check
 fi
 
 [ "$missing" -eq 0 ] || {

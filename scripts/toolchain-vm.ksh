@@ -26,7 +26,7 @@ build_home=/home/simplexbuild
 
 # Reject symlinks in files copied from the checkout before handing them to the
 # builder account.
-for path in scripts sources patches tests man rc.d docs README.md AGENTS.md; do
+for path in scripts sources patches tests man rc.d docs README.md AGENTS.md LICENSE; do
     [ ! -L "$path" ] || {
         print -u2 -- "Refusing symlinked input: $path"
         exit 1
@@ -57,7 +57,7 @@ id simplexbuild >/dev/null 2>&1 ||
 rm -rf "$build_home/artifact" "$build_home/out" "$build_home/toolchain" \
     "$build_home/toolchain-work" "$build_home/validated-toolchain" \
     "$build_home/validate-work"
-cp -RPp scripts sources patches tests man rc.d docs README.md AGENTS.md "$build_home/"
+cp -RPp scripts sources patches tests man rc.d docs README.md AGENTS.md LICENSE "$build_home/"
 
 if [ "$stage" = build ]; then
     chown -R simplexbuild "$build_home"
