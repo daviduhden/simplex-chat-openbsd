@@ -451,7 +451,12 @@ sub run_command {
     open my $lic, '<:raw', 'LICENSE' or die "open LICENSE: $!\n";
     my $license_text = do { local $/; <$lic> // '' };
     close $lic;
-    like( $license_text, qr/BSD 3-Clause License/, 'repository license is BSD-3-Clause' );
+    like( $license_text, qr/Redistributions of source code must retain the above copyright/,
+        'repository license contains the BSD 3-Clause source clause' );
+    like( $license_text, qr/Redistributions in binary form must reproduce/,
+        'repository license contains the BSD 3-Clause binary clause' );
+    like( $license_text, qr/Neither the name of the copyright holder/,
+        'repository license contains the BSD 3-Clause endorsement clause' );
 }
 
 {
