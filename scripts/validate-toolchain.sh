@@ -150,14 +150,20 @@ cleanup_marker() {
 }
 trap cleanup_marker EXIT
 trap 'exit 1' HUP INT TERM
+build_info_sha=$(file_sha256 "$metadata") ||
+    die "Cannot hash toolchain metadata: $metadata"
+runtime_sha=$(toolchain_runtime_digest "$TOOLCHAIN_PREFIX") ||
+    die "Cannot digest toolchain runtime: $TOOLCHAIN_PREFIX"
+[ -n "$build_info_sha" ] && [ -n "$runtime_sha" ] ||
+    die "Empty toolchain digest"
 {
     printf 'GHC: %s\n' "$GHC_VERSION"
     printf 'cabal-install: %s\n' "$CABAL_VERSION"
     printf 'Bootstrap GHC: %s\n' "$GHC_BOOTSTRAP_VERSION"
     printf 'OpenBSD: %s %s\n' "$TOOLCHAIN_RELEASE" "$TOOLCHAIN_CHANNEL"
     printf 'Architecture: %s\n' "$TOOLCHAIN_ARCH"
-    printf 'Build-info SHA256: %s\n' "$(file_sha256 "$metadata")"
-    printf 'Toolchain runtime SHA256: %s\n' "$(toolchain_runtime_digest "$TOOLCHAIN_PREFIX")"
+    printf 'Build-info SHA256: %s\n' "$build_info_sha"
+    printf 'Toolchain runtime SHA256: %s\n' "$runtime_sha"
 } >"$marker_tmp"
 [ -s "$marker_tmp" ] || die "Failed to write validation marker"
 mv "$marker_tmp" "$marker"

@@ -27,7 +27,7 @@ die
 "Usage: $0 upgrade|check stable|current\n"
   . "       $0 build stable|current [sqlite|postgresql|all]\n"
   . "       $0 toolchain-build|toolchain-validate stable|current amd64|arm64\n"
-  unless exists $scripts{$stage} && @arguments;
+  unless defined $stage && exists $scripts{$stage} && @arguments;
 
 my ( $channel, $target ) = @arguments;
 die "Invalid OpenBSD channel\n"
@@ -78,23 +78,34 @@ print {$script} "exec /bin/ksh scripts/$guest_script $guest_arguments\n"
 close $script or die "close $path: $!\n";
 
 # After upgrade-vm.ksh schedules a reboot, the SSH/helper endpoint is briefly
-# unavailable. Poll up to 36 attempts; each attempt is bounded by a 20-second
-# timeout call and followed by a 10-second pause (about 18 minutes worst case).
+# unavailable. Poll up to 36 attempts; each attempt is bounded by a 60-second
+# timeout call (with a forced kill fallback) followed by a 10-second pause.
 # check-vm.ksh verifies the boot-time marker changed and the kernel matches the
 # requested channel.
 if ( $stage eq 'check' ) {
+    my $last_detail = 'not started';
     for my $attempt ( 1 .. 36 ) {
-        my $status = system( 'timeout', '20s', 'openbsd', $path );
+        my $status = system( 'timeout', '-k', '5s', '60s', 'openbsd', $path );
+        die "Cannot execute timeout for guest check: $!\n" if $status == -1;
         exit 0 if $status == 0;
-        my $code = $status >> 8;
-        die "Guest check failed with non-retryable error (status $code)\n"
-          if $code == 2;
-        printf STDERR "Guest check attempt %d/36 failed (status %d)\n",
-          $attempt, $status
+        my $code   = $status >> 8;
+        my $detail = ( $status & 127 )
+          ? 'signal ' . ( $status & 127 )
+          : "exit $code";
+        $last_detail = $detail;
+        die "Guest check failed with non-retryable error ($detail)\n"
+          if $code == 2 || $code == 126 || $code == 127;
+        printf STDERR "Guest check attempt %d/36 failed (%s)\n",
+          $attempt, $detail
           if $attempt < 36;
         sleep 10 if $attempt < 36;
     }
-    die "Guest did not reboot into the selected OpenBSD channel\n";
+    die "Guest did not reboot into the selected OpenBSD channel (last attempt $last_detail)\n";
 }
 
-system( 'openbsd', $path ) == 0 or die "Guest $stage failed (status $?)\n";
+my $status = system( 'openbsd', $path );
+die "Cannot execute openbsd for guest $stage: $!\n" if $status == -1;
+die "Guest $stage failed ("
+  . ( ( $status & 127 ) ? 'signal ' . ( $status & 127 ) : 'exit ' . ( $status >> 8 ) )
+  . ")\n"
+  if $status != 0;

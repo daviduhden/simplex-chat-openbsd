@@ -108,6 +108,7 @@ sub read_manifest {
           && defined $target
           && $target =~ m{\A[A-Za-z0-9][A-Za-z0-9._+/\-]*\z}
           && $target !~ m{(?:^|/)\.{1,2}(?:/|$)|//|/$}
+          && defined $digest
           && $digest =~ /\A[0-9a-f]{64}\z/;
         die "Duplicate destination in $relative: $target\n" if $seen{$target}++;
         my $valid_url =
@@ -190,7 +191,12 @@ END {
     }
 }
 $SIG{$_} = sub { die "Interrupted\n" } for qw(HUP INT TERM);
-open my $temp, '-|', 'mktemp', '-d' or die "mktemp: $!\n";
+my $unpack_parent = dirname($tree);
+make_path($unpack_parent) unless -d $unpack_parent;
+die "Cannot create unpack parent directory: $unpack_parent\n"
+  unless -d $unpack_parent;
+open my $temp, '-|', 'mktemp', '-d', "$unpack_parent/.prepare-toolchain.XXXXXXXX"
+  or die "mktemp: $!\n";
 my $directory = <$temp> // '';
 close $temp or die "mktemp -d failed\n";
 chomp $directory;
@@ -324,14 +330,14 @@ sub validate_archive_paths {
     }
 }
 
-# Remove world-write permission from a verified extracted entry. Some
-# upstream archives carry 0666 modes; clearing the bit keeps private build
-# trees non-writable by other users.
-sub strip_world_write {
+# Remove group-write and world-write permissions from a verified extracted
+# entry. Some upstream archives carry 0666 modes; clearing these bits keeps
+# private build trees non-writable by other users.
+sub strip_write_permissions {
     my ( $path, $mode, $url ) = @_;
     my $perms = $mode & oct('07777');
-    return unless $perms & oct('0002');
-    my $safe = $perms & ~oct('0002');
+    return unless $perms & oct('0022');
+    my $safe = $perms & ~oct('0022');
     chmod $safe, $path or die "chmod $path from $url: $!\n";
 }
 
@@ -363,13 +369,13 @@ sub validate_tree {
             elsif ( -d _ ) {
                 die "Unsafe directory mode in $url: $path\n"
                   if $mode & oct('07000');
-                strip_world_write( $path, $mode, $url );
+                strip_write_permissions( $path, $mode, $url );
                 push @dirs, $path;
             }
             elsif ( -f _ ) {
                 die "Unsafe file mode in $url: $path\n"
                   if $mode & oct('07000');
-                strip_world_write( $path, $mode, $url );
+                strip_write_permissions( $path, $mode, $url );
             }
             else {
                 die "Unsupported file type in $url: $path\n";

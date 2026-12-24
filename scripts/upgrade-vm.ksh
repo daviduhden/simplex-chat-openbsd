@@ -32,15 +32,23 @@ stable)
 	# syspatch status 2 means no patch is applicable; both 0 and 2 are success.
 	status=0
 	syspatch || status=$?
-	[ "$status" -eq 0 ] || [ "$status" -eq 2 ]
+	if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+		echo "syspatch failed with status $status" >&2
+		exit 1
+	fi
 	;;
 current)
 	# -s selects snapshots and -n fetches/verifies the files and creates
 	# /bsd.upgrade without rebooting; the delayed reboot below triggers the
-	# one-shot upgrade on the next boot.
+	# one-shot upgrade on the next boot. Refuse to reboot without a verified
+	# upgrade kernel.
 	sysupgrade -s -n
+	if [ -L /bsd.upgrade ] || [ ! -f /bsd.upgrade ] || [ ! -s /bsd.upgrade ]; then
+		echo "sysupgrade did not create a regular non-empty /bsd.upgrade" >&2
+		exit 1
+	fi
 	;;
 esac
 # Let the vmactions shell close its SSH session before rebooting.
-nohup ksh -c 'sleep 15; /sbin/reboot' \
+nohup ksh -c 'sleep 30; /sbin/reboot' \
 	</dev/null >/root/.simplex-upgrade/reboot.log 2>&1 &

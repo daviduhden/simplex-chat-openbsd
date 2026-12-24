@@ -8,7 +8,11 @@ set -eu
 # version matching the requested stable or -current channel. A non-zero status
 # tells run-in-guest.pl to keep polling while the guest reconnects.
 [ "$#" -eq 1 ] || exit 2
-[ "$(uname -s)" = OpenBSD ]
+case $1 in stable | current) ;; *) echo "Invalid OpenBSD channel: $1" >&2; exit 2 ;; esac
+[ "$(uname -s)" = OpenBSD ] || {
+	echo "check-vm.ksh must run on OpenBSD" >&2
+	exit 2
+}
 [ -s /root/.simplex-upgrade/boottime ] || {
 	echo "Missing /root/.simplex-upgrade/boottime" >&2
 	exit 2
@@ -23,15 +27,19 @@ case $release in
 *) echo "Invalid openbsd-stable version: $release" >&2; exit 2 ;;
 esac
 before=$(cat /root/.simplex-upgrade/boottime)
-[ "$before" != "$(sysctl -n kern.boottime)" ]
+after=$(sysctl -n kern.boottime)
+if [ "$before" = "$after" ]; then
+	echo "Guest has not rebooted yet (boottime $after)" >&2
+	exit 1
+fi
 kernel=$(sysctl -n kern.version)
 case "$1:$kernel" in
 current:OpenBSD\ *-current\ *) ;;
 stable:*)
 	case $kernel in
 	"OpenBSD $release "* | "OpenBSD ${release}-stable "*) ;;
-	*) exit 1 ;;
+	*) echo "Kernel does not match stable $release: $kernel" >&2; exit 1 ;;
 	esac
 	;;
-*) exit 1 ;;
+*) echo "Kernel does not match requested channel $1: $kernel" >&2; exit 1 ;;
 esac

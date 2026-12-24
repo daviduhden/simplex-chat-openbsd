@@ -117,8 +117,13 @@ toolchain_runtime_digest() {
                 no_chdir => 1,
                 wanted   => sub {
                     my $path = $File::Find::name;
+                    return if $path eq $root;
                     my $rel  = substr( $path, length($root) + 1 );
-                    return unless $rel =~ m{\A(?:bin/|lib/settings\z|lib/package\.conf\.d/[^/]+\.conf\z)};
+                    return unless $rel =~ m{\A(?:
+                        bin/ |
+                        lib/(?:ghc-[^/]+/)?(?:bin/|settings\z|package\.conf\.d/[^/]+\.conf\z) |
+                        lib/ghc-[^/]+/lib/(?:bin/|settings\z|package\.conf\.d/[^/]+\.conf\z)
+                    )}x;
                     push @files, $rel if -f $path || -l $path;
                 }
             },

@@ -3,8 +3,9 @@ set -eu
 
 # Toolchain stage for a disposable OpenBSD guest. Runs as root, installs the
 # official packages needed to bootstrap/build or validate the private toolchain,
-# copies the repository inputs and any toolchain archive into the unprivileged
-# simplexbuild account, and then performs the work there.
+# copies the repository inputs (including README.md, AGENTS.md, and LICENSE)
+# and any toolchain archive into the unprivileged simplexbuild account, and
+# then performs the work there.
 #
 #   toolchain-vm.ksh build stable|current amd64|arm64
 #   toolchain-vm.ksh validate stable|current amd64|arm64
@@ -24,9 +25,14 @@ case "$arch" in amd64 | arm64) ;; *) exit 2 ;; esac
 
 build_home=/home/simplexbuild
 
-# Reject symlinks in files copied from the checkout before handing them to the
-# builder account.
-for path in scripts sources patches tests man rc.d docs README.md AGENTS.md LICENSE; do
+# Reject missing inputs or symlinks in files copied from the checkout before
+# handing them to the builder account.
+input_paths="scripts sources patches tests man rc.d docs README.md AGENTS.md LICENSE"
+for path in $input_paths; do
+    [ -e "$path" ] || [ -L "$path" ] || {
+        print -u2 -- "Missing repository input: $path"
+        exit 1
+    }
     [ ! -L "$path" ] || {
         print -u2 -- "Refusing symlinked input: $path"
         exit 1
@@ -57,12 +63,16 @@ id simplexbuild >/dev/null 2>&1 ||
 rm -rf "$build_home/artifact" "$build_home/out" "$build_home/toolchain" \
     "$build_home/toolchain-work" "$build_home/validated-toolchain" \
     "$build_home/validate-work"
+for path in $input_paths; do
+    rm -rf "${build_home:?}/$path"
+done
 cp -RPp scripts sources patches tests man rc.d docs README.md AGENTS.md LICENSE "$build_home/"
 
 if [ "$stage" = build ]; then
     chown -R simplexbuild "$build_home"
     su -l simplexbuild -c "cd '$build_home' && env TOOLCHAIN_CHANNEL='$channel' TOOLCHAIN_ARCH='$arch' TOOLCHAIN_PREFIX='$build_home/toolchain' TOOLCHAIN_WORKDIR='$build_home/toolchain-work' TOOLCHAIN_CACHE='$build_home/toolchain-cache' TOOLCHAIN_OUTPUT='$build_home/out' GHC_BUILD_JOBS='2' CABAL_BUILD_JOBS='2' sh -c 'sh scripts/build-toolchain.sh && sh scripts/validate-toolchain.sh && sh scripts/package-toolchain.sh'"
-    mkdir -p out
+    rm -rf out
+    mkdir out
     rm -f out/toolchain-openbsd-*
     set -- "$build_home"/out/toolchain-openbsd-*.tar.gz
     [ "$#" -eq 1 ] && [ -f "$1" ] || {
@@ -78,5 +88,5 @@ else
     mkdir -p "$build_home/artifact"
     cp -RPp toolchain/. "$build_home/artifact/"
     chown -R simplexbuild "$build_home"
-    su -l simplexbuild -c "cd '$build_home' && env TOOLCHAIN_CHANNEL='$channel' TOOLCHAIN_ARCH='$arch' TOOLCHAIN_PREFIX='$build_home/validated-toolchain' TOOLCHAIN_WORKDIR='$build_home/validate-work' TOOLCHAIN_CACHE='$build_home/toolchain-cache' sh -c 'sh scripts/restore-toolchain.sh "$build_home/artifact" "$build_home/validated-toolchain" && sh scripts/validate-toolchain.sh'"
+    su -l simplexbuild -c "cd '$build_home' && env TOOLCHAIN_CHANNEL='$channel' TOOLCHAIN_ARCH='$arch' TOOLCHAIN_PREFIX='$build_home/validated-toolchain' TOOLCHAIN_WORKDIR='$build_home/validate-work' TOOLCHAIN_CACHE='$build_home/toolchain-cache' ARTIFACT_DIR='$build_home/artifact' RESTORE_PREFIX='$build_home/validated-toolchain' sh -c 'sh scripts/restore-toolchain.sh \"\$ARTIFACT_DIR\" \"\$RESTORE_PREFIX\" && sh scripts/validate-toolchain.sh'"
 fi

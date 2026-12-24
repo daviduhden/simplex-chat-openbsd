@@ -16,6 +16,8 @@ toolchain_target
 clean_toolchain_env
 project=$(dirname "$script_dir")
 require_tool mktemp
+mkdir -p "$TOOLCHAIN_WORKDIR" ||
+    die "Cannot create toolchain work directory: $TOOLCHAIN_WORKDIR"
 
 meta_tmp=$(mktemp "$TOOLCHAIN_WORKDIR/toolchain-meta.XXXXXXXX") ||
     die "Cannot create toolchain metadata temporary file"
@@ -82,6 +84,7 @@ cp -R "$project/patches/cabal-install/common" \
         scripts/prepare-toolchain.pl scripts/PatchResult.pm \
         scripts/build-ghc.sh scripts/build-cabal.sh scripts/build-toolchain.sh \
         scripts/validate-toolchain.sh scripts/package-toolchain.sh \
+        scripts/restore-toolchain.sh \
         -type f -print >"$meta_tmp" || exit 1
     LC_ALL=C sort "$meta_tmp" >"$meta_tmp.sorted" || exit 1
     : >"$meta_tmp.sha"

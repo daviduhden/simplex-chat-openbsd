@@ -15,7 +15,7 @@ toolchain_env
 require_openbsd_user
 toolchain_target
 clean_toolchain_env
-for tool in perl python3 tar patch mktemp dos2unix gzip xz; do
+for tool in perl python3 tar patch mktemp dos2unix gzip xz ftp; do
     require_tool "$tool"
 done
 check_bootstrap_ghc
