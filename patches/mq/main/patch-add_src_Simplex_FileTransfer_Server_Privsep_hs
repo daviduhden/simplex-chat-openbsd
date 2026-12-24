@@ -9,9 +9,10 @@ tracked and reaped. The default server path is unchanged.
 Index: src/Simplex/FileTransfer/Server/Privsep.hs
 --- /dev/null
 +++ src/Simplex/FileTransfer/Server/Privsep.hs
-@@ -0,0 +1,558 @@
+@@ -0,0 +1,562 @@
 +{-# LANGUAGE CPP #-}
 +{-# LANGUAGE LambdaCase #-}
++{-# LANGUAGE NamedFieldPuns #-}
 +
 +{- | Experimental OpenBSD privilege separation for the XFTP file store.
 +
@@ -39,7 +40,7 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +  )
 +where
 +
-+import Control.Exception (finally, onException)
++import Control.Exception (finally, mask, onException, throwIO)
 +import Control.Monad (unless, when)
 +import Data.ByteString (ByteString)
 +import qualified Data.ByteString as BS
@@ -56,7 +57,6 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +
 +#if defined(openbsd_HOST_OS)
 +import Control.Concurrent.MVar (MVar, modifyMVar_, newMVar, putMVar, takeMVar)
-+import Control.Exception (mask, throwIO)
 +import System.OpenBSD (Permission (..), Promise (..))
 +import qualified System.OpenBSD as OpenBSD
 +import qualified System.OpenBSD.Ipc as Ipc
@@ -212,7 +212,11 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +  let cleanupAfterSpawn = do
 +        tryCloseFd parentFd
 +        reapWorker pid
-+  closeFd childFd `onException` cleanupAfterSpawn
++      cleanupFailedChildClose = do
++        tryCloseFd childFd
++        tryCloseFd parentFd
++        reapWorker pid
++  closeFd childFd `onException` cleanupFailedChildClose
 +  ( do
 +      Ipc.sendIpcMessage parentFd (Ipc.IpcMessage frameHello (B.pack protocolMagic) Nothing)
 +      reply <- Ipc.recvIpcMessage parentFd
@@ -491,7 +495,7 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +
 +openWorkerFd :: Fd -> FilePath -> OpenRequestMode -> IO Fd
 +openWorkerFd rootFd relative mode = do
-+  let baseFlags = defaultFileFlags {nofollow = True, cloexec = True}
++  let baseFlags = defaultFileFlags {nofollow = True, cloexec = True, nonBlock = True}
 +      (openMode, flags) = case mode of
 +        ORRead -> (ReadOnly, baseFlags)
 +        ORWrite -> (WriteOnly, baseFlags {creat = Just 0o600, trunc = True})

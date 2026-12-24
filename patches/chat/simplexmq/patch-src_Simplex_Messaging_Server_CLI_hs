@@ -26,7 +26,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
  import Data.ASN1.Types (asn1CharacterToString)
  import Data.ByteString.Char8 (ByteString)
  import qualified Data.ByteString.Char8 as B
-+import Data.Char (digitToInt, isAlphaNum, isDigit, isHexDigit, isSpace, toLower)
++import Data.Char (digitToInt, isAlphaNum, isControl, isDigit, isHexDigit, isSpace, toLower)
  import Data.Either (fromRight)
  import Data.Ini (Ini, lookupValue)
 -import Data.List ((\\))
@@ -35,26 +35,27 @@ Index: src/Simplex/Messaging/Server/CLI.hs
  import Data.Text (Text)
  import qualified Data.Text as T
  import Data.Text.Encoding (encodeUtf8)
-@@ -79,15 +85,23 @@
+@@ -79,15 +85,22 @@
  import Simplex.Messaging.Transport (ASrvTransport, ATransport (..), TLS, Transport (..), simplexMQVersion)
  import Simplex.Messaging.Transport.Server (AddHTTP, loadFileFingerprint)
  import Simplex.Messaging.Transport.WebSockets (WS)
 -import Simplex.Messaging.Util (eitherToMaybe, whenM)
+-import System.Directory (doesDirectoryExist, listDirectory, removeDirectoryRecursive, removePathForcibly)
 +import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8, whenM)
- import System.Directory (doesDirectoryExist, listDirectory, removeDirectoryRecursive, removePathForcibly)
++import System.Directory (canonicalizePath, doesDirectoryExist, listDirectory, makeAbsolute, removeDirectoryRecursive, removePathForcibly)
  import System.Environment (lookupEnv)
- import System.Exit (exitFailure)
+-import System.Exit (exitFailure)
 -import System.FilePath (combine)
++import System.Exit (ExitCode (..), exitFailure)
 +import System.FilePath (combine, normalise)
  import System.IO (IOMode (..), hFlush, hGetLine, stdout, withFile)
 -import System.Process (readCreateProcess, shell)
++import System.IO.Error (tryIOError)
 +import System.Info (os)
-+import System.Process (proc, readCreateProcess)
++import System.Process (proc, readCreateProcessWithExitCode)
  import Text.Read (readMaybe)
 
 +#if defined(openbsd_HOST_OS)
-+import System.Directory (canonicalizePath, makeAbsolute)
-+import System.IO.Error (tryIOError)
 +import System.OpenBSD (Permission (..), Promise (..))
 +import qualified System.OpenBSD as OpenBSD
 +#endif
@@ -62,7 +63,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
  exitError :: String -> IO a
  exitError msg = putStrLn msg >> exitFailure
 
-@@ -117,7 +131,7 @@
+@@ -117,7 +130,7 @@
  defaultX509Config =
    X509Config
      { commonName = "127.0.0.1",
@@ -71,7 +72,15 @@ Index: src/Simplex/Messaging/Server/CLI.hs
        caKeyFile = "ca.key",
        caCrtFile = "ca.crt",
        serverKeyFile = "server.key",
-@@ -154,16 +168,28 @@
+@@ -150,20 +163,43 @@
+
+ createServerX509_ :: Bool -> FilePath -> X509Config -> IO ByteString
+ createServerX509_ createCA cfgPath x509cfg = do
++  case signAlgorithm x509cfg of
++    ED448 | os == "openbsd" ->
++      exitError "Error: ED448 is not supported by LibreSSL openssl(1) on OpenBSD; use ED25519."
++    _ -> pure ()
+   let alg = show $ signAlgorithm (x509cfg :: X509Config)
    -- CA certificate (identity/offline)
    when createCA $ do
      createOpensslCaConf
@@ -101,12 +110,19 @@ Index: src/Simplex/Messaging/Server/CLI.hs
    saveFingerprint
    where
 -    run cmd = void $ readCreateProcess (shell cmd) ""
-+    run args = void $ readCreateProcess (proc openssl args) ""
++    run args = do
++      (exitCode, _, stdErr) <- readCreateProcessWithExitCode (proc openssl args) ""
++      case exitCode of
++        ExitSuccess -> pure ()
++        ExitFailure status ->
++          exitError $
++            "Error: openssl " <> unwords args <> " failed with status " <> show status
++              <> (if null stdErr then "" else ": " <> stdErr)
 +    openssl = if os == "openbsd" then "/usr/bin/openssl" else "openssl"
      c = combine cfgPath . ($ x509cfg)
      createOpensslCaConf =
        writeFile
-@@ -476,3 +502,330 @@
+@@ -476,3 +512,337 @@
 
  getEnvPath :: String -> FilePath -> IO FilePath
  getEnvPath name def = maybe def (\case "" -> def; f -> f) <$> lookupEnv name
@@ -155,7 +171,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +    resolve (path, perms) = do
 +      when (null path) $ ioError $ userError "Empty sandbox path"
 +      when (null perms) $ ioError $ userError "Empty sandbox permissions"
-+      when (any (`elem` ("\0\r\n" :: String)) path) $
++      when (any isControl path) $
 +        ioError $ userError "Control character in sandbox path"
 +      when ('\0' `elem` perms) $ ioError $ userError "NUL byte in sandbox permissions"
 +      unless (all (`elem` ("rwc" :: String)) perms) $
@@ -303,9 +319,15 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +              more <- go (dropWhile isSpace rest2)
 +              pure ((key, value) : more)
 +    parseValue ('\'' : rest) = parseQuoted [] rest
-+    parseValue rest =
-+      let (value, remaining) = span (not . isSpace) rest
-+       in Right (value, remaining)
++    parseValue rest = parseUnquoted [] rest
++    parseUnquoted acc [] = Right (reverse acc, [])
++    parseUnquoted acc (c : rest)
++      | isSpace c = Right (reverse acc, c : rest)
++      | c == '\\' =
++          case rest of
++            [] -> Left "Invalid escape in PostgreSQL connection value"
++            (escaped : more) -> parseUnquoted (escaped : acc) more
++      | otherwise = parseUnquoted (c : acc) rest
 +    parseQuoted _ [] = Left "Unterminated quoted PostgreSQL connection value"
 +    parseQuoted acc ('\'' : rest) = Right (reverse acc, rest)
 +    parseQuoted acc ('\\' : c : rest) = parseQuoted (c : acc) rest
@@ -373,13 +395,14 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +        && maybe False (\n -> n >= 1 && n <= 65535) (readMaybe port :: Maybe Int)
 +    validPorts = not (null ports) && all validPort ports && (length ports == 1 || length ports == length hosts)
 +    validSocketHost host =
-+      not (null host)
-+        && head host == '/'
-+        && not (any (`elem` ("\0\r\n" :: String)) host)
-+        && not (any (\part -> part == "." || part == "..") (splitOn '/' host))
++      case host of
++        ('/' : _) ->
++          not (any isControl host)
++            && not (any (\part -> part == "." || part == "..") (splitOn '/' host))
++        _ -> False
 +    portAt index =
 +      case drop (if length ports == 1 then 0 else index) ports of
-+        port : _ -> port
++        port : _ -> maybe "5432" show (readMaybe port :: Maybe Int)
 +        _ -> "5432"
 +    hostAddrAt index = maybe False (not . null) (listAt hostAddrs index)
 +    socketHosts =

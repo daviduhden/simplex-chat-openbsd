@@ -46,7 +46,9 @@ The GHC build keeps OpenBSD's linker/RTS port flags from `lang/ghc`:
 `-fno-pie`, disabled TLS validation, or global warning suppression. The OpenBSD
 `lang/ghc` port continues to use GHC 9.10.3 as its bootstrap package; this
 repository keeps GHC 9.14.2 and cabal-install 3.16.1.0 as its reviewed
-compatibility baseline pending a separately validated toolchain migration.
+compatibility baseline. The baseline toolchain built and validated natively at
+commit `26c6690`, and changes after that commit require the same manual
+workflows before release.
 
 ## SimpleX patch series
 
@@ -104,7 +106,7 @@ The shared `patch-src_Simplex_Messaging_Server_CLI_hs` now:
   bindings behind `#if defined(openbsd_HOST_OS)` and fails closed on other
   platforms;
 - restricts unveil permission letters to `r`, `w`, and `c` (no `x`);
-- rejects NUL/CR/LF in sandbox paths and NUL in permissions;
+- rejects control characters in sandbox paths and NUL in permissions;
 - parses PostgreSQL connection strings/URIs and rejects service files;
 - validates every PostgreSQL port as decimal 1-65535 and requires Unix socket
   hosts to be absolute paths without control characters or `.`/`..`
@@ -114,11 +116,13 @@ The shared `patch-src_Simplex_Messaging_Server_CLI_hs` now:
 
 `patch-src_Simplex_FileTransfer_Server_Main_hs` guards its PostgreSQL sandbox
 import and helper with `#if defined(dbServerPostgres)` so SQLite-only builds do
-not reference PostgreSQL-only options. The SMP main patch already has the same
-guard. Both patches also default TLS certificate generation to Ed25519 for
-LibreSSL; on OpenBSD they invoke base `/usr/bin/openssl` (LibreSSL), so ED448
-is not usable with the packaged server, while non-OpenBSD builds invoke
-`openssl` from PATH. The XFTP main patch also intercepts the private
+not reference PostgreSQL-only options. The SMP main patch guards its sandbox
+helper with the same condition; its unconditional `Store.Postgres.Options`
+import is a dependency-free module and does not pull in PostgreSQL packages.
+The shared CLI patch and the XFTP and notification server main patches default
+TLS certificate generation to Ed25519 for LibreSSL; on OpenBSD they invoke base
+`/usr/bin/openssl` (LibreSSL) and reject ED448 explicitly, while non-OpenBSD
+builds invoke `openssl` from PATH. The XFTP main patch also intercepts the private
 `--privsep-file-worker` entry point, starts the worker only when
 `SIMPLEX_PRIVSEP=1`, and withholds the file store from the parent's unveil list
 in that experimental mode.

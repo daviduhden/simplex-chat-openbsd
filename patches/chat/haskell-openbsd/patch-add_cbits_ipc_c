@@ -5,7 +5,7 @@ length, descriptor-count, truncation, and CLOEXEC checks.
 Index: cbits/ipc.c
 --- /dev/null
 +++ cbits/ipc.c
-@@ -0,0 +1,404 @@
+@@ -0,0 +1,429 @@
 +/*
 + * Bounded Unix-domain IPC framing and descriptor passing for haskell-openbsd.
 + *
@@ -207,40 +207,65 @@ Index: cbits/ipc.c
 +ipc_parse_control(struct msghdr *msg, int *out_fd)
 +{
 +	struct cmsghdr *cmsg;
++	char *end;
 +	int found = -1;
 +	int invalid = 0;
 +
-+	for (cmsg = CMSG_FIRSTHDR(msg); cmsg != NULL;
-+	    cmsg = CMSG_NXTHDR(msg, cmsg)) {
++	*out_fd = -1;
++	if (msg->msg_controllen == 0)
++		return 0;
++	if (msg->msg_control == NULL || msg->msg_controllen < CMSG_LEN(0)) {
++		errno = EPROTO;
++		return -1;
++	}
++	end = (char *)msg->msg_control + msg->msg_controllen;
++	for (cmsg = CMSG_FIRSTHDR(msg); cmsg != NULL; ) {
++		struct cmsghdr *next;
 +		size_t bytes, count, i;
 +
++		if ((char *)cmsg < (char *)msg->msg_control ||
++		    (char *)cmsg > end ||
++		    (size_t)(end - (char *)cmsg) < CMSG_LEN(0) ||
++		    (size_t)cmsg->cmsg_len < CMSG_LEN(0) ||
++		    (size_t)cmsg->cmsg_len > (size_t)(end - (char *)cmsg)) {
++			invalid = 1;
++			break;
++		}
 +		if (cmsg->cmsg_level != SOL_SOCKET ||
-+		    cmsg->cmsg_type != SCM_RIGHTS ||
-+		    cmsg->cmsg_len < CMSG_LEN(0)) {
++		    cmsg->cmsg_type != SCM_RIGHTS) {
 +			invalid = 1;
-+			continue;
-+		}
-+		bytes = (size_t)(cmsg->cmsg_len - CMSG_LEN(0));
-+		if (bytes % sizeof(int) != 0)
-+			invalid = 1;
-+		count = bytes / sizeof(int);
-+		if (bytes == sizeof(int) && found < 0 && !invalid) {
-+			int fd;
-+			memcpy(&fd, CMSG_DATA(cmsg), sizeof(int));
-+			if (fd >= 0)
-+				found = fd;
-+			else
-+				invalid = 1;
 +		} else {
-+			for (i = 0; i < count; i++) {
++			bytes = (size_t)(cmsg->cmsg_len - CMSG_LEN(0));
++			if (bytes % sizeof(int) != 0)
++				invalid = 1;
++			count = bytes / sizeof(int);
++			if (count == 1 && found < 0 && !invalid) {
 +				int fd;
-+				memcpy(&fd, CMSG_DATA(cmsg) + i * sizeof(int),
-+				    sizeof(int));
++
++				memcpy(&fd, CMSG_DATA(cmsg), sizeof(int));
 +				if (fd >= 0)
-+					close(fd);
++					found = fd;
++				else
++					invalid = 1;
++			} else {
++				for (i = 0; i < count; i++) {
++					int fd;
++
++					memcpy(&fd, CMSG_DATA(cmsg) + i * sizeof(int),
++					    sizeof(int));
++					if (fd >= 0)
++						close(fd);
++				}
++				invalid = 1;
 +			}
-+			invalid = 1;
 +		}
++		next = CMSG_NXTHDR(msg, cmsg);
++		if (next != NULL &&
++		    ((char *)next <= (char *)cmsg || (char *)next >= end)) {
++			invalid = 1;
++			break;
++		}
++		cmsg = next;
 +	}
 +	if (invalid) {
 +		if (found >= 0)

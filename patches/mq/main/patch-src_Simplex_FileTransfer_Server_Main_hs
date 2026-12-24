@@ -125,10 +125,10 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
 +          left == right
 +            || isPrefixOf (withSlash left) right
 +            || isPrefixOf (withSlash right) left
-+        withSlash path
-+          | null path = "/"
-+          | last path == '/' = path
-+          | otherwise = path <> "/"
++        withSlash path = case reverse path of
++          [] -> "/"
++          ('/' : _) -> path
++          _ -> path <> "/"
 +    serverSandboxPaths :: Ini -> Bool -> IO [(FilePath, String)]
 +    serverSandboxPaths ini privsep = do
 +      let textPath section key perms =

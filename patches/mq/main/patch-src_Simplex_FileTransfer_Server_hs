@@ -14,6 +14,15 @@ Index: src/Simplex/FileTransfer/Server.hs
  import Simplex.FileTransfer.Server.Store
  import Simplex.FileTransfer.Server.StoreLog
  import Simplex.FileTransfer.Transport
+@@ -89,7 +90,7 @@
+ #endif
+ import UnliftIO
+ import UnliftIO.Concurrent (threadDelay)
+-import UnliftIO.Directory (canonicalizePath, doesFileExist, removeFile, renameFile)
++import UnliftIO.Directory (canonicalizePath, doesFileExist, renameFile)
+ import qualified UnliftIO.Exception as E
+
+ type M s a = ReaderT (XFTPEnv s) IO a
 @@ -454,7 +455,7 @@
                send $ byteString t
                -- timeout sending file in the same way as receiving

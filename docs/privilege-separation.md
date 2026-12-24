@@ -94,7 +94,7 @@ import and helper are guarded by `#if defined(dbServerPostgres)`.
 | Administrative server commands | All | Not sandboxed | Caller-selected paths | `init`/`cert` invoke base `openssl(1)`; `delete` and database commands may modify files or databases. Run them as the service account with `umask 077`. |
 
 Allowed unveil permission letters are limited to `r`, `w`, and `c`; `x` is
-rejected because no `exec` promise is requested. Empty paths, NUL/CR/LF
+rejected because no `exec` promise is requested. Empty paths, control
 characters, root rules, and invalid permission strings reject startup instead
 of widening the sandbox. PostgreSQL ports must be decimal integers from 1 to
 65535, and Unix socket host paths must be absolute paths without control
