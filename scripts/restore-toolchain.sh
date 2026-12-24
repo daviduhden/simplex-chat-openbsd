@@ -96,12 +96,14 @@ perl -e '
         my ($mode) = $line =~ /\A(\S+)/;
         die "Missing archive member mode in $archive: $line\n"
           unless defined $mode;
+        die "Invalid archive member mode in $archive: $line\n"
+          unless $mode =~ /\A[-dlh][rwxStTs-]{9}\z/;
         my $type = substr( $mode, 0, 1 );
         die "Unsupported archive member type in $archive: $line\n"
           unless $type =~ /\A[-dlh]\z/;
         die "Unsafe world-writable or special archive member mode in $archive: $line\n"
           if $type ne "l"
-          && ( $mode =~ /[sStT]/ || ( length($mode) > 8 && substr( $mode, 8, 1 ) eq "w" ) );
+          && ( $mode =~ /[sStT]/ || substr( $mode, 8, 1 ) eq "w" );
         if ( $type eq "l" ) {
             die "Cannot parse symlink member in $archive: $line\n"
               unless $line =~ / (\.\/.*?) -> (.*)\z/s;

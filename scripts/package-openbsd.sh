@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+umask 022
 
 # Experimental OpenBSD pkg_create helper for a verified runtime variant.
 #
@@ -59,9 +60,34 @@ runtime="$variant/$name.tar.gz"
     echo "Missing runtime archive: $runtime" >&2
     exit 1
 }
+work=$(mktemp -d "${TMPDIR:-/tmp}/simplex-pkg.XXXXXXXX") || {
+    echo "Cannot create packaging work directory" >&2
+    exit 1
+}
+pkgdir=
+published_archive=
+lock=
+lock_owned=0
+cleanup() {
+    [ -z "$published_archive" ] ||
+        rm -f "$published_archive" "$published_archive.sha256"
+    rm -rf "$work"
+    [ -z "$pkgdir" ] || rm -rf "$pkgdir"
+    if [ "$lock_owned" -eq 1 ]; then
+        rmdir "$lock" 2>/dev/null || true
+    fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 validate_runtime_archive() {
     archive=$1
-    if ! tar -tzf "$archive" | awk '
+    members="$work/runtime-members"
+    verbose="$work/runtime-verbose"
+    if ! tar -tzf "$archive" >"$members"; then
+        echo "Cannot list runtime archive: $archive" >&2
+        exit 1
+    fi
+    if ! awk '
         { name = $0
           if (name == "." || name == "./") next
           if (name ~ /^\// || name ~ /\/\// || name ~ /[[:cntrl:]]/) exit 1
@@ -73,17 +99,23 @@ validate_runtime_archive() {
           for (i = 1; i <= count; i++) {
             if (parts[i] == "" || parts[i] == "." || parts[i] == "..") exit 1
           }
-        }'; then
-        echo "Unsafe path in runtime archive: $archive" >&2
+          if (seen[name]++) exit 1
+        }
+        END { if (NR == 0) exit 1 }' "$members"; then
+        echo "Unsafe or duplicate path in runtime archive: $archive" >&2
         exit 1
     fi
-    if ! tar -tvzf "$archive" | awk '
+    if ! tar -tvzf "$archive" >"$verbose"; then
+        echo "Cannot inspect runtime archive metadata: $archive" >&2
+        exit 1
+    fi
+    if ! awk '
         { mode = $1
           if (mode !~ /^[-d][rwx-]{9}$/) exit 1
           if (mode ~ /[sStT]/) exit 1
           if (substr(mode, 6, 1) == "w" || substr(mode, 9, 1) == "w") exit 1
         }
-        END { if (NR == 0) exit 1 }'; then
+        END { if (NR == 0) exit 1 }' "$verbose"; then
         echo "Unsafe type or mode in runtime archive: $archive" >&2
         exit 1
     fi
@@ -122,17 +154,6 @@ pkgname="simplex-openbsd-${version}-obsd${release_tag}-${channel}-${arch}-${back
 case $pkgname in
 *[!A-Za-z0-9._+-]* | *%) echo "Invalid package name: $pkgname" >&2; exit 1 ;;
 esac
-work=$(mktemp -d "${TMPDIR:-/tmp}/simplex-pkg.XXXXXXXX") || {
-    echo "Cannot create packaging work directory" >&2
-    exit 1
-}
-pkgdir=
-cleanup() {
-    rm -rf "$work"
-    [ -z "$pkgdir" ] || rm -rf "$pkgdir"
-}
-trap cleanup EXIT
-trap 'exit 1' HUP INT TERM
 mkdir -p "$work/runtime" "$work/root/usr/local" "$work/root/etc"
 tar -xzf "$runtime" -C "$work/runtime"
 for path in bin/simplex-chat bin/smp-server bin/xftp-server \
@@ -198,13 +219,23 @@ plist="$work/PLIST"
 } >"$plist"
 desc="$work/DESCR"
 printf '%s\n' "$description" >"$desc"
-pkgdir="$output/.$pkgname.stage.$$"
-[ ! -e "$output/$pkgname.tgz" ] || {
+lock="$output/.$pkgname.lock"
+if ! mkdir "$lock" 2>/dev/null; then
+    echo "Output is locked: $lock" >&2
+    exit 1
+fi
+lock_owned=1
+[ ! -e "$output/$pkgname.tgz" ] && [ ! -L "$output/$pkgname.tgz" ] || {
     echo "Output package already exists: $output/$pkgname.tgz" >&2
     exit 1
 }
-mkdir "$pkgdir" || {
-    echo "Package staging path already exists: $pkgdir" >&2
+[ ! -e "$output/$pkgname.tgz.sha256" ] &&
+    [ ! -L "$output/$pkgname.tgz.sha256" ] || {
+    echo "Output checksum manifest already exists: $output/$pkgname.tgz.sha256" >&2
+    exit 1
+}
+pkgdir=$(mktemp -d "$output/.$pkgname.stage.XXXXXX") || {
+    echo "Cannot create package staging directory in $output" >&2
     exit 1
 }
 (
@@ -212,17 +243,24 @@ mkdir "$pkgdir" || {
     pkg_create -B "$work/root" -A "$pkg_arch" -L /usr/local -p /usr/local \
         -D "COMMENT=$comment" -D "FULLPKGNAME=$pkgname" \
         -D "FULLPKGPATH=$pkgpath" -d "$desc" -f "$plist" "$pkgname.tgz"
-)
-[ -f "$pkgdir/$pkgname.tgz" ] || {
-    echo "pkg_create did not create $pkgname.tgz" >&2
-    exit 1
-}
-mv "$pkgdir/$pkgname.tgz" "$output/$pkgname.tgz"
-(
-    cd "$output" || exit 1
+    [ -f "$pkgname.tgz" ] || {
+        echo "pkg_create did not create $pkgname.tgz" >&2
+        exit 1
+    }
     sha256 "$pkgname.tgz" >"$pkgname.tgz.sha256"
 )
-rmdir "$pkgdir" 2>/dev/null || true
+published_archive="$output/$pkgname.tgz"
+mv "$pkgdir/$pkgname.tgz" "$output/$pkgname.tgz"
+if ! mv "$pkgdir/$pkgname.tgz.sha256" "$output/$pkgname.tgz.sha256"; then
+    rm -f "$output/$pkgname.tgz"
+    published_archive=
+    echo "Failed to publish package checksum manifest" >&2
+    exit 1
+fi
+published_archive=
+rm -rf "$pkgdir"
 pkgdir=
+rmdir "$lock"
+lock_owned=0
 printf '%s\n' "$output/$pkgname.tgz"
 printf '%s\n' "$output/$pkgname.tgz.sha256"
