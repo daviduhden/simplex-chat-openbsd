@@ -34,6 +34,7 @@ if command -v ksh >/dev/null 2>&1; then
     done
 else
     printf 'Skipping ksh syntax check (ksh not installed)\n'
+    [ "$STRICT_TOOLS" -eq 0 ] || missing=1
 fi
 
 if command -v shellcheck >/dev/null 2>&1; then
@@ -79,14 +80,20 @@ if command -v ruby >/dev/null 2>&1; then
     '
 else
     printf 'Skipping YAML syntax validation (ruby not installed)\n'
+    [ "$STRICT_TOOLS" -eq 0 ] || missing=1
 fi
 
 perl scripts/check-manifests.pl
 perl tests/run-tests.pl
 
-if [ -d .git ]; then
-    git diff --check
-    git diff --cached --check
+if [ -e .git ]; then
+    if command -v git >/dev/null 2>&1; then
+        git diff --check
+        git diff --cached --check
+    else
+        printf 'Skipping git diff whitespace check (git not installed)\n'
+        [ "$STRICT_TOOLS" -eq 0 ] || missing=1
+    fi
 fi
 
 [ "$missing" -eq 0 ] || {

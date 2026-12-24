@@ -112,8 +112,36 @@ sub run_command {
     # Check the inputs to find, not incidental mentions elsewhere in the script.
     my ($paths) = $script =~ /^\s*find\s+([^>|]+?)\s+-type f -print\b/m;
     my %inputs = map { $_ => 1 } split /\s+/, ( $paths // '' );
-    for my $file (qw(bootstrap-toolchain.sh prepare-toolchain.pl PatchResult.pm)) {
+    for my $file (
+        qw(bootstrap-toolchain.sh prepare-toolchain.pl PatchResult.pm
+          restore-toolchain.sh)
+      )
+    {
         ok( $inputs{"scripts/$file"}, "toolchain input inventory includes $file" );
+    }
+
+    my $mkdir_pos  = index( $script, 'mkdir -p "$TOOLCHAIN_WORKDIR"' );
+    my $mktemp_pos = index( $script, 'mktemp "$TOOLCHAIN_WORKDIR/toolchain-meta' );
+    ok( $mkdir_pos >= 0 && $mktemp_pos > $mkdir_pos,
+        'build-toolchain creates the work directory before its metadata temp file' );
+}
+
+{
+    open my $vf, '<:raw', 'sources/versions.tsv'
+      or die "open versions.tsv: $!\n";
+    my ($stable) = map { /^openbsd-stable\t(\S+)\s*$/ ? $1 : () } <$vf>;
+    close $vf or die "close versions.tsv: $!\n";
+    ok( defined $stable, 'versions manifest defines openbsd-stable' );
+    for my $file (
+        '.github/workflows/toolchain.yml',
+        '.github/workflows/native-release.yml',
+        '.github/actions/build-toolchain/action.yml'
+    ) {
+        open my $fh, '<:raw', $file or die "open $file: $!\n";
+        my $text = do { local $/; <$fh> // '' };
+        close $fh or die "close $file: $!\n";
+        like( $text, qr/\brelease:\s*"\Q$stable\E"/,
+            "$file VM release matches sources/versions.tsv openbsd-stable" );
     }
 }
 
@@ -383,12 +411,18 @@ sub run_command {
     my $source = do { local $/; <$fh> // '' };
     close $fh;
     like( $source, qr/\bcurl\b/, 'build VM installs curl for HTTPS downloads' );
+    like( $source, qr/gtar--/, 'build VM installs gtar for release archives' );
 
     open $fh, '<:raw', 'scripts/build.pl' or die "open build.pl: $!\n";
     $source = do { local $/; <$fh> // '' };
     close $fh;
     like( $source, qr/for my \$tool \(qw\([^)]*\bcurl\b/,
         'build.pl requires curl before running Cabal' );
+    like( $source, qr/for my \$tool \(qw\([^)]*\bgtar\b/,
+        'build.pl requires gtar for release archives' );
+    like( $source, qr/--format=gnu/,
+        'build.pl writes GNU-format release archives' );
+    like( $source, qr/normalize_modes/, 'build.pl normalizes archive permissions' );
     like( $source, qr{url:\s*https://hackage\.haskell\.org/},
         'build.pl pins the Hackage repository to HTTPS' );
     like( $source, qr/http-transport:\s*curl\b/,
@@ -479,6 +513,12 @@ sub run_command {
             "$profile validates PostgreSQL ports before socket unveil" );
         like( $patch, qr/validSocketHost host =/,
             "$profile validates PostgreSQL Unix socket hosts" );
+        like( $patch, qr/any isControl host/,
+            "$profile rejects control characters in Unix socket hosts" );
+        like( $patch, qr/parseUnquoted/,
+            "$profile parses libpq unquoted connection escapes" );
+        like( $patch, qr/readCreateProcessWithExitCode/,
+            "$profile checks openssl command exit status" );
         like( $patch, qr/all \(`elem` \("rwc" :: String\)\)/,
             "$profile restricts unveil permissions to rwc" );
         unlike( $patch, qr/all \(`elem` \("rwcx" :: String\)\)/,
@@ -553,6 +593,8 @@ sub run_command {
             "$profile opens worker descriptors with O_NOFOLLOW" );
         like( $privsep_patch, qr/openFdAt/,
             "$profile resolves worker files relative to the root descriptor" );
+        like( $privsep_patch, qr/\{-# LANGUAGE NamedFieldPuns #-\}/,
+            "$profile declares NamedFieldPuns for worker records" );
     }
 }
 
@@ -654,6 +696,8 @@ sub run_command {
     close $fh;
     like( $native_source, qr/--privsep-file-worker 0/,
         'native smoke test exercises the private worker dispatch' );
+    like( $native_source, qr/124\|137\|143/,
+        'native smoke test distinguishes timeout from worker rejection' );
     open $fh, '<:raw', 'docs/privilege-separation.md'
       or die "open privilege-separation.md: $!\n";
     my $privsep_doc = do { local $/; <$fh> // '' };
@@ -685,6 +729,9 @@ sub run_command {
     ok( $ok, 'build-sbom generates an SBOM from resolved plans' );
     ok( -f $out, 'build-sbom writes the requested output file' );
     if ( -f $out ) {
+        my @sbom_stat = stat $out;
+        is( $sbom_stat[2] & oct(7777), oct(644),
+            'build-sbom writes metadata with readable permissions' );
         open my $fh, '<:raw', $out or die "open $out: $!\n";
         my $content = do { local $/; <$fh> // '' };
         close $fh;
@@ -831,6 +878,29 @@ sub run_command {
         );
         ok( $ok, 'check-manifests accepts an unmodified repository copy' );
 
+        my $bootstrap_path = "$valid/repo/sources/bootstrap.tsv";
+        open my $bootstrap_in, '<:raw', $bootstrap_path
+          or die "open $bootstrap_path: $!\n";
+        my $bootstrap = do { local $/; <$bootstrap_in> // '' };
+        close $bootstrap_in or die "close $bootstrap_path: $!\n";
+        my $broken = $bootstrap;
+        $broken =~ s/^hadrian\/Cabal\.cabal\t[^\n]*\n//m
+          or die "hadrian/Cabal.cabal record not found\n";
+        open my $bootstrap_out, '>:raw', $bootstrap_path
+          or die "open $bootstrap_path: $!\n";
+        print {$bootstrap_out} $broken
+          or die "write $bootstrap_path: $!\n";
+        close $bootstrap_out or die "close $bootstrap_path: $!\n";
+        ( $ok, $out ) = run_command(
+            'perl', "$valid/repo/scripts/check-manifests.pl"
+        );
+        ok( !$ok, 'check-manifests rejects unpaired bootstrap records' );
+        open $bootstrap_out, '>:raw', $bootstrap_path
+          or die "open $bootstrap_path: $!\n";
+        print {$bootstrap_out} $bootstrap
+          or die "write $bootstrap_path: $!\n";
+        close $bootstrap_out or die "close $bootstrap_path: $!\n";
+
         open my $fh, '>>:raw', "$valid/repo/sources/chat.packages"
           or die "append chat.packages: $!\n";
         print {$fh} "postgresql-libpq/postgresql-libpq.cabal\n";
@@ -855,6 +925,30 @@ sub run_command {
             'perl', "$work/repo/scripts/check-manifests.pl"
         );
         ok( !$ok, 'check-manifests rejects patch-series content drift' );
+    }
+}
+
+{
+    my $work = tempdir( CLEANUP => 1 );
+    my ( $copy_ok ) = run_command( 'cp', '-R', $project, "$work/repo" );
+    if ($copy_ok) {
+        remove_tree("$work/repo/.git");
+        my $versions_path = "$work/repo/sources/versions.tsv";
+        open my $in, '<:raw', $versions_path
+          or die "open $versions_path: $!\n";
+        my $versions = do { local $/; <$in> // '' };
+        close $in or die "close $versions_path: $!\n";
+        $versions =~ s/^source-date-epoch\t[0-9]+$/source-date-epoch\t9999999999/m
+          or die "source-date-epoch record not found\n";
+        open my $out, '>:raw', $versions_path
+          or die "open $versions_path: $!\n";
+        print {$out} $versions or die "write $versions_path: $!\n";
+        close $out or die "close $versions_path: $!\n";
+        my ( $ok, $log ) = run_command(
+            'perl', "$work/repo/scripts/check-manifests.pl"
+        );
+        ok( !$ok,
+            'check-manifests rejects an out-of-range source-date-epoch' );
     }
 }
 
