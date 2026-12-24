@@ -12,12 +12,17 @@ set -eu
 # scripts/build.pl there, and flattens the resulting variant files into out/
 # for upload-artifact. No OpenBSD ghc or cabal-install package is installed.
 # The guest is disposable, so accounts and packages are recreated on each run.
+# The copied repository inputs include README.md, AGENTS.md, and LICENSE.
 [ "$#" -eq 1 ] || [ "$#" -eq 2 ] || exit 2
 channel=$1
 backend=${2:-sqlite}
 case "$channel" in stable | current) ;; *) exit 2 ;; esac
 case "$backend" in sqlite | postgresql | all) ;; *) exit 2 ;; esac
 /bin/ksh scripts/check-vm.ksh "$channel"
+[ "$(machine)" = amd64 ] || {
+    print -u2 -- "Hosted build guest architecture must be amd64"
+    exit 1
+}
 
 # Build the pkg_add argv in "$@": -Dsnap selects the snapshot repository on
 # -current, sqlcipher is needed by both backends (the server PostgreSQL build
@@ -26,20 +31,13 @@ case "$backend" in sqlite | postgresql | all) ;; *) exit 2 ;; esac
 # for Hackage metadata and package tarballs. GHC and cabal-install are not
 # installed from packages; the workflow-built toolchain archive supplies them
 # in a private prefix.
-set --
-if [ "$channel" = current ]; then set -- -Dsnap -U; fi
-set -- "$@" gmp libffi libiconv sqlcipher zstd dos2unix curl
-case "$backend" in
-sqlite) ;;
-postgresql | all) set -- "$@" postgresql-client ;;
-esac
-pkg_add "$@"
-# OpenBSD's default login class caps datasize at 1536 MiB, which GHC exceeds
-# when compiling large Chat modules; use the base pbuild class (16 GiB limit).
-id simplexbuild >/dev/null 2>&1 ||
-    useradd -m -s /bin/ksh -L pbuild simplexbuild
 build_home=/home/simplexbuild
-for path in scripts sources patches tests man rc.d docs README.md AGENTS.md LICENSE; do
+input_paths="scripts sources patches tests man rc.d docs README.md AGENTS.md LICENSE"
+for path in $input_paths; do
+    [ -e "$path" ] || [ -L "$path" ] || {
+        print -u2 -- "Missing repository input: $path"
+        exit 1
+    }
     [ ! -L "$path" ] || {
         print -u2 -- "Refusing symlinked input: $path"
         exit 1
@@ -49,8 +47,23 @@ if find scripts sources patches tests man rc.d docs -type l -print | grep -q .; 
     print -u2 -- "Refusing symlinks inside input directories"
     exit 1
 fi
+set --
+if [ "$channel" = current ]; then set -- -Dsnap -U; fi
+set -- "$@" gmp libffi libiconv sqlcipher zstd dos2unix curl gtar--
+case "$backend" in
+sqlite) ;;
+postgresql | all) set -- "$@" postgresql-client ;;
+esac
+pkg_add "$@"
+# OpenBSD's default login class caps datasize at 1536 MiB, which GHC exceeds
+# when compiling large Chat modules; use the base pbuild class (16 GiB limit).
+id simplexbuild >/dev/null 2>&1 ||
+    useradd -m -s /bin/ksh -L pbuild simplexbuild
 rm -rf "$build_home/artifact" "$build_home/out" "$build_home/toolchain" \
     "$build_home/validate-work"
+for path in $input_paths; do
+    rm -rf "${build_home:?}/$path"
+done
 cp -RPp scripts sources patches tests man rc.d docs README.md AGENTS.md LICENSE "$build_home/"
 [ -d toolchain ] || {
     print -u2 -- "Missing packaged toolchain artifact directory"
@@ -63,7 +76,7 @@ chown -R simplexbuild "$build_home"
 # unprivileged account, validate the compiler and package manager, then build
 # SimpleX using only that private toolchain. BUILD_JOBS=1 keeps large Chat
 # modules within guest RAM.
-su -l simplexbuild -c "cd '$build_home' && env TOOLCHAIN_PREFIX='$build_home/toolchain' TOOLCHAIN_WORKDIR='$build_home/validate-work' TOOLCHAIN_CACHE='$build_home/toolchain-cache' sh -c 'sh scripts/restore-toolchain.sh "$build_home/artifact" "$build_home/toolchain" && sh scripts/validate-toolchain.sh' && env TOOLCHAIN_PREFIX='$build_home/toolchain' BUILD_JOBS=1 perl scripts/build.pl $channel out $backend"
+su -l simplexbuild -c "cd '$build_home' && env TOOLCHAIN_PREFIX='$build_home/toolchain' TOOLCHAIN_WORKDIR='$build_home/validate-work' TOOLCHAIN_CACHE='$build_home/toolchain-cache' ARTIFACT_DIR='$build_home/artifact' RESTORE_PREFIX='$build_home/toolchain' sh -c 'sh scripts/restore-toolchain.sh \"\$ARTIFACT_DIR\" \"\$RESTORE_PREFIX\" && sh scripts/validate-toolchain.sh' && env TOOLCHAIN_PREFIX='$build_home/toolchain' BUILD_JOBS=1 perl scripts/build.pl $channel out $backend"
 # For a single backend flatten the variant directory so upload-artifact receives
 # the three assets directly in out/, matching publish.pl's per-artifact layout.
 # For the local "all" mode preserve one subdirectory per variant.

@@ -40,8 +40,8 @@ file and rename. Archive listings and verbose metadata are checked for
 absolute paths, traversal, duplicate members, repeated separators, multi-root
 layouts, unsupported/special file types, setuid/setgid/sticky modes, and
 escaping symlink or hardlink targets before extraction. Extracted trees are
-validated again before use; world-write bits from verified upstream entries
-are cleared during extraction, and `restore-toolchain.sh`/publication reject
+validated again before use; group-write and world-write bits from verified
+upstream entries are cleared during extraction, and `restore-toolchain.sh`/publication reject
 world-writable archive members outright. Patch replay rejects residual `.rej` and
 `.orig` files. `SOURCE_OFFLINE=1` fails on a missing cache entry; it never
 falls back to the network.
@@ -64,10 +64,11 @@ normalization.
 Preparation of upstream archives normalizes CRLF line endings in text source
 files before patch replay, while preserving pinned Cabal revisions byte-exact.
 `scripts/build.pl` sets archive timestamps from `source-date-epoch` in
-`sources/versions.tsv` (or an explicit `SOURCE_DATE_EPOCH` override), records
-that value in build metadata, keeps temporary build paths out of plans and
-reports, sorts file lists in generated metadata, and uses isolated Cabal
-directories/stores for each profile and backend. It writes runtime/source
+`sources/versions.tsv` (or an explicit `SOURCE_DATE_EPOCH` override), normalizes
+archive permissions, uses GNU tar format for long paths, records that value in
+build metadata, keeps temporary build paths out of plans and reports, sorts
+file lists in generated metadata, and uses isolated Cabal directories/stores
+for each profile and backend. It writes runtime/source
 tarballs under an output lock and publishes the completed set by one rename.
 The private toolchain packaging path requires a validation marker bound to the
 manifest digest and a deterministic runtime digest of compiler entry points,

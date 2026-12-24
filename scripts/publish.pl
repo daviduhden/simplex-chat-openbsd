@@ -541,6 +541,8 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
         # package tarballs included in the source bundle and build metadata.
         for my $profile (qw(chat mq)) {
             my $manifest = $source->{"hackage/$profile/SHA256SUMS"};
+            die "Missing Hackage checksum manifest for $label/$profile\n"
+              unless defined $manifest;
             my ($recorded_digest) = $build_info =~
               /^Hackage \Q$profile\E package manifest SHA256: ([0-9a-f]{64})$/m;
             my $actual_manifest_digest =
@@ -548,8 +550,6 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
             die "Hackage checksum manifest digest mismatch for $label/$profile\n"
               unless defined $recorded_digest
               && $recorded_digest eq $actual_manifest_digest;
-            die "Missing Hackage checksum manifest for $label/$profile\n"
-              unless defined $manifest;
             my %listed;
             for my $line ( split /\n/, $manifest ) {
                 next unless length $line;
@@ -614,8 +614,11 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
             die "Unexpected top-level hackage member in source bundle for $label: $file\n"
               if $file =~ m{\Ahackage/[^/]+\z};
         }
+        my ($recorded_epoch) = $build_info =~ /^Source date epoch: ([0-9]+)$/m;
         die "Missing Source date epoch metadata for $label\n"
-          unless $build_info =~ /^Source date epoch: [0-9]+$/m;
+          unless defined $recorded_epoch;
+        die "Invalid Source date epoch metadata for $label\n"
+          unless $recorded_epoch <= 2147483647;
         die "Missing SBOM metadata for $label\n"
           unless $build_info =~ /^SBOM: share\/simplex\/sbom\.cdx\.json$/m;
         die "SBOM copy mismatch for $label\n"

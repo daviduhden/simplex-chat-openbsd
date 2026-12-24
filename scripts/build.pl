@@ -166,7 +166,7 @@ sub find_tool {
     die "Missing tool: $tool\n";
 }
 
-for my $tool (qw(ghc cabal pkg-config dos2unix curl)) {
+for my $tool (qw(ghc cabal pkg-config dos2unix curl ftp gtar)) {
     find_tool($tool);
 }
 
@@ -231,6 +231,32 @@ sub assert_backend_linkage {
             die "$program in the PostgreSQL variant must link libpq\n" unless $has_libpq;
         }
     }
+}
+
+# Normalize permissions on all non-symlink tree entries so release archives
+# do not inherit the builder's umask or an inconsistent checkout mode.
+sub normalize_modes {
+    my ($root) = @_;
+    my $count = 0;
+    find(
+        {
+            no_chdir => 1,
+            wanted   => sub {
+                my $path = $File::Find::name;
+                return if -l $path;
+                my @stat = lstat $path
+                  or die "Cannot lstat $path: $!\n";
+                my $mode =
+                  -d _
+                  ? 0755
+                  : ( ( $stat[2] & oct('0111') ) ? 0755 : 0644 );
+                chmod $mode, $path or die "chmod $path: $!\n";
+                $count++;
+            }
+        },
+        $root
+    );
+    die "No files found under $root\n" unless $count;
 }
 
 # Set all non-symlink tree timestamps to the selected deterministic epoch
@@ -680,15 +706,19 @@ for my $backend (@backends) {
     run( 'cp', '-R', $metadata,       "$source/build-info" );
     run( 'cp', '-R', "$source/plans", $metadata );
 
-    # Stage tarballs under the lock, normalize archive timestamps, hash exactly
-    # those files, then rename the complete staging directory into place as one
-    # publication step.
+    # Stage tarballs under the lock, normalize permissions and archive
+    # timestamps, hash exactly those files, then rename the complete staging
+    # directory into place as one publication step. GNU tar format handles the
+    # long upstream paths and lacks pax PID-bearing extended header names that
+    # the release validator cannot parse reliably.
+    normalize_modes($runtime);
+    normalize_modes($source);
     normalize_mtimes( $runtime, $source_date_epoch );
     normalize_mtimes( $source,  $source_date_epoch );
     my $assets = "$lock/assets";
     make_path($assets);
-    run( 'tar', '-czf', "$assets/$name.tar.gz",        '-C', $runtime, '.' );
-    run( 'tar', '-czf', "$assets/$name-source.tar.gz", '-C', $source,  '.' );
+    run( 'gtar', '--format=gnu', '-czf', "$assets/$name.tar.gz",        '-C', $runtime, '.' );
+    run( 'gtar', '--format=gnu', '-czf', "$assets/$name-source.tar.gz", '-C', $source,  '.' );
     chdir $assets or die "chdir $assets: $!\n";
     write_file( "$name.sha256",
         capture( 'sha256', "$name.tar.gz", "$name-source.tar.gz" ) . "\n" );

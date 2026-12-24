@@ -3,6 +3,7 @@ use strict;
 use warnings;
 use Digest::SHA;
 use File::Basename qw(dirname);
+use File::Spec;
 use File::Temp qw(tempfile);
 use FindBin qw($RealBin);
 use JSON::PP;
@@ -22,6 +23,7 @@ die "Usage: $0 OUTPUT BACKEND ARTIFACT_NAME CHAT_PLAN MQ_PLAN\n"
   && length $mq_plan;
 
 $ENV{LC_ALL} = 'C';
+$_ = File::Spec->rel2abs($_) for ( $output, $chat_plan, $mq_plan );
 my $project = dirname($RealBin);
 chdir $project or die "chdir $project: $!\n";
 
@@ -82,6 +84,10 @@ for my $manifest (
         die "Invalid source record in $manifest\n"
           unless !@extra
           && defined $url
+          && defined $target
+          && $target =~ m{\A[A-Za-z0-9][A-Za-z0-9._+/\-]*\z}
+          && $target !~ m{(?:^|/)\.{1,2}(?:/|$)|//|/$}
+          && defined $digest
           && $digest =~ /\A[0-9a-f]{64}\z/;
         my $ref = "source:$manifest:" . $n++;
         my $version = parse_version_from_target($target);
@@ -178,6 +184,7 @@ my $document = {
 };
 
 my ( $fh, $tmp ) = tempfile( '.sbom.XXXXXXXX', DIR => dirname($output) );
+chmod 0644, $tmp or die "chmod $tmp: $!\n";
 print {$fh} $json->encode($document) or die "write $tmp: $!\n";
 close $fh or die "close $tmp: $!\n";
 rename $tmp, $output or do {

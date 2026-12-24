@@ -34,6 +34,9 @@ for my $line ( read_lines('sources/versions.tsv') ) {
 for my $key (qw(simplex ghc ghc-bootstrap cabal-install openbsd-stable source-date-epoch)) {
     die "Missing versions.tsv key: $key\n" unless defined $versions{$key};
 }
+die "Invalid source-date-epoch in versions.tsv\n"
+  unless $versions{'source-date-epoch'} =~ /\A[0-9]+\z/
+  && $versions{'source-date-epoch'} <= 2147483647;
 
 my @source_files = qw(
     sources/chat.tsv
@@ -54,6 +57,7 @@ for my $file (@source_files[ 0 .. 5 ]) {
           && defined $target
           && $target =~ m{\A[A-Za-z0-9][A-Za-z0-9._+/\-]*\z}
           && $target !~ m{(?:^|/)\.{1,2}(?:/|$)|//|/$}
+          && defined $digest
           && $digest =~ /\A[0-9a-f]{64}\z/;
         die "Duplicate destination $target in $file\n"
           if $destinations{$target}++;
@@ -193,6 +197,36 @@ for my $target ( keys %{ $records{'sources/bootstrap.tsv'} } ) {
     next unless index( $target, 'cabal-install/' ) == 0;
     die "Unexpected record $target in sources/bootstrap.tsv\n"
       unless $plan_bootstrap{$target};
+}
+
+# Hadrian and cabal-install bootstrap records must form complete tarball and
+# Cabal-revision pairs; the full plan comparison happens during source
+# preparation, but an accidental manifest edit should fail static validation.
+for my $prefix (qw(hadrian cabal-install)) {
+    my ( %tarballs, %cabals );
+    for my $target ( sort keys %{ $records{'sources/bootstrap.tsv'} } ) {
+        next unless $target =~ m{\A\Q$prefix\E/(.+)\z};
+        my $name = $1;
+        if ( $name =~ /\A(.+)-([0-9]+(?:\.[0-9]+)*)\.tar\.gz\z/ ) {
+            die "Duplicate $prefix bootstrap tarball for $1\n"
+              if $tarballs{$1}++;
+        }
+        elsif ( $name =~ /\A([A-Za-z0-9][A-Za-z0-9._-]*)\.cabal\z/ ) {
+            die "Duplicate $prefix bootstrap Cabal file for $1\n"
+              if $cabals{$1}++;
+        }
+        else {
+            die "Invalid $prefix bootstrap destination in sources/bootstrap.tsv: $name\n";
+        }
+    }
+    for my $pkg ( sort keys %tarballs ) {
+        die "Missing $prefix/$pkg.cabal companion in sources/bootstrap.tsv\n"
+          unless $cabals{$pkg};
+    }
+    for my $pkg ( sort keys %cabals ) {
+        die "Missing $prefix tarball companion for $pkg in sources/bootstrap.tsv\n"
+          unless $tarballs{$pkg};
+    }
 }
 
 # Package selection and project flags must keep SQLite and PostgreSQL variants

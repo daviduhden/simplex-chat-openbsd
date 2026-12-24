@@ -36,7 +36,7 @@ Build-time packages on the OpenBSD host are:
   `AUTOCONF_VERSION=2.71` and `AUTOMAKE_VERSION=1.16`)
 - `gmp`, `libffi`, `libiconv` (headers and shared libraries)
 - `dos2unix` (line-ending normalization in source preparation)
-- `xz` and `gzip` (toolchain source and bootstrap archive decompression)
+- `xz` (GHC source decompression; OpenBSD base provides `gzip`)
 - `bash` (auxiliary build scripts)
 
 OpenBSD base provides `cc`, `perl`, `tar`, `patch`, `mktemp`, `ftp`, and
@@ -46,8 +46,9 @@ verifies that `ghc --numeric-version` is exactly `9.10.3` before doing any
 work.
 
 SimpleX runtime/build packages for the target backend are `gmp`, `libffi`,
-`libiconv`, `sqlcipher`, `zstd`, `dos2unix`, and `curl` for Cabal's HTTPS
-transport, plus `postgresql-client` for PostgreSQL builds. SimpleX build jobs
+`libiconv`, `sqlcipher`, `zstd`, `dos2unix`, `curl` for Cabal's HTTPS
+transport, and `gtar--` for GNU-format release archives, plus
+`postgresql-client` for PostgreSQL builds. SimpleX build jobs
 do not install `ghc` or `cabal-install`. The validation smoke project is
 compiled with `default-language: GHC2024` and a C23 C source linked through the
 FFI, exercising the language and C compilation surface used by the pinned

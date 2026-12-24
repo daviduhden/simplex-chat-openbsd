@@ -21,6 +21,7 @@ sh "$script_dir/validate-toolchain.sh"
 
 if [ -n "${SIMPLEX_BIN_DIR:-}" ]; then
     require_tool ldd
+    require_tool timeout
     binary_dir=$(canonical_path SIMPLEX_BIN_DIR "$SIMPLEX_BIN_DIR") || exit 1
     [ -d "$binary_dir" ] || die "Missing SimpleX binary directory: $binary_dir"
     for program in simplex-chat smp-server xftp-server; do
@@ -37,10 +38,23 @@ if [ -n "${SIMPLEX_BIN_DIR:-}" ]; then
             grep -qiE 'not found|cannot load' &&
             die "Unresolved library in $binary_dir/$program"
     done
-    if "$binary_dir/xftp-server" --privsep-file-worker 0 /tmp \
-        >/dev/null 2>&1; then
+    status=0
+    timeout -k 5s 10s "$binary_dir/xftp-server" --privsep-file-worker 0 /tmp \
+        </dev/null >/dev/null 2>&1 || status=$?
+    [ "$status" -ne 0 ] ||
         die "xftp-server accepted an invalid private file worker descriptor"
-    fi
+    case $status in
+    124|137|143)
+        die "xftp-server timed out on invalid private file worker descriptor"
+        ;;
+    126|127)
+        die "xftp-server could not be executed for private file worker validation (status $status)"
+        ;;
+    1) ;;
+    *)
+        die "xftp-server failed unexpectedly on invalid private file worker descriptor (status $status)"
+        ;;
+    esac
     printf 'Native SimpleX binary smoke checks passed in %s\n' "$binary_dir"
 fi
 

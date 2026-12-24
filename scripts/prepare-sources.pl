@@ -102,8 +102,10 @@ for my $manifest (@manifests) {
         die "Invalid source record at $manifest line $.\n"
           unless !@extra
           && defined $url
+          && defined $target
           && $target =~ m{\A[A-Za-z0-9][A-Za-z0-9._+/\-]*\z}
           && $target !~ m{(?:^|/)\.{1,2}(?:/|$)|//|/$}
+          && defined $digest
           && $digest =~ /\A[0-9a-f]{64}\z/;
         die "Duplicate destination: $target\n" if exists $seen{$target};
         if ( index( $target, '/' ) >= 0 ) {
@@ -274,14 +276,15 @@ sub validate_archive_paths {
     }
 }
 
-# Remove world-write permission from a verified extracted entry. Some
-# upstream archives (for example GHC's top-level packages file) carry 0666
-# modes; clearing the bit keeps private build trees non-writable by others.
-sub strip_world_write {
+# Remove group-write and world-write permissions from a verified extracted
+# entry. Some upstream archives (for example GHC's top-level packages file)
+# carry 0666 modes; clearing these bits keeps private build trees non-writable
+# by other users.
+sub strip_write_permissions {
     my ( $path, $mode, $url ) = @_;
     my $perms = $mode & oct('07777');
-    return unless $perms & oct('0002');
-    my $safe = $perms & ~oct('0002');
+    return unless $perms & oct('0022');
+    my $safe = $perms & ~oct('0022');
     chmod $safe, $path or die "chmod $path from $url: $!\n";
 }
 
@@ -315,13 +318,13 @@ sub validate_tree {
             elsif ( -d _ ) {
                 die "Unsafe directory mode in $url: $path\n"
                   if $mode & oct('07000');
-                strip_world_write( $path, $mode, $url );
+                strip_write_permissions( $path, $mode, $url );
                 push @dirs, $path;
             }
             elsif ( -f _ ) {
                 die "Unsafe file mode in $url: $path\n"
                   if $mode & oct('07000');
-                strip_world_write( $path, $mode, $url );
+                strip_write_permissions( $path, $mode, $url );
             }
             else {
                 die "Unsupported file type in $url: $path\n";

@@ -34,7 +34,7 @@ packages for the requested variant and run the build as an unprivileged user
 with `TOOLCHAIN_PREFIX` pointing at the private toolchain:
 
 ```ksh
-doas pkg_add gmp libffi libiconv sqlcipher zstd dos2unix curl
+doas pkg_add gmp libffi libiconv sqlcipher zstd dos2unix curl gtar--
 TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" perl scripts/build.pl stable out
 ```
 
@@ -45,7 +45,7 @@ agent library, so `sqlcipher` remains installed for the build.
 
 ```ksh
 doas pkg_add gmp libffi libiconv \
-    sqlcipher postgresql-client zstd dos2unix curl
+    sqlcipher postgresql-client zstd dos2unix curl gtar--
 TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" perl scripts/build.pl stable out postgresql
 TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" perl scripts/build.pl stable out all
 ```
@@ -53,7 +53,7 @@ TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" perl scripts/build.pl stable out all
 On an OpenBSD-current snapshot, use the snapshot package repository:
 
 ```ksh
-doas pkg_add -Dsnap gmp libffi libiconv sqlcipher zstd dos2unix curl
+doas pkg_add -Dsnap gmp libffi libiconv sqlcipher zstd dos2unix curl gtar--
 TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" perl scripts/build.pl current out
 ```
 
