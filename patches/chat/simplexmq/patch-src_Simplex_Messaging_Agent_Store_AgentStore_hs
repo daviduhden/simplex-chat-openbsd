@@ -25,10 +25,10 @@ Index: src/Simplex/Messaging/Agent/Store/AgentStore.hs
      updateSndFileNoPrefixPath,
      updateSndFileDeleted,
      deleteSndFile',
-@@ -1114,6 +1116,13 @@ getPendingQueueMsg db connId SndQueue {d
-       pure (rq_, msg)
-       where
-         getMsgData_ =
+@@ -1090,6 +1092,13 @@ getAllSndQueuesForDelivery db = map toSn
+       WHERE c.deleted = 0
+     |]
+
 +-- A retry may outlive deletion of its connection or replacement of its queue.
 +isSndMsgPending :: DB.Connection -> ConnId -> SndQueue -> InternalId -> IO Bool
 +isSndMsgPending db connId SndQueue {dbQueueId} msgId =
@@ -36,9 +36,9 @@ Index: src/Simplex/Messaging/Agent/Store/AgentStore.hs
 +    "SELECT 1 FROM snd_message_deliveries WHERE conn_id = ? AND snd_queue_id = ? AND internal_id = ? AND failed = 0"
 +    (connId, dbQueueId, msgId) :: IO [Only Int])
 +
-           DB.query
-             db
-             [sql|
+ getPendingQueueMsg :: DB.Connection -> ConnId -> SndQueue -> IO (Either StoreError (Maybe (Maybe RcvQueue, PendingMsgData)))
+ getPendingQueueMsg db connId SndQueue {dbQueueId} =
+   getWorkItem "message" getMsgId getMsgData markMsgFailed
 @@ -1640,7 +1649,10 @@ createCommand db corrId connId srv_ cmd
      serverFields :: ExceptT StoreError IO (Maybe (NonEmpty TransportHost), Maybe ServiceName, Maybe C.KeyHash)
      serverFields = case srv_ of
@@ -51,10 +51,10 @@ Index: src/Simplex/Messaging/Agent/Store/AgentStore.hs
        Nothing -> pure (Nothing, Nothing, Nothing)
 
  insertedRowId :: DB.Connection -> IO Int64
-@@ -3685,6 +3697,34 @@ createSndFileReplica_ :: DB.Connection -
- createSndFileReplica_ db sndChunkId NewSndChunkReplica {server, replicaId, replicaKey, rcvIdsKeys, expiresAt} = do
-   srvId <- createXFTPServer_ db server
-   DB.execute
+@@ -3633,6 +3645,34 @@ getNextSndFileToPrepare db ttl =
+           |]
+           (SFSNew, SFSEncrypting, SFSEncrypted, cutoffTs)
+
 +-- Upload status is committed before notifications. Recover files with no
 +-- remaining uploads even if shutdown interrupted their final notification.
 +getNextSndFileToComplete :: DB.Connection -> NominalDiffTime -> IO (Either StoreError (Maybe SndFile))
@@ -83,9 +83,9 @@ Index: src/Simplex/Messaging/Agent/Store/AgentStore.hs
 +          |]
 +          (SFSUploading, cutoffTs, SFRSUploaded)
 +
-     db
-     [sql|
-       INSERT INTO snd_file_chunk_replicas
+ markSndFileFailed :: DB.Connection -> DBSndFileId -> IO ()
+ markSndFileFailed db fileId =
+   DB.execute db "UPDATE snd_files SET failed = 1 WHERE snd_file_id = ?" (Only fileId)
 @@ -3721,12 +3761,12 @@ getNextSndChunkToUpload db server@Protoc
              JOIN snd_files f ON f.snd_file_id = c.snd_file_id
              WHERE s.xftp_host = ? AND s.xftp_port = ? AND s.xftp_key_hash = ?

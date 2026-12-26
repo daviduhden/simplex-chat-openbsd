@@ -77,32 +77,32 @@ Index: tests/AgentTests/SQLiteTests.hs
        testShortByteStringField
      describe "execSQL" $ do
        testExecSQL
-@@ -150,6 +161,19 @@ storeTests = do
-           testCreateRcvAndSndMsgs
-       describe "deleteRatchetKeyHashesExpired" testDeleteRatchetKeyHashesExpired
+@@ -152,6 +163,19 @@ storeTests = do
        it "should keep only the newest skipped message keys" testGetSkippedMsgKeys
+       describe "Work items" $ do
+         it "should getPendingQueueMsg" testGetPendingQueueMsg
 +        it "persists a command's new server before its queue exists" $ \st -> do
 +          g <- C.newRandom
 +          connId <- withTransaction st $ \db -> do
 +            Right connId <- createNewConn db g cData1 {connId = ""} SCMInvitation
-+            let command = AClientCommand $ NEW True (ACM SCMInvitation) IKPQOn SMSubscribe
++            let command = AClientCommand $ NEW True (ACM SCMInvitation) IKPQOn SMSubscribe False
 +            createCommand db "reply" connId (Just smpServer1) command `shouldReturn` Right ()
 +            pure connId
 +          closeDBStore st
 +          reopenDBStore st
 +          withTransaction st $ \db -> do
-+            getPendingCommandServers db [connId] `shouldReturn` [(connId, pure $ Just smpServer1)]
++            getAllPendingCommandConns db `shouldReturn` [(1, connId, Just smpServer1)]
 +            Right (Just PendingCommand {corrId}) <- getPendingServerCommand db connId (Just smpServer1)
 +            corrId `shouldBe` "reply"
-       describe "Work items" $ do
-         it "should getPendingQueueMsg" testGetPendingQueueMsg
          it "should getPendingServerCommand" testGetPendingServerCommand
-@@ -943,6 +967,8 @@ testGetNextSndChunkToUpload st = do
-     Right Nothing <- getNextSndChunkToUpload db xftpServer1 86400
-
-     -- create file 1
+         it "should getNextRcvChunkToDownload" testGetNextRcvChunkToDownload
+         it "should getNextRcvFileToDecrypt" testGetNextRcvFileToDecrypt
+@@ -952,6 +976,8 @@ testGetNextSndChunkToUpload st = do
+     Right fId2 <- createSndFile db g 1 (CryptoFile "filepath" Nothing) 1 "filepath" testFileSbKey testFileCbNonce Nothing Nothing
+     updateSndFileEncrypted db 2 (FileDigest "abc") [(XFTPChunkSpec "filepath" 1 1, FileDigest "ghi")]
+     createSndFileReplica_ db 2 newSndChunkReplica1
 +    -- Only files whose preparation is committed are selected for upload.
 +    updateSndFileStatus db 2 SFSUploading
-     Right _ <- createSndFile db g 1 (CryptoFile "filepath" Nothing) 1 "filepath" testFileSbKey testFileCbNonce Nothing Nothing
-     updateSndFileEncrypted db 1 (FileDigest "abc") [(XFTPChunkSpec "filepath" 1 1, FileDigest "ghi")]
-     -- Can't test it with strict tables
+
+     -- Left e <- getNextSndChunkToUpload db xftpServer1 86400
+     -- show e `shouldContain` "ConversionFailed"

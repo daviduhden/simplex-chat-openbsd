@@ -50,7 +50,7 @@ Index: tests/XFTPAgent.hs
 +import qualified Simplex.FileTransfer.Types as FT
  import Simplex.FileTransfer.Types (FileErrorType (NO_FILE), RcvFileId, SndFileId)
 -import Simplex.Messaging.Agent (AgentClient, testProtocolServer, xftpDeleteRcvFile, xftpDeleteSndFileInternal, xftpDeleteSndFileRemote, xftpPrepareReceiveFile, xftpPrepareSendFile, xftpReceiveFile, xftpSendDescription, xftpStartReceiveFile, xftpStartSendFile, xftpStartWorkers)
-+import Simplex.Messaging.Agent (AgentClient, testProtocolServer, withAgentEnv, xftpDeleteRcvFile, xftpDeleteSndFileInternal, xftpDeleteSndFileRemote, xftpPrepareReceiveFile, xftpPrepareSendFile, xftpReceiveFile, xftpSendDescription, xftpSendFile, xftpStartReceiveFile, xftpStartSendFile, xftpStartWorkers)
++import Simplex.Messaging.Agent (AgentClient, testProtocolServer, withAgentEnv, xftpDeleteRcvFile, xftpDeleteSndFileInternal, xftpDeleteSndFileRemote, xftpPrepareReceiveFile, xftpPrepareSendFile, xftpReceiveFile, xftpSendDescription, xftpStartReceiveFile, xftpStartSendFile, xftpStartWorkers)
  import qualified Simplex.Messaging.Agent as XA
 -import Simplex.Messaging.Agent.Client (AgentClient (xftpServersStats), AgentOpState (..), AgentOperation (..), ProtocolTestFailure (..), ProtocolTestStep (..), agentClientStore, beginAgentOperation, endAgentOperation)
 -import Simplex.Messaging.Agent.Env.SQLite (AgentConfig, xftpCfg)
