@@ -32,7 +32,7 @@ case "$backend" in sqlite | postgresql | all) ;; *) exit 2 ;; esac
 # installed from packages; the workflow-built toolchain archive supplies them
 # in a private prefix.
 build_home=/home/simplexbuild
-input_paths="scripts sources patches tests man rc.d docs README.md AGENTS.md LICENSE"
+input_paths="scripts sources patches tests man rc.d docs README.md AGENTS.md SKILLS.md LICENSE"
 for path in $input_paths; do
     [ -e "$path" ] || [ -L "$path" ] || {
         print -u2 -- "Missing repository input: $path"
@@ -52,7 +52,7 @@ if [ "$channel" = current ]; then set -- -Dsnap -U; fi
 set -- "$@" gmp libffi libiconv sqlcipher zstd dos2unix curl gtar--
 case "$backend" in
 sqlite) ;;
-postgresql | all) set -- "$@" postgresql-client ;;
+postgresql | all) set -- "$@" postgresql-client postgresql-server postgresql-contrib ;;
 esac
 pkg_add "$@"
 # OpenBSD's default login class caps datasize at 1536 MiB, which GHC exceeds
@@ -64,7 +64,7 @@ rm -rf "$build_home/artifact" "$build_home/out" "$build_home/toolchain" \
 for path in $input_paths; do
     rm -rf "${build_home:?}/$path"
 done
-cp -RPp scripts sources patches tests man rc.d docs README.md AGENTS.md LICENSE "$build_home/"
+cp -RPp scripts sources patches tests man rc.d docs README.md AGENTS.md SKILLS.md LICENSE "$build_home/"
 [ -d toolchain ] || {
     print -u2 -- "Missing packaged toolchain artifact directory"
     exit 1
@@ -76,7 +76,7 @@ chown -R simplexbuild "$build_home"
 # unprivileged account, validate the compiler and package manager, then build
 # SimpleX using only that private toolchain. BUILD_JOBS=1 keeps large Chat
 # modules within guest RAM.
-su -l simplexbuild -c "cd '$build_home' && env TOOLCHAIN_PREFIX='$build_home/toolchain' TOOLCHAIN_WORKDIR='$build_home/validate-work' TOOLCHAIN_CACHE='$build_home/toolchain-cache' ARTIFACT_DIR='$build_home/artifact' RESTORE_PREFIX='$build_home/toolchain' sh -c 'sh scripts/restore-toolchain.sh \"\$ARTIFACT_DIR\" \"\$RESTORE_PREFIX\" && sh scripts/validate-toolchain.sh' && env TOOLCHAIN_PREFIX='$build_home/toolchain' BUILD_JOBS=1 perl scripts/build.pl $channel out $backend"
+su -l simplexbuild -c "cd '$build_home' && env TOOLCHAIN_PREFIX='$build_home/toolchain' TOOLCHAIN_WORKDIR='$build_home/validate-work' TOOLCHAIN_CACHE='$build_home/toolchain-cache' ARTIFACT_DIR='$build_home/artifact' RESTORE_PREFIX='$build_home/toolchain' sh -c 'sh scripts/restore-toolchain.sh \"\$ARTIFACT_DIR\" \"\$RESTORE_PREFIX\" && sh scripts/validate-toolchain.sh' && env TOOLCHAIN_PREFIX='$build_home/toolchain' DIST_COMMIT='$DIST_COMMIT' DIST_RUN='$DIST_RUN' BUILD_JOBS=1 perl scripts/build.pl $channel out $backend"
 # For a single backend flatten the variant directory so upload-artifact receives
 # the three assets directly in out/, matching publish.pl's per-artifact layout.
 # For the local "all" mode preserve one subdirectory per variant.
@@ -95,5 +95,10 @@ else
         print -u2 -- "Expected exactly one SimpleX variant directory"
         exit 1
     }
+    su -l simplexbuild -c "cd '$build_home' && sh scripts/package-openbsd.sh out/simplex-* packages"
     cp "$1"/* out/
+    cp "$build_home"/packages/*.tgz* out/
+    set -- "$PWD"/out/*.tgz
+    [ "$#" -eq 1 ] || exit 1
+    sh scripts/test-packages.sh "$1"
 fi

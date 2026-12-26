@@ -8,6 +8,8 @@ use File::Basename qw(basename dirname);
 use File::Spec;
 use FindBin qw($RealBin);
 use JSON::PP;
+use POSIX ();
+use File::Temp qw(tempdir);
 
 my $project = abs_path( dirname($RealBin) )
   // die "Cannot resolve repository root\n";
@@ -28,34 +30,33 @@ my %versions;
     }
     close $versions_file or die "close sources/versions.tsv: $!\n";
 }
-for my $key (qw(simplex ghc cabal-install openbsd-stable source-date-epoch)) {
+for my $key (qw(chat mq package ghc cabal-install openbsd-stable source-date-epoch)) {
     die "Missing $key in sources/versions.tsv\n" unless defined $versions{$key};
 }
-my $simplex_version = $versions{simplex};
+my $package_version = $versions{package};
 my $expected_ghc    = $versions{ghc};
 my $expected_cabal  = $versions{'cabal-install'};
 my $stable_release  = $versions{'openbsd-stable'};
 
-# Verify and publish a complete set of OpenBSD build artifacts.
-#
-# This runs in the privileged manual release job after the build matrix uploads
-# one artifact directory per channel/backend. It never trusts build output:
-# checksum manifests, archive member paths/types/modes, runtime allowlist and
-# source top-level-root contracts, license inventories, build metadata, commit
-# pins, Cabal plans, and cross-variant manifests are validated before any GitHub
-# API or release command runs. --check-tag validates only that the dispatched
-# ref is a tag with a safe name, early in the workflow, without touching output
-# artifacts or remote tag state.
-
-$ENV{LC_ALL} = 'C';
-
-my $tag = $ENV{GITHUB_REF_NAME} // '';
-die
-"Select an existing tag containing letters, digits, dots, underscores or hyphens.\n"
-  unless ( $ENV{GITHUB_REF_TYPE} // '' ) eq 'tag'
-  && $tag =~ /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/;
-exit                            if @ARGV == 1 && $ARGV[0] eq '--check-tag';
+# Only an explicitly dispatched main build can become a release.
+die "Dispatch from main\n"
+  unless ($ENV{GITHUB_REF_TYPE} // '') eq 'branch'
+  && ($ENV{GITHUB_REF_NAME} // '') eq 'main';
+my ($year, $month, $day, $revision) =
+  $package_version =~ /\A(\d{4})(\d{2})(\d{2})(?:p([1-9]\d*))?\z/
+  or die "Invalid package revision\n";
+my $date = "$year-$month-$day";
+my $tag = defined $revision ? "$date.$revision" : $date;
+sub check_date {
+    die "UTC publication day changed. Refresh versions.tsv and rebuild.\n"
+      unless POSIX::strftime('%Y-%m-%d', gmtime) eq $date;
+}
+if (@ARGV == 1 && $ARGV[0] eq '--check-tag') {
+    check_date() if $ENV{GITHUB_ACTIONS};
+    exit;
+}
 die "Usage: $0 [--check-tag]\n" if @ARGV;
+check_date();
 my $repo            = $ENV{GITHUB_REPOSITORY} // die "Missing repository\n";
 my $sha_at_dispatch = $ENV{GITHUB_SHA}        // die "Missing dispatch SHA\n";
 die "Invalid repository name\n"
@@ -158,7 +159,7 @@ sub inspect_archive {
         }
     }
     my %source_roots = map { $_ => 1 }
-      qw(chat mq plans hackage downloads sources patches scripts tests man rc.d docs build-info README.md AGENTS.md LICENSE);
+      qw(chat mq plans hackage downloads sources patches scripts tests man rc.d docs build-info README.md AGENTS.md SKILLS.md LICENSE);
     local $Archive::Tar::WARN = 0;
     my $next = Archive::Tar->iter( $path, 1 )
       or die "Cannot open archive: $path\n";
@@ -201,7 +202,7 @@ sub inspect_archive {
                 $load_content = 1
                   if $name =~ m{\A(?:sources|patches|scripts|tests|man|rc\.d|docs)/}
                   || $name eq 'README.md'
-                  || $name eq 'AGENTS.md'
+                  || $name eq 'AGENTS.md' || $name eq 'SKILLS.md'
               || $name eq 'LICENSE'
                   || $name =~ m{(?:\A|/)(?:LICENSE|COPYING|NOTICE)(?:\z|[._-])}i;
             }
@@ -258,7 +259,7 @@ sub inspect_archive {
 # Keep the bundled documentation list in one place so runtime and source
 # archive allowlists stay synchronized with scripts/build.pl.
 my @documentation = qw(
-    architecture.md audit.md bootstrap.md native-validation.md
+    architecture.md audit.md chat-update.md mq-update.md bootstrap.md native-validation.md
     openbsd-patches.md packaging.md privilege-separation.md release.md
     reproducibility.md security.md services.md toolchain.md
 );
@@ -277,6 +278,7 @@ $runtime{"share/simplex/docs/$_"} = 'read' for @documentation;
 my %source = (
     'README.md'                        => 'read',
     'AGENTS.md'                        => 'file',
+    'SKILLS.md'                        => 'file',
     'LICENSE'                          => 'read',
     'build-info/build-info.txt'        => 'read',
     'build-info/licenses.txt'          => 'read',
@@ -313,7 +315,7 @@ $source{"scripts/$_"} = 'file'
        build-ghc.sh build-cabal.sh build-toolchain.sh validate-toolchain.sh
        package-toolchain.sh restore-toolchain.sh check-static.sh
        check-manifests.pl run-native-tests.sh build-sbom.pl
-       package-openbsd.sh);
+       package-openbsd.sh test-packages.sh test-chat.pl snapshot.pl);
 $source{"docs/$_"} = 'read' for @documentation;
 for my $profile (qw(chat mq)) {
     $source{"sources/$profile.tsv"}               = 'read';
@@ -355,7 +357,7 @@ sub repo_static_files {
             die "Unsupported static repository entry: $full\n";
         }
     };
-    for my $path (qw(sources patches scripts tests man rc.d docs README.md AGENTS.md LICENSE)) {
+    for my $path (qw(sources patches scripts tests man rc.d docs README.md AGENTS.md SKILLS.md LICENSE)) {
         my @stat = lstat "$root/$path";
         die "Missing static repository input: $root/$path\n" unless @stat;
         if ( -d _ ) {
@@ -363,23 +365,32 @@ sub repo_static_files {
         }
         else {
             warn "Unexpected non-directory static root in repository: $path\n"
-              unless $path eq 'README.md' || $path eq 'AGENTS.md' || $path eq 'LICENSE';
+              unless $path eq 'README.md' || $path eq 'AGENTS.md' || $path eq 'SKILLS.md' || $path eq 'LICENSE';
             $walk->( "$root/$path", $path );
         }
     }
     return %files;
 }
 
-# Validate the four expected artifact directories produced by the build matrix:
+# Validate the selected artifact directories produced by the build matrix:
 # one per channel and backend. Any missing or unrelated entry (including
 # symlinks) fails before per-variant checks.
 my ( @assets, %manifests );
 my $json = JSON::PP->new->canonical;
+sub select_targets {
+    my ($key, @targets) = @_;
+    my $value = $ENV{$key} // 'both';
+    return @targets if $value eq 'both';
+    die "Invalid $key\n" unless grep { $_ eq $value } @targets;
+    return ($value);
+}
+my @channels = select_targets('DIST_CHANNEL', qw(stable current));
+my @backends = select_targets('DIST_BACKEND', qw(sqlite postgresql));
 my @expected_dirs =
   map {
     my $channel = $_;
-    map { "simplex-openbsd-$channel-$_" } qw(sqlite postgresql)
-  } qw(stable current);
+    map { "simplex-openbsd-$channel-$_" } @backends
+  } @channels;
 my %expected_dir = map { $_ => 1 } @expected_dirs;
 opendir my $out_handle, '.' or die "opendir out: $!\n";
 my @out_entries =
@@ -389,18 +400,18 @@ for my $entry (@out_entries) {
     die "Unexpected entry in out: $entry\n"
       unless $expected_dir{$entry} && -d $entry && !-l $entry;
 }
-for my $channel (qw(stable current)) {
-    for my $backend (qw(sqlite postgresql)) {
+for my $channel (@channels) {
+    for my $backend (@backends) {
         my $label = "$channel/$backend";
         my $dir   = "simplex-openbsd-$channel-$backend";
         opendir my $directory, $dir or die "opendir $dir: $!\n";
         my @files = grep { $_ ne '.' && $_ ne '..' } readdir $directory;
         closedir $directory or die "closedir $dir: $!\n";
-        die "Expected three assets for $label\n" unless @files == 3;
+        die "Expected five assets for $label\n" unless @files == 5;
 
         # Each directory must contain exactly one variant-named checksum
         # manifest; its name also determines the two archive names.
-        my $manifest_pattern = qr{\Asimplex-\Q$simplex_version\E-openbsd-([0-9]+\.[0-9]+)-\Q$channel\E-amd64-\Q$backend\E\.sha256\z};
+        my $manifest_pattern = qr{\Asimplex-\Q$package_version\E-openbsd-([0-9]+\.[0-9]+)-\Q$channel\E-amd64-\Q$backend\E\.sha256\z};
         my @sums = grep { $_ =~ $manifest_pattern } @files;
         die "Expected one SHA-256 manifest for $label\n" unless @sums == 1;
         my ($sums)    = @sums;
@@ -446,7 +457,7 @@ for my $channel (qw(stable current)) {
             next
               unless $file =~ m{\A(?:sources|patches|scripts|tests|man|rc\.d|docs)/}
               || $file eq 'README.md'
-              || $file eq 'AGENTS.md'
+              || $file eq 'AGENTS.md' || $file eq 'SKILLS.md'
               || $file eq 'LICENSE';
             die "Unexpected static file in source archive for $label: $file\n"
               unless exists $repo_files{$file};
@@ -633,7 +644,7 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
           && @{ $sbom->{components} } > 0;
         my $sbom_component = $sbom->{metadata}{component} // {};
         die "SBOM component metadata mismatch for $label\n"
-          unless ( $sbom_component->{version} // '' ) eq $simplex_version
+          unless ( $sbom_component->{version} // '' ) eq $package_version
           && ( $sbom_component->{'bom-ref'} // '' ) eq "variant:$name";
         my %sbom_props = map { ( $_->{name} // '' ) => ( $_->{value} // '' ) }
           @{ $sbom_component->{properties} // [] };
@@ -680,10 +691,11 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
                       unless $has_libpq;
                 }
             }
+            my $upstream = $versions{$program eq 'simplex-chat' ? 'chat' : 'mq'};
             my $version_text = $runtime->{"share/simplex/$program.version"};
             die "Missing or wrong version report for $program in $label\n"
               unless defined $version_text
-              && $version_text =~ /(?<![0-9.])\Q$simplex_version\E(?![0-9.])/;
+              && $version_text =~ /(?<![0-9.])\Q$upstream\E(?![0-9.])/;
         }
 
         # Plans and build metadata must not leak temporary build directories.
@@ -700,7 +712,11 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
         die "Build metadata disagrees with archive name: $name\n"
           unless $metadata{"OpenBSD: $release $channel"}
           && $metadata{'Architecture: amd64'}
-          && $metadata{"SimpleX: $simplex_version"};
+          && $metadata{"Package: $package_version"}
+          && $metadata{"Chat version: $versions{chat}"}
+          && $metadata{"MQ version: $versions{mq}"}
+          && $metadata{"Distribution commit: $sha_at_dispatch"}
+          && $metadata{"Workflow: https://github.com/$repo/actions/runs/$ENV{GITHUB_RUN_ID}"};
         die "Unexpected OpenBSD GHC or cabal-install package in build metadata for $label\n"
           if $build_info =~ /^(?:ghc-9\.(?:10|14)|cabal-install)-/m;
         die "Unexpected toolchain version metadata for $label\n"
@@ -772,38 +788,149 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
           if exists $manifests{postgresql}
           && $pg_manifest ne $manifests{postgresql};
         $manifests{postgresql} = $pg_manifest;
-        push @assets, map { "$dir/$_" } $sums, @archives;
+        (my $os = $release) =~ s/\.//;
+        my $pkg = "simplex-openbsd-$package_version-obsd$os-$channel-amd64-$backend.tgz";
+        my $digest = Digest::SHA->new(256)->addfile(open_file("$dir/$pkg"))->hexdigest;
+        die "Bad package checksum for $label\n"
+          unless read_all(open_file("$dir/$pkg.sha256")) eq "SHA256 ($pkg) = $digest\n";
+        push @assets, map { "$dir/$_" } $pkg, "$pkg.sha256", $sums, @archives;
     }
 }
 
-# Peel annotated tags and verify the tag still refers to the dispatched commit.
-# The API tag object may point through several annotated tag objects before the
-# final commit; bound the loop to avoid following a malformed chain forever.
-my $ref =
-  $json->decode( capture( 'gh', 'api', "repos/$repo/git/ref/tags/$tag" ) )
-  ->{object};
-for ( 1 .. 10 ) {
-    last unless $ref->{type} eq 'tag';
-    my $sha = $ref->{sha};
-    $ref = $json->decode( capture( 'gh', 'api', "repos/$repo/git/tags/$sha" ) )
-      ->{object};
+# Compute aggregate manifests after every package and archive passes.
+sub write_asset {
+    my ($path, $content) = @_;
+    open my $fh, '>:raw', $path or die "$path: $!\n";
+    print {$fh} $content or die "$path: $!\n";
+    close $fh or die "$path: $!\n";
+    push @assets, $path;
 }
-die "Tag $tag does not refer to the dispatched commit\n"
-  unless $ref->{type} eq 'commit' && $ref->{sha} eq $sha_at_dispatch;
+my %pins;
+my $sources = '';
+for my $profile (qw(chat mq postgresql ghc cabal-install bootstrap)) {
+    my $rows = read_all(open_file("$project/sources/$profile.tsv"));
+    $sources .= join '', map { "$profile\t$_\n" } split /\n/, $rows;
+    ($pins{$profile}) = $rows =~ m{^main\t\w+\t.+/([a-f0-9]{40})$}m
+      if $profile eq 'chat' || $profile eq 'mq';
+}
+write_asset('SOURCES.tsv', $sources);
+my @packages = sort map { basename($_) } grep { /\.tgz\z/ } @assets;
+write_asset('PACKAGES', join('', map { "$_\n" } @packages));
+my $table = join '', map { my ($os,$ch,$be) = /-obsd(\d+)-(stable|current)-amd64-(\w+)\.tgz$/;
+    "| $os $ch | amd64 | $be | `$_` |\n" } @packages;
+my $notes = <<"NOTES";
+This independent project builds the SimpleX Chat terminal client, SMP and XFTP
+servers for OpenBSD outside the Ports tree. These packages are published
+by this project, independently of the SimpleX and OpenBSD developers.
 
-# Refuse to overwrite an existing release; then upload all validated assets in
-# one command with the tag verification still enforced by gh.
-my $releases = capture(
-    'gh',         'api',
-    '--paginate', "repos/$repo/releases",
-    '--jq',       '.[].tag_name'
-);
-die "A release already exists for $tag\n"
-  if grep { $_ eq $tag } split /\n/, $releases;
+The date identifies our rolling distribution of master snapshots.
+Package version **$package_version** uses [Chat $versions{chat}](https://github.com/simplex-chat/simplex-chat/commit/$pins{chat})
+and [SimpleXMQ $versions{mq}](https://github.com/simplex-chat/simplexmq/commit/$pins{mq}),
+GHC $expected_ghc and cabal-install $expected_cabal.
 
-exec 'gh', 'release', 'create', '--repo', $repo, '--verify-tag',
-  '--title', "SimpleX for OpenBSD $tag",
-  '--notes',
-'Native SQLite and PostgreSQL binaries and corresponding source bundles for OpenBSD. See each archive for build and linkage details.',
-  '--', $tag, @assets;
-die "exec gh: $!\n";
+| OpenBSD | CPU | Storage | Native package |
+| --- | --- | --- | --- |
+$table
+SQLite uses SQLCipher for Chat and memory or log storage for servers.
+PostgreSQL requires libpq, uses PostgreSQL for Chat and adds optional
+server database storage. Install one variant at a time. Compare the kernel
+and library reports before installing on current. Snapshot ABIs can change.
+
+Download SHA256, SHA512 and your package. These packages are **unsigned**.
+Verify the manifests through a trusted channel. Replace PACKAGE.tgz below.
+
+```sh
+sha256 -C SHA256 PACKAGE.tgz
+sha512 -C SHA512 PACKAGE.tgz
+doas pkg_add -D unsigned ./PACKAGE.tgz
+pkg_info simplex-openbsd
+```
+
+[Initialize private service directories and certificates](https://github.com/$repo/blob/$tag/docs/services.md)
+before enabling and starting smp_server and xftp_server with rcctl.
+Back up keys and databases before upgrading with `pkg_add -r -D unsigned ./PACKAGE.tgz`.
+Stop services before removing the installed package with `pkg_delete simplex-openbsd`.
+Keep your data backups separately.
+
+See [native tests](https://github.com/$repo/actions/runs/$ENV{GITHUB_RUN_ID}) for
+the installation, service and client checks. The XFTP worker remains experimental.
+No arm64 packages are included. Each runtime archive carries a CycloneDX
+inventory, plans and linkage reports. Corresponding source bundles include
+verified downloads and build inputs.
+NOTES
+write_asset('INSTALL.md', $notes);
+my %checks;
+for my $bits (256,512) {
+    my $lines = '';
+    for my $asset (sort @assets) {
+        my $name = basename($asset);
+        my $hash = Digest::SHA->new($bits)->addfile(open_file($asset))->hexdigest;
+        $lines .= "SHA$bits ($name) = $hash\n";
+    }
+    $checks{"SHA$bits"} = $lines;
+}
+write_asset($_, $checks{$_}) for sort keys %checks;
+
+sub api { return $json->decode(capture('gh','api',"repos/$repo/".shift, @_)) }
+my $run = api("actions/runs/$ENV{GITHUB_RUN_ID}");
+die "Unexpected workflow revision\n"
+  unless $run->{event} eq 'workflow_dispatch' && $run->{head_branch} eq 'main'
+    && $run->{head_sha} eq $sha_at_dispatch
+    && capture('git','rev-parse','HEAD') eq "$sha_at_dispatch\n";
+my $releases = capture('gh','api','--paginate',"repos/$repo/releases",'--jq','.[].tag_name');
+die "Release already exists\n" if grep { $_ eq $tag } split /\n/, $releases;
+unless (($ENV{DIST_REBUILD} // '') eq 'true') {
+    my ($previous) = grep { /^\d{4}-\d{2}-\d{2}(?:\.\d+)?$/ } split /\n/, $releases;
+    if (defined $previous) {
+        my $changes = capture('git', 'diff', '--name-only', "refs/tags/$previous",
+            $sha_at_dispatch, '--', 'sources','scripts','patches','man','rc.d','.github/workflows',
+            ':(exclude)sources/versions.tsv');
+        my $old = capture('git', 'show', "refs/tags/$previous:sources/versions.tsv");
+        my $new = read_all(open_file("$project/sources/versions.tsv"));
+        s/^package\t.*\n//mg for ($old, $new);
+        die "No build inputs changed. Explicit rebuild required.\n"
+          unless length($changes) || $old ne $new;
+    }
+}
+my $tags = api("git/matching-refs/tags/$date");
+for (@$tags) {
+    next unless $_->{ref} =~ m{^refs/tags/\Q$date\E(?:\.(\d+))?$};
+    die "Revision already used or superseded\n" if ($1 // 0) >= ($revision // 0);
+}
+check_date();
+my $title = "SimpleX Chat & SimpleXMQ for OpenBSD — $tag";
+my $commit = api("git/commits/$sha_at_dispatch");
+my $author = $commit->{author};
+my $object = api('git/tags', '-f',"tag=$tag",'-f',"message=$title",
+    '-f',"object=$sha_at_dispatch",'-f','type=commit',
+    '-f',"tagger[name]=$author->{name}",'-f',"tagger[email]=$author->{email}",
+    '-f','tagger[date]='.POSIX::strftime('%Y-%m-%dT%H:%M:%SZ',gmtime));
+api('git/refs','-f',"ref=refs/tags/$tag",'-f',"sha=$object->{sha}");
+sub verify_tag {
+    my $ref = api("git/ref/tags/$tag")->{object};
+    die "Wrong annotated tag\n" unless $ref->{type} eq 'tag' && $ref->{sha} eq $object->{sha};
+    my $target = api("git/tags/$ref->{sha}")->{object};
+    die "Wrong tag target\n" unless $target->{type} eq 'commit' && $target->{sha} eq $sha_at_dispatch;
+}
+verify_tag();
+my @gh = ('gh','release');
+capture(@gh,'create',$tag,'--repo',$repo,'--verify-tag','--draft',
+    '--title',$title,'--notes-file','INSTALL.md',@assets);
+my $dest = tempdir(CLEANUP => 1);
+capture(@gh,'download',$tag,'--repo',$repo,'--dir',$dest);
+my $draft = $json->decode(capture(@gh,'view',$tag,'--repo',$repo,'--json','assets,isDraft'));
+die "Unexpected draft\n" unless $draft->{isDraft} && @{$draft->{assets}} == @assets;
+my %sizes = map { $_->{name} => $_->{size} } @{$draft->{assets}};
+for my $asset (@assets) {
+    my $name = basename($asset);
+    die "Wrong upload size for $name\n" unless $sizes{$name} && $sizes{$name} == -s $asset;
+    die "Wrong downloaded content for $name\n"
+      unless Digest::SHA->new(512)->addfile(open_file($asset))->hexdigest eq
+             Digest::SHA->new(512)->addfile(open_file("$dest/$name"))->hexdigest;
+}
+verify_tag();
+check_date();
+capture(@gh,'edit',$tag,'--repo',$repo,'--draft=false','--latest');
+my $published = api("releases/tags/$tag");
+die "Publication incomplete\n" if $published->{draft} || @{$published->{assets}} != @assets;
+print "$published->{html_url}\n";

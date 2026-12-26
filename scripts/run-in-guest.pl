@@ -62,6 +62,14 @@ my ( $script, $path ) = tempfile(
 my ( $guest_script, $guest_arguments );
 if ( $stage eq 'build' ) {
     $guest_script    = $scripts{build};
+    my $sha = $ENV{GITHUB_SHA} // '';
+    my $repo = $ENV{GITHUB_REPOSITORY} // '';
+    my $run = $ENV{GITHUB_RUN_ID} // '';
+    die "Invalid build provenance\n"
+      unless $sha =~ /\A[a-f0-9]{40}\z/ && $run =~ /\A[1-9][0-9]*\z/
+      && $repo =~ m{\A[\w.-]+/[\w.-]+\z};
+    print {$script} "export DIST_COMMIT=$sha DIST_RUN=https://github.com/$repo/actions/runs/$run\n"
+      or die "write $path: $!\n";
     $guest_arguments = join ' ', @arguments;
 }
 elsif ( $stage eq 'toolchain-build' || $stage eq 'toolchain-validate' ) {

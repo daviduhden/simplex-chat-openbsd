@@ -92,15 +92,20 @@ sub run_command {
 {
     my $work = tempdir( CLEANUP => 1 );
     my ( $ok, $out ) = run_command(
-        'env', 'GITHUB_REF_TYPE=branch', 'GITHUB_REF_NAME=main',
+        'env', 'GITHUB_ACTIONS=', 'GITHUB_REF_TYPE=branch', 'GITHUB_REF_NAME=main',
         'perl', 'scripts/publish.pl', '--check-tag'
     );
-    ok( !$ok, 'publish --check-tag rejects a branch ref' );
+    ok( $ok, 'publish --check-tag accepts main with a frozen package date' );
     ( $ok, $out ) = run_command(
         'env', 'GITHUB_REF_TYPE=tag', 'GITHUB_REF_NAME=v1.2.3',
         'perl', 'scripts/publish.pl', '--check-tag'
     );
-    ok( $ok, 'publish --check-tag accepts a safe tag ref' );
+    ok( !$ok, 'publish --check-tag rejects tag dispatch' );
+    ( $ok, $out ) = run_command(
+        'env', 'GITHUB_REF_TYPE=branch', 'GITHUB_REF_NAME=release',
+        'perl', 'scripts/publish.pl', '--check-tag'
+    );
+    ok( !$ok, 'publish rejects branches other than main' );
 }
 
 {
@@ -777,9 +782,9 @@ sub run_command {
       or die "open native-release.yml: $!\n";
     my $source = do { local $/; <$fh> // '' };
     close $fh;
-    like( $source, qr/channel:\s*\[stable,\s*current\]/,
+    like( $source, qr/channel:.*fromJSON\(inputs\.channel == 'both' && '\["stable","current"\]'/,
         'native release workflow covers both OpenBSD channels' );
-    like( $source, qr/backend:\s*\[sqlite,\s*postgresql\]/,
+    like( $source, qr/backend:.*fromJSON\(inputs\.backend == 'both' && '\["sqlite","postgresql"\]'/,
         'native release workflow covers both storage backends' );
 }
 
@@ -983,7 +988,7 @@ sub run_command {
     else {
         fail('publish.pl documentation allowlist is parseable');
     }
-    ok( -f 'scripts/package-openbsd.sh', 'experimental OpenBSD pkg_create helper is present' );
+    ok( -f 'scripts/package-openbsd.sh', 'OpenBSD pkg_create helper is present' );
     open my $pkg_fh, '<:raw', 'scripts/package-openbsd.sh'
       or die "open package-openbsd.sh: $!\n";
     my $pkg_source = do { local $/; <$pkg_fh> // '' };

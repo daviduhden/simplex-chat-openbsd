@@ -12,11 +12,25 @@ name: Build native OpenBSD binaries
 
 "on":
   # No push, pull_request, schedule, or workflow_run triggers: every run is an
-  # operator-initiated dispatch on an existing tag.
+  # operator-initiated dispatch on main.
   workflow_dispatch:
     inputs:
+      channel:
+        description: OpenBSD channel
+        type: choice
+        options: [both, stable, current]
+        default: both
+      backend:
+        description: Storage backend
+        type: choice
+        options: [both, sqlite, postgresql]
+        default: both
+      rebuild:
+        description: Allow a new revision with unchanged build inputs
+        type: boolean
+        default: false
       publish:
-        description: Publish to a new GitHub release for the selected tag
+        description: Publish verified packages for the frozen UTC date from main
         type: boolean
         default: false
 
@@ -31,7 +45,7 @@ concurrency:
 
 jobs:
   preflight:
-    name: Static validation and tag preflight
+    name: Static validation and main preflight
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -41,15 +55,11 @@ jobs:
       - name: Run static validation and script tests
         shell: sh
         run: sh scripts/check-static.sh
-      # Fail before spending VM time when publish is requested on a non-tag ref
-      # or with an unsafe tag name. Full remote tag and artifact checks still
-      # run in the explicit publish job.
-      - name: Validate publication tag
+      - name: Require main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - name: Check publication date and revision
         if: inputs.publish
-        shell: perl {0}
-        run: |
-          exec 'perl', 'scripts/publish.pl', '--check-tag'
-              or die "exec perl: $!";
+        run: perl scripts/publish.pl --check-tag
 
   prepare-toolchain:
     name: Build private toolchain on OpenBSD ${{ matrix.channel }}
@@ -59,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        channel: [stable, current]
+        channel: ${{ fromJSON(inputs.channel == 'both' && '["stable","current"]' || format('["{0}"]', inputs.channel)) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -77,27 +87,18 @@ jobs:
     name: Build on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
     needs: prepare-toolchain
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 360
     strategy:
       fail-fast: false
       # One job per channel and storage backend. Artifacts are uploaded with
       # matching names so download-artifact creates one subdirectory per job.
       matrix:
-        channel: [stable, current]
-        backend: [sqlite, postgresql]
+        channel: ${{ fromJSON(inputs.channel == 'both' && '["stable","current"]' || format('["{0}"]', inputs.channel)) }}
+        backend: ${{ fromJSON(inputs.backend == 'both' && '["sqlite","postgresql"]' || format('["{0}"]', inputs.backend)) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Early context check only: publish.pl --check-tag validates the ref type
-      # and tag name syntax (not remote existence or target SHA) to fail before
-      # spending VM time. Full artifact and remote-tag validation runs in publish.
-      - name: Validate publication tag
-        if: inputs.publish
-        shell: perl {0}
-        run: |
-          exec 'perl', 'scripts/publish.pl', '--check-tag'
-              or die "exec perl: $!";
       # Boot a fresh OpenBSD 8.0 amd64 guest. sync/copyback transfer workspace
       # files between runner and guest; cache is disabled for clean package state.
       - name: Boot the OpenBSD VM
@@ -165,11 +166,12 @@ jobs:
     permissions:
       actions: read   # Download the artifacts produced by the build job.
       contents: write  # Create the release and upload its assets.
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
       # Without a download name/path split, each pattern match is extracted to
       # out/<artifact-name>/; publish.pl validates all four variant directories.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -181,6 +183,9 @@ jobs:
       - name: Verify and publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
+          DIST_CHANNEL: ${{ inputs.channel }}
+          DIST_BACKEND: ${{ inputs.backend }}
+          DIST_REBUILD: ${{ inputs.rebuild }}
         shell: perl {0}
         run: |
           exec 'perl', 'scripts/publish.pl' or die "exec perl: $!";
