@@ -102,6 +102,7 @@ validate_runtime_archive() {
         exit 1
     fi
     if ! awk '
+        / == / { exit 1 }
         { mode = $1
           if (length(mode) != 10 || mode !~ /^[-d][rwx-]+$/) exit 1
           if (mode ~ /[sStT]/) exit 1

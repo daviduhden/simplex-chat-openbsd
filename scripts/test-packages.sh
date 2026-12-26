@@ -173,6 +173,14 @@ check_sandbox xftp 2
 route -T99 exec su -l simplextest -c "test \"\$(id -R)\" = 99 && perl test-chat.pl $backend receive"
 pkill -TERM -T 99 -u _simplexxftp -f '^/usr/local/bin/xftp-server start '
 wait "$worker_session" || [ "$?" = 143 ]
+for _ in $(jot 15); do
+    pgrep -T 99 -u _simplexxftp -x xftp-server >/dev/null || break
+    sleep 1
+done
+if pgrep -T 99 -u _simplexxftp -x xftp-server; then
+    echo "XFTP worker did not exit" >&2
+    exit 1
+fi
 rcctl stop smp_server
 rcctl disable smp_server
 if [ "$backend" = postgresql ]; then
