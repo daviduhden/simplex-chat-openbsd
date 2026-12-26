@@ -25,6 +25,10 @@ name: Build native OpenBSD binaries
         type: choice
         options: [both, sqlite, postgresql]
         default: both
+      diagnostic_toolchain:
+        description: Optional previous native run ID for diagnostics only (no publication)
+        type: string
+        default: ""
       rebuild:
         description: Allow a new revision with unchanged build inputs
         type: boolean
@@ -57,6 +61,9 @@ jobs:
         run: sh scripts/check-static.sh
       - name: Require main
         run: test "$GITHUB_REF" = refs/heads/main
+      - name: Require a fresh toolchain for publication
+        if: inputs.publish && inputs.diagnostic_toolchain != ''
+        run: exit 1
       - name: Check publication date and revision
         if: inputs.publish
         run: perl scripts/publish.pl --check-tag
@@ -77,6 +84,7 @@ jobs:
       # The local composite action boots the guest, runs upgrade/check and
       # toolchain-build inside it, and uploads the packaged toolchain artifact.
       - name: Build and package private toolchain in OpenBSD
+        if: inputs.diagnostic_toolchain == ''
         uses: ./.github/actions/build-toolchain
         with:
           channel: ${{ matrix.channel }}
@@ -86,6 +94,9 @@ jobs:
   build:
     name: Build on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
     needs: prepare-toolchain
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
@@ -99,6 +110,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Verify the origin and inputs of a diagnostic compiler
+        if: inputs.diagnostic_toolchain != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR: ${{ inputs.diagnostic_toolchain }}
+          CHANNEL: ${{ matrix.channel }}
+        run: |
+          set -eu
+          [[ $PRIOR =~ ^[1-9][0-9]*$ ]]
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$PRIOR"
+          sha=$(gh api "$api" --jq 'select(.event=="workflow_dispatch" and .head_branch=="main" and .path==".github/workflows/native-release.yml" and .status=="completed") | .head_sha')
+          [[ $sha =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$sha" HEAD
+          gh api "$api/jobs" --jq '.jobs[] | select(.conclusion=="success") | .name' |
+            grep -Fx "Build private toolchain on OpenBSD $CHANNEL"
+          git diff --exit-code "$sha" HEAD -- .github/actions/build-toolchain \
+            patches/ghc patches/cabal-install scripts/*toolchain* scripts/*-vm.ksh \
+            scripts/run-in-guest.pl scripts/PatchResult.pm scripts/build-ghc.sh \
+            scripts/build-cabal.sh sources/ghc.tsv sources/cabal-install* \
+            sources/toolchain.tsv sources/versions.tsv sources/bootstrap.tsv
       # Boot a fresh OpenBSD 8.0 amd64 guest. sync/copyback transfer workspace
       # files between runner and guest; cache is disabled for clean package state.
       - name: Boot the OpenBSD VM
@@ -136,6 +168,8 @@ jobs:
         with:
           name: toolchain-openbsd-${{ matrix.channel }}-amd64
           path: toolchain
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.diagnostic_toolchain || github.run_id }}
       # Install official runtime/build packages, restore the private toolchain
       # into the unprivileged simplexbuild account, and build inside the guest;
       # the resulting variant files are flattened into out/ by build-vm.ksh.

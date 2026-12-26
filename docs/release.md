@@ -60,3 +60,15 @@ Rebuild a historical snapshot in a detached checkout of its verified tag
 on an authorized host. Use the archived sources, matching package repository,
 base system, private toolchain and Cabal cache. Do not refresh master or
 change versions.tsv. See [reproducibility](reproducibility.md) for limitations.
+
+## Shorter diagnostic runs
+
+For a failure after toolchain validation, set `diagnostic_toolchain` to
+the previous completed manual native run ID. The build job checks the
+workflow, main ancestry, successful per-channel compiler job and unchanged
+compiler inputs. It downloads only that toolchain, verifies the archive,
+and validates the restored compiler in a fresh guest. This mode cannot
+publish. Leave the field empty for release builds. The `channel` and
+`backend` choices default to both values. Select a smaller matrix to
+isolate failures. Set `rebuild` only for an intentional new revision of
+otherwise unchanged build inputs.
