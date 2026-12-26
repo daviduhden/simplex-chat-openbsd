@@ -2,16 +2,11 @@
 set -eu
 umask 022
 
-# Experimental OpenBSD pkg_create helper for a verified runtime variant.
+# Create an unsigned OpenBSD package from a verified runtime variant.
 #
 # Usage: scripts/package-openbsd.sh VARIANT_DIR OUTPUT_DIR
 #
-# This helper is intentionally separate from release publication. It verifies
-# the variant checksum manifest, stages the runtime tree with absolute /usr/local
-# and /etc/rc.d paths, creates a packing list with conflict metadata, and calls
-# the base-system pkg_create(1). Native install, upgrade, conflict, and
-# uninstall tests are still required before treating these packages as
-# production artifacts.
+# Use an unprivileged builder in a disposable OpenBSD guest.
 
 if [ "$#" -ne 2 ]; then
     echo "Usage: $0 VARIANT_DIR OUTPUT_DIR" >&2
@@ -27,7 +22,7 @@ require_tool() {
         exit 1
     }
 }
-for tool in sha256 tar pkg_create install awk find sort mktemp tr; do
+for tool in sha256 tar pkg_create pkg_info ldd install awk find sort mktemp tr perl; do
     require_tool "$tool"
 done
 [ -d "$1" ] && [ ! -L "$1" ] || {
@@ -38,14 +33,11 @@ variant=$(CDPATH='' cd -- "$1" && pwd -P)
 mkdir -p "$2"
 output=$(CDPATH='' cd -- "$2" && pwd -P)
 name=$(basename "$variant")
-case $name in
-simplex-[0-9]*.[0-9]*.[0-9]*.[0-9]*-openbsd-[0-9]*.[0-9]*-*-*-sqlite | \
-simplex-[0-9]*.[0-9]*.[0-9]*.[0-9]*-openbsd-[0-9]*.[0-9]*-*-*-postgresql) ;;
-*)
+if ! printf '%s\n' "$name" |
+    grep -Eq '^simplex-[0-9]{8}(p[1-9][0-9]*)?-openbsd-[0-9]+[.][0-9]+-(stable|current)-(amd64|arm64)-(sqlite|postgresql)$'; then
     echo "Unexpected variant directory name: $name" >&2
     exit 1
-    ;;
-esac
+fi
 (
     cd "$variant" || exit 1
     set -- ./*.sha256
@@ -53,7 +45,7 @@ esac
         echo "Expected exactly one checksum manifest in $variant" >&2
         exit 1
     }
-    sha256 -C "$(basename "$1")" ./*.tar.gz
+    sha256 -C "$1" "$name.tar.gz" "$name-source.tar.gz"
 )
 runtime="$variant/$name.tar.gz"
 [ -f "$runtime" ] && [ ! -L "$runtime" ] || {
@@ -94,7 +86,7 @@ validate_runtime_archive() {
           while (sub(/^\.\//, "", name)) {}
           if (name == "") exit 1
           sub(/\/$/, "", name)
-          if (name == "") exit 1
+          if (name !~ /^[A-Za-z0-9_.+\/-]+$/) exit 1
           count = split(name, parts, "/")
           for (i = 1; i <= count; i++) {
             if (parts[i] == "" || parts[i] == "." || parts[i] == "..") exit 1
@@ -111,7 +103,7 @@ validate_runtime_archive() {
     fi
     if ! awk '
         { mode = $1
-          if (mode !~ /^[-d][rwx-]{9}$/) exit 1
+          if (length(mode) != 10 || mode !~ /^[-d][rwx-]+$/) exit 1
           if (mode ~ /[sStT]/) exit 1
           if (substr(mode, 6, 1) == "w" || substr(mode, 9, 1) == "w") exit 1
         }
@@ -159,8 +151,9 @@ tar -xzf "$runtime" -C "$work/runtime"
 for path in bin/simplex-chat bin/smp-server bin/xftp-server \
     man/man1/simplex-chat.1 man/man1/smp-server.1 man/man1/xftp-server.1 \
     rc.d/smp_server rc.d/xftp_server share/simplex/build-info.txt \
-    share/simplex/licenses.txt share/simplex/LICENSE.haskell-openbsd; do
-    [ -e "$work/runtime/$path" ] && [ ! -L "$work/runtime/$path" ] || {
+    share/simplex/licenses.txt share/simplex/LICENSE.haskell-openbsd \
+    share/simplex/LICENSE.simplex-chat-openbsd; do
+    [ -f "$work/runtime/$path" ] && [ ! -L "$work/runtime/$path" ] || {
         echo "Missing runtime member: $path" >&2
         exit 1
     }
@@ -168,57 +161,92 @@ done
 install -d -m 755 "$work/root/usr/local" "$work/root/usr/local/bin" \
     "$work/root/usr/local/man" "$work/root/usr/local/share" \
     "$work/root/etc/rc.d"
-cp -R "$work/runtime/bin" "$work/root/usr/local/"
-cp -R "$work/runtime/man" "$work/root/usr/local/"
-cp -R "$work/runtime/share" "$work/root/usr/local/"
-cp "$work/runtime/rc.d/smp_server" "$work/runtime/rc.d/xftp_server" \
+cp -Rp "$work/runtime/bin" "$work/root/usr/local/"
+cp -Rp "$work/runtime/man" "$work/root/usr/local/"
+cp -Rp "$work/runtime/share" "$work/root/usr/local/"
+cp -p "$work/runtime/rc.d/smp_server" "$work/runtime/rc.d/xftp_server" \
     "$work/root/etc/rc.d/"
 chmod 755 "$work/root/usr/local/bin/"* "$work/root/etc/rc.d/"*
-case $backend in
-sqlite) conflict_pattern="simplex-openbsd-*-postgresql" ;;
-postgresql) conflict_pattern="simplex-openbsd-*-sqlite" ;;
-esac
-metadata_arch=$(awk -F ': ' '$1 == "Architecture" { print $2 }' \
-    "$work/runtime/share/simplex/build-info.txt")
-case $metadata_arch in
-amd64) pkg_arch=amd64 ;;
-arm64) pkg_arch=aarch64 ;;
-*) echo "Unsupported architecture: $metadata_arch" >&2; exit 1 ;;
-esac
-[ "$metadata_arch" = "$arch" ] || {
-    echo "Variant name architecture $arch disagrees with metadata $metadata_arch" >&2
+info="$work/runtime/share/simplex/build-info.txt"
+for line in "Package: $version" "OpenBSD: $release $channel" \
+    "Storage backend: $backend" "Architecture: $arch"; do
+    grep -Fqx "$line" "$info" || {
+        echo "Variant disagrees with build metadata: $line" >&2
+        exit 1
+    }
+done
+[ "$(machine)" = "$arch" ] && [ "$(uname -r)" = "$release" ] || {
+    echo "Wrong packaging host for $name" >&2
     exit 1
 }
+pkg_arch=$(machine -a)
+SOURCE_DATE_EPOCH=$(awk -F ': ' '$1 == "Source date epoch" {print $2}' "$info")
+case "$SOURCE_DATE_EPOCH" in '' | *[!0-9]*) exit 1 ;; esac
+export SOURCE_DATE_EPOCH
+# Record the resolved ABI for each library. Query the installed package
+# database for providers outside the base system, including indirect ones.
+: >"$work/paths"
+for program in simplex-chat smp-server xftp-server; do
+    ldd "$work/root/usr/local/bin/$program" >"$work/ldd"
+    awk '
+        /not found|cannot load/ { exit 1 }
+        $NF ~ /\/lib[^/]+[.]so[.][0-9]+[.][0-9]+$/ { print $NF; n++ }
+        END { if (!n) exit 1 }
+    ' "$work/ldd" >>"$work/paths"
+done
+LC_ALL=C sort -u "$work/paths" >"$work/libraries"
+: >"$work/dependencies"
+while IFS= read -r library; do
+    case "$library" in
+    /usr/lib/*) ;;
+    /usr/local/lib/*)
+        provider=$(pkg_info -qIE "$library")
+        path=$(pkg_info -qP "$provider")
+        printf '%s\n' "$provider" | grep -Eq '^[A-Za-z0-9_.+-]+-[0-9][A-Za-z0-9_.+-]*$'
+        [ -n "$path" ] && [ -n "$provider" ] || exit 1
+        stem=$(printf '%s\n' "$provider" | sed 's/-[0-9].*$//')
+        printf '@depend %s:%s-*:%s\n' "$path" "$stem" "$provider" >>"$work/dependencies"
+        ;;
+    *) echo "Unexpected runtime library: $library" >&2; exit 1 ;;
+    esac
+    basename "$library" | sed -E 's/^lib(.*)[.]so[.]([0-9]+[.][0-9]+)$/@wantlib \1.\2/' >>"$work/dependencies"
+done <"$work/libraries"
 pkgpath="net/simplex-openbsd"
 comment="SimpleX Chat and SimpleXMQ OpenBSD $backend variant"
 description="SimpleX Chat terminal client and SMP/XFTP servers for OpenBSD ($backend storage variant)."
 plist="$work/PLIST"
 {
-    echo "@comment $comment"
-    echo "@conflict $conflict_pattern"
-    echo "@cwd /usr/local"
-    (cd "$work/root/usr/local" && find . -mindepth 1 -print | LC_ALL=C sort) |
-        while IFS= read -r entry; do
-            entry=${entry#./}
-            if [ -d "$work/root/usr/local/$entry" ]; then
-                printf '%s/\n' "$entry"
-            else
-                printf '%s\n' "$entry"
-            fi
-        done
-    echo "@cwd /etc"
-    (cd "$work/root/etc" && find . -mindepth 1 -print | LC_ALL=C sort) |
-        while IFS= read -r entry; do
-            entry=${entry#./}
-            if [ -d "$work/root/etc/$entry" ]; then
-                printf '%s/\n' "$entry"
-            else
-                printf '%s\n' "$entry"
-            fi
-        done
+    # All flavors use the same paths and cannot coexist.
+    echo '@conflict simplex-openbsd-*'
+    LC_ALL=C sort -u "$work/dependencies"
+    echo '@cwd /usr/local'
+    echo '@owner root'
+    echo '@group bin'
+    echo '@mode 755'
+    for program in simplex-chat smp-server xftp-server; do
+        echo "@bin bin/$program"
+    done
+    echo '@rcscript /etc/rc.d/smp_server'
+    echo '@rcscript /etc/rc.d/xftp_server'
+    echo '@mode 644'
+    for program in simplex-chat smp-server xftp-server; do
+        echo "@man man/man1/$program.1"
+    done
+    (cd "$work/root/usr/local" && find share/simplex -type d -print) >"$work/directories"
+    (cd "$work/root/usr/local" && find share/simplex -type f -print) >"$work/files"
+    echo '@mode 755'
+    LC_ALL=C sort "$work/directories" | sed 's|$|/|'
+    echo '@mode 644'
+    LC_ALL=C sort "$work/files"
 } >"$plist"
 desc="$work/DESCR"
 printf '%s\n' "$description" >"$desc"
+perl -MFile::Find -e '
+    my $epoch = $ENV{SOURCE_DATE_EPOCH};
+    find({ no_chdir => 1, wanted => sub {
+        utime $epoch, $epoch, $_ or die "utime $_: $!\n";
+    } }, @ARGV);
+' "$work/root" "$desc" "$plist"
 lock="$output/.$pkgname.lock"
 if ! mkdir "$lock" 2>/dev/null; then
     echo "Output is locked: $lock" >&2
@@ -240,7 +268,7 @@ pkgdir=$(mktemp -d "$output/.$pkgname.stage.XXXXXX") || {
 }
 (
     cd "$pkgdir" || exit 1
-    pkg_create -B "$work/root" -A "$pkg_arch" -L /usr/local -p /usr/local \
+    pkg_create -D PORTSDIR=/nonexistent -B "$work/root" -A "$pkg_arch" -L /usr/local -p /usr/local \
         -D "COMMENT=$comment" -D "FULLPKGNAME=$pkgname" \
         -D "FULLPKGPATH=$pkgpath" -d "$desc" -f "$plist" "$pkgname.tgz"
     [ -f "$pkgname.tgz" ] || {
