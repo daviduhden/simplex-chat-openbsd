@@ -53,7 +53,7 @@ Index: src/System/OpenBSD/Ipc.hs
 +import Data.Word (Word8)
 +import Foreign.C.Error (throwErrno, throwErrnoIfMinus1, throwErrnoIfMinus1_)
 +import Foreign.C.String (CString, withCString)
-+import Foreign.C.Types (CInt, CSize, CUInt)
++import Foreign.C.Types (CInt (..), CSize (..), CUInt (..))
 +import Foreign.Marshal.Alloc (alloca, free, mallocBytes)
 +import Foreign.Marshal.Array (allocaArray, peekArray, withArray0)
 +import Foreign.Marshal.Utils (withMany)
