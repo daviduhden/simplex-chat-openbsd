@@ -7,11 +7,17 @@ when either queue or message storage uses the database backend.
 Index: src/Simplex/Messaging/Server/Main.hs
 --- src/Simplex/Messaging/Server/Main.hs.orig
 +++ src/Simplex/Messaging/Server/Main.hs
-@@ -83,2 +83,3 @@ import Simplex.Messaging.Util (eitherToM
+@@ -83,6 +83,7 @@ import Simplex.Messaging.Transport.HTTP2
+ import Simplex.Messaging.Transport.Server (ServerCredentials (..), defaultCredentialCheckInterval, mkTransportServerConfig)
+ import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8)
  import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist)
 +import System.Environment (lookupEnv)
  import System.Exit (exitFailure)
-@@ -125,3 +126,8 @@ smpServerCLI_ generateSite serveStaticFi
+ import System.FilePath (combine)
+ import System.IO (BufferMode (..), hSetBuffering, stderr, stdout)
+@@ -127,7 +128,12 @@ smpServerCLI_ generateSite serveStaticFi
+         True -> exitError $ "Error: server is already initialized (" <> iniFile <> " exists).\nRun `" <> executableName <> " start`."
+         _ -> initializeServer opts
      OnlineCert certOpts -> withIniFile $ \_ -> genOnline cfgPath certOpts
 -    Start opts -> withIniFile $ runServer opts
 +    Start opts ->
@@ -21,7 +27,11 @@ Index: src/Simplex/Messaging/Server/Main.hs
 +        sandboxServerWith dbPromises (serverPaths <> dbPaths)
 +        runServer opts ini
      Delete -> do
-@@ -269,2 +275,44 @@ smpServerCLI_ generateSite serveStaticFi
+       confirmOrExit
+         "WARNING: deleting the server will make all queues inaccessible, because the server identity (certificate fingerprint) will change.\nTHIS CANNOT BE UNDONE!"
+@@ -271,6 +277,48 @@ smpServerCLI_ generateSite serveStaticFi
+       doesFileExist iniFile >>= \case
+         True -> readIniFile iniFile >>= either exitError a
          _ -> exitError $ "Error: server is not initialized (" <> iniFile <> " does not exist).\nRun `" <> executableName <> " init`."
 +    serverSandboxPaths :: Ini -> IO [(FilePath, String)]
 +    serverSandboxPaths ini = do
@@ -66,3 +76,5 @@ Index: src/Simplex/Messaging/Server/Main.hs
 +    postgresSandboxPaths _ = pure ([], [])
 +#endif
  #if defined(dbServerPostgres)
+     getRequiredStoreLogFile ini = do
+       case enableStoreLog' ini $> storeLogFilePath of

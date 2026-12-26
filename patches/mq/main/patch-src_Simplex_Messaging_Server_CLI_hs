@@ -12,30 +12,34 @@ Index: src/Simplex/Messaging/Server/CLI.hs
  {-# LANGUAGE DataKinds #-}
  {-# LANGUAGE DuplicateRecordFields #-}
  {-# LANGUAGE FlexibleContexts #-}
-@@ -51,6 +52,9 @@
+@@ -51,15 +52,25 @@ module Simplex.Messaging.Server.CLI
      printServiceInfo,
      clearDirIfExists,
      getEnvPath,
 +    sandboxServer,
 +    sandboxServerWith,
++#if defined(dbServerPostgres)
 +    postgresSandbox,
++#endif
    ) where
 
  import Control.Logger.Simple (LogLevel (..))
-@@ -58,9 +62,11 @@
+ import Control.Monad
  import Data.ASN1.Types (asn1CharacterToString)
- import Data.ByteString.Char8 (ByteString)
  import qualified Data.ByteString.Char8 as B
 +import Data.Char (digitToInt, isAlphaNum, isControl, isDigit, isHexDigit, isSpace, toLower)
++#if defined(dbServerPostgres)
++import Data.List (intercalate)
++import Data.Maybe (fromMaybe)
++#endif
  import Data.Either (fromRight)
  import Data.Ini (Ini, lookupValue)
 -import Data.List ((\\))
-+import Data.List ((\\), intercalate, isPrefixOf, nub, partition, sort, sortOn)
-+import Data.Maybe (fromMaybe)
++import Data.List ((\\), isPrefixOf, nub, partition, sort, sortOn)
  import Data.Text (Text)
  import qualified Data.Text as T
  import Data.Text.Encoding (encodeUtf8)
-@@ -79,15 +85,22 @@
+@@ -78,15 +89,22 @@ import Simplex.Messaging.Server.QueueSto
  import Simplex.Messaging.Transport (ASrvTransport, ATransport (..), TLS, Transport (..), simplexMQVersion)
  import Simplex.Messaging.Transport.Server (AddHTTP, loadFileFingerprint)
  import Simplex.Messaging.Transport.WebSockets (WS)
@@ -63,7 +67,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
  exitError :: String -> IO a
  exitError msg = putStrLn msg >> exitFailure
 
-@@ -117,7 +130,7 @@
+@@ -116,7 +134,7 @@ defaultX509Config :: X509Config
  defaultX509Config =
    X509Config
      { commonName = "127.0.0.1",
@@ -72,9 +76,9 @@ Index: src/Simplex/Messaging/Server/CLI.hs
        caKeyFile = "ca.key",
        caCrtFile = "ca.crt",
        serverKeyFile = "server.key",
-@@ -150,20 +163,43 @@
+@@ -149,20 +167,43 @@ createServerX509 = createServerX509_ Tru
 
- createServerX509_ :: Bool -> FilePath -> X509Config -> IO ByteString
+ createServerX509_ :: Bool -> FilePath -> X509Config -> IO C.KeyHash
  createServerX509_ createCA cfgPath x509cfg = do
 +  case signAlgorithm x509cfg of
 +    ED448 | os == "openbsd" ->
@@ -122,7 +126,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
      c = combine cfgPath . ($ x509cfg)
      createOpensslCaConf =
        writeFile
-@@ -476,3 +512,337 @@
+@@ -475,3 +516,339 @@ clearDirIfExists path = whenM (doesDirec
 
  getEnvPath :: String -> FilePath -> IO FilePath
  getEnvPath name def = maybe def (\case "" -> def; f -> f) <$> lookupEnv name
@@ -216,11 +220,12 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +  ioError $ userError "OpenBSD pledge/unveil sandbox is only available on OpenBSD"
 +#endif
 +
++#if defined(dbServerPostgres)
 +-- | Parse a PostgreSQL connection string or URI and return the OpenBSD
 +-- sandbox rules needed by libpq. Only paths explicitly configured in the
 +-- connection string or libpq environment variables are returned. Service
 +-- files are rejected because they can refer to further undisclosed files.
-+postgresSandbox :: ByteString -> IO (Either String ([String], [(FilePath, String)]))
++postgresSandbox :: B.ByteString -> IO (Either String ([String], [(FilePath, String)]))
 +postgresSandbox connstr = do
 +  envVals <- mapM lookupEnv pgEnvNames
 +  let envMap = [(k, v) | (k, Just v) <- zip pgEnvNames envVals, not (null v)]
@@ -460,3 +465,4 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +listAt xs index = case drop index xs of
 +  value : _ -> Just value
 +  [] -> Nothing
++#endif

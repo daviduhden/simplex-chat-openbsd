@@ -5,18 +5,29 @@ cancellations return without consuming the action TMVar again.
 Index: tests/CoreTests/TSessionSubs.hs
 --- tests/CoreTests/TSessionSubs.hs.orig
 +++ tests/CoreTests/TSessionSubs.hs
-@@ -14,0 +15,2 @@ import Data.String (IsString (..))
+@@ -12,6 +12,8 @@ import Control.Monad
+ import qualified Data.Map as M
+ import Data.String (IsString (..))
+ import Simplex.Messaging.Agent.Protocol (ConnId, QueueStatus (..), UserId)
 +import Simplex.Messaging.Agent.Client (cancelWorker)
 +import Simplex.Messaging.Agent.Env.SQLite (RestartCount (..), Worker (..))
-@@ -23,0 +26,1 @@ import UnliftIO
+ import Simplex.Messaging.Agent.Store (RcvQueueSub (..))
+ import qualified Simplex.Messaging.Agent.TSessionSubs as SS
+ import Simplex.Messaging.Client (SMPTransportSession, TransportSessionMode (..))
+@@ -21,12 +23,30 @@ import Simplex.Messaging.Transport (Sess
+ import Test.Hspec hiding (fit, it)
+ import UnliftIO
+ import Util
 +import UnliftIO.Concurrent (forkIO, threadDelay)
-@@ -27,1 +30,3 @@ tSessionSubsTests :: Spec
+
+ tSessionSubsTests :: Spec
 -tSessionSubsTests = it "subscription lifecycle" $ testSessionSubs
 +tSessionSubsTests = do
 +  it "subscription lifecycle" testSessionSubs
 +  it "worker cancellation waits for startup and is idempotent" testWorkerCancellation
-@@ -29,0 +35,15 @@ instance IsString EntityId where fromStr
-+
+
+ instance IsString EntityId where fromString = EntityId . fromString
+
 +testWorkerCancellation :: IO ()
 +testWorkerCancellation = do
 +  doWork <- newTMVarIO ()
@@ -31,3 +42,7 @@ Index: tests/CoreTests/TSessionSubs.hs
 +  atomically $ putTMVar action Nothing
 +  timeout 1000000 (atomically $ readTMVar finished) `shouldReturn` Just ()
 +  timeout 1000000 (cancelWorker worker) `shouldReturn` Just ()
++
+ dumpSessionSubs :: SS.TSessionSubs -> IO (M.Map SMPTransportSession (Maybe SessionId, (M.Map RecipientId RcvQueueSub, M.Map RecipientId RcvQueueSub)))
+ dumpSessionSubs =
+   readTVarIO . SS.sessionSubs

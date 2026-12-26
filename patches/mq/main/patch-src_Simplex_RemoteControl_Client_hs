@@ -14,23 +14,50 @@ remain required.
 Index: src/Simplex/RemoteControl/Client.hs
 --- src/Simplex/RemoteControl/Client.hs.orig
 +++ src/Simplex/RemoteControl/Client.hs
-@@ -32,0 +33,1 @@ import Control.Applicative ((<|>))
+@@ -30,6 +30,7 @@ module Simplex.RemoteControl.Client
+   ) where
+
+ import Control.Applicative ((<|>))
 +import qualified Control.Concurrent.Async as A
-@@ -121,1 +122,1 @@ connectRCHost drg pairing@RCHostPairing
+ import Control.Logger.Simple
+ import Control.Monad
+ import Control.Monad.Except
+@@ -117,7 +118,7 @@ connectRCHost drg pairing@RCHostPairing
+   when multicast $ case knownHost of
+     Nothing -> throwE RCENewController
+     Just KnownHostPairing {hostDhPubKey} -> do
 -      ann <- liftIO . async . runExceptT $ announceRC drg 60 idPrivKey hostDhPubKey hostKeys invitation
 +      ann <- liftIO . async . runExceptT $ announceRC drg 60 idPrivKey hostDhPubKey hostKeys address invitation
-@@ -211,1 +212,1 @@ cancelHostClient RCHostClient {action, c
+       atomically $ putTMVar announcer ann
+   pure (found, signedInv, RCHostClient {action, client_ = c}, r)
+   where
+@@ -202,7 +203,7 @@ genTLSCredentials drg caKey caCert = do
+
+ cancelHostClient :: RCHostClient -> IO ()
+ cancelHostClient RCHostClient {action, client_ = RCHClient_ {announcer, endSession}} = do
 -  atomically $ putTMVar endSession ()
 +  void . atomically $ tryPutTMVar endSession ()
-@@ -370,2 +371,2 @@ prepareCtrlSession
+   atomically (tryTakeTMVar announcer) >>= mapM_ uninterruptibleCancel
+   uninterruptibleCancel action
+
+@@ -361,8 +362,8 @@ prepareCtrlSession
+
+ -- * Multicast discovery
+
 -announceRC :: TVar ChaChaDRG -> Int -> C.PrivateKeyEd25519 -> C.PublicKeyX25519 -> RCHostKeys -> RCInvitation -> ExceptT RCErrorType IO ()
 -announceRC drg maxCount idPrivKey knownDhPub RCHostKeys {sessKeys, dhKeys} inv = ExceptT $ withSender $ \sender -> runExceptT $ do
 +announceRC :: TVar ChaChaDRG -> Int -> C.PrivateKeyEd25519 -> C.PublicKeyX25519 -> RCHostKeys -> TransportHost -> RCInvitation -> ExceptT RCErrorType IO ()
 +announceRC drg maxCount idPrivKey knownDhPub RCHostKeys {sessKeys, dhKeys} host inv = ExceptT $ withSender host $ \sender -> runExceptT $ do
-@@ -423,1 +424,1 @@ confirmCtrlSession :: RCCtrlClient -> Bo
+   replicateM_ maxCount $ do
+     logDebug "Announcing..."
+     nonce <- atomically $ C.randomCbNonce drg
+@@ -414,15 +415,17 @@ findRCCtrlPairing pairings RCEncInvitati
+
+ -- application should call this function when TMVar resolves
+ confirmCtrlSession :: RCCtrlClient -> Bool -> IO ()
 -confirmCtrlSession RCCtrlClient {client_ = RCCClient_ {confirmSession}} res = do
 +confirmCtrlSession RCCtrlClient {action, client_ = RCCClient_ {confirmSession}} res = do
-@@ -425,3 +426,5 @@ confirmCtrlSession RCCtrlClient {client_
+   atomically $ putTMVar confirmSession res
 -  -- controler does takeTMVar, freeing the slot
 -  -- TODO add timeout
 -  atomically $ putTMVar confirmSession res -- wait for Ctrl to take the var
@@ -39,6 +66,11 @@ Index: src/Simplex/RemoteControl/Client.hs
 +  -- release the caller to read the session result; do not consume that result
 +  -- or suppress an exception from the connection worker.
 +  atomically $ putTMVar confirmSession res `orElse` A.waitSTM action
-@@ -431,1 +434,1 @@ cancelCtrlClient RCCtrlClient {action, c
+
+ cancelCtrlClient :: RCCtrlClient -> IO ()
+ cancelCtrlClient RCCtrlClient {action, client_ = RCCClient_ {endSession}} = do
 -  atomically $ putTMVar endSession ()
 +  void . atomically $ tryPutTMVar endSession ()
+   uninterruptibleCancel action
+
+ -- * Session encryption

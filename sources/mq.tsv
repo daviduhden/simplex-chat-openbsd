@@ -1,4 +1,4 @@
-main	4463fa5bf745619b54a14f82a779f11c8e00017c3d60dc2d535d93584e43c649	https://codeload.github.com/simplex-chat/simplexmq/tar.gz/63690e6cf80a6406a832cc9824009ff0b1067cf1
+main	3357073bd9788c426626209a7ca15289c8df232fdbdfa2e336406a9f5a090ccf	https://codeload.github.com/simplex-chat/simplexmq/tar.gz/2ae51aa7b2f4132ef66e59ea36080b53867cadf6
 aeson	953476e998402e4f00d73edcdd2b1f38fda7a11aa2c1d1a26d56f5d86e2638d9	https://codeload.github.com/simplex-chat/aeson/tar.gz/ffd6c0d89ab02b06991d8157724ba95885a72b34
 hs-socks	880cf5ef4f799c83092dde90a9f6f2b4f7df57f6e69b81dcf2f222b4af659411	https://codeload.github.com/simplex-chat/hs-socks/tar.gz/d57ec13063c7542d46eaeb85be40d05989a2155b
 direct-sqlcipher	3fd469a49cef7e71ec4c4239e1aea2e6ecc14fd55009bd7ea68fd1245f3c79a6	https://codeload.github.com/simplex-chat/direct-sqlcipher/tar.gz/2330df3dc8c4b660674d3c02d76bb86f66c2abee
@@ -8,6 +8,7 @@ simplex-wai	3c4a8828ec3c14c7231f3298b59bf69776df2ee0f5bc837bd93889ec7839cf89	htt
 cborg	f42774050742c2be47537d574a16df46d3bb65d185b0b9da853b68ad42b5c0af	https://codeload.github.com/well-typed/cborg/tar.gz/60b6b2fe5a0277d03cf48c0d18fc8dcc09c3fb72
 main/cbits/blst	960c397b801b891e5ca14890c5f9ece050b6c10d5dd6bdcbe8a658e769ac2c8e	https://codeload.github.com/supranational/blst/tar.gz/db3defd0d501cc2bb1cdd59cb955d1a421821441
 main/cbits/libbbs	dd068067699cddf00fc7a0d707ed180ab667278a5782ed48414e230f52987e46	https://codeload.github.com/simplex-chat/libbbs/tar.gz/5a51a4307e7983d76165e654f34507def5ed409f
+main/cbits/libntruprime	00c50098cbbb0d9d8e01a362ce6617834deba4a9a710c1a37136ca8da1b62064	https://codeload.github.com/simplex-chat/libntruprime/tar.gz/bf8c0b1015e2c1bde7a35c910e32917ed85cbe1f
 main/cbits/libsecp256k1	3fe9fd705f4fdf2fe90d6e04b6c1fedd7e8f244a119315886f6468f52c2dfc33	https://codeload.github.com/bitcoin-core/secp256k1/tar.gz/6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d
 entropy	f5dd5a01278f8318d9793ed6071b742f13ce36c7456328baae4acc818e2d92ea	https://hackage-content.haskell.org/package/entropy-0.4.1.11.tar.gz
 entropy/entropy.cabal	1b9b1a7282ba6d7671e6d7a9be84cc18c40a3a480cef621927a8e4c66ec47913	https://hackage-content.haskell.org/package/entropy-0.4.1.11/revision/1.cabal

@@ -4,7 +4,9 @@ constraints, and directory hsc2hs configuration.
 Index: cabal.project
 --- cabal.project.orig
 +++ cabal.project
-@@ -23,48 +23,1 @@ package directory
+@@ -21,50 +21,3 @@ constraints:
+
+ package directory
      hsc2hs-options: --cflag=-D_FILE_OFFSET_BITS=64
 -
 -source-repository-package

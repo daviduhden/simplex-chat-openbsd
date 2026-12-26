@@ -22,7 +22,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
  {-# LANGUAGE DuplicateRecordFields #-}
  {-# LANGUAGE ExplicitNamespaces #-}
  {-# LANGUAGE LambdaCase #-}
-@@ -19,7 +20,7 @@
+@@ -19,7 +20,7 @@ import Data.Either (fromRight)
  import Data.Functor (($>))
  import Data.Ini (Ini, lookupValue, readIniFile)
  import Data.Int (Int64)
@@ -31,13 +31,12 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
  import qualified Data.List.NonEmpty as L
  import Data.Map.Strict (Map)
  import qualified Data.Map.Strict as M
-@@ -33,12 +34,16 @@
+@@ -33,11 +34,15 @@ import Simplex.FileTransfer.Chunks
  import Simplex.FileTransfer.Description (FileSize (..))
  import Simplex.FileTransfer.Server (runXFTPServer)
  import Simplex.FileTransfer.Server.Env (XFTPServerConfig (..), XFTPStoreConfig, defFileExpirationHours, defaultFileExpiration, defaultInactiveClientExpiration, readFileStoreType, runWithStoreConfig, checkFileStoreMode, importToDatabase, exportFromDatabase)
 +import Simplex.FileTransfer.Server.Privsep (privsepEnabled, runFileWorker, startFileWorker, workerArg)
  import Simplex.FileTransfer.Transport (alpnSupportedXFTPhandshakes, supportedFileServerVRange)
- import qualified Simplex.Messaging.Crypto as C
  import Simplex.Messaging.Crypto.Entitlement (entitlementIssuerKeys)
  import Simplex.Messaging.Encoding.String
  import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), data XFTPServer)
@@ -48,7 +47,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
  import Simplex.Messaging.Server.CLI
  import Simplex.Messaging.Server.Expiration
  import Simplex.Messaging.Server.Information (ServerPublicInfo (..))
-@@ -49,9 +54,12 @@
+@@ -48,9 +53,12 @@ import Simplex.Messaging.Transport.Clien
  import Simplex.Messaging.Transport.HTTP2 (httpALPN)
  import Simplex.Messaging.Transport.Server (ServerCredentials (..), TransportServerConfig (..), acceptCredential, defaultCredentialCheckInterval, mkTransportServerConfig)
  import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8, tshow)
@@ -63,7 +62,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
  import Text.Read (readMaybe)
 
  xftpServerCLI :: FilePath -> FilePath -> IO ()
-@@ -64,6 +72,16 @@
+@@ -63,6 +71,16 @@ xftpServerCLI_ ::
    FilePath ->
    IO ()
  xftpServerCLI_ generateSite serveStaticFiles cfgPath logPath = do
@@ -80,7 +79,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
    getCliCommand' (cliCommandP cfgPath logPath iniFile) serverVersion >>= \case
      Init opts ->
        doesFileExist iniFile >>= \case
-@@ -75,7 +93,23 @@
+@@ -74,7 +92,23 @@ xftpServerCLI_ generateSite serveStaticF
          _ -> exitError $ "Error: server is not initialized (" <> iniFile <> " does not exist).\nRun `" <> executableName <> " init`."
      Start opts ->
        doesFileExist iniFile >>= \case
@@ -105,7 +104,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
          _ -> exitError $ "Error: server is not initialized (" <> iniFile <> " does not exist).\nRun `" <> executableName <> " init`."
      Database cmd ->
        doesFileExist iniFile >>= \case
-@@ -91,6 +125,69 @@
+@@ -90,6 +124,69 @@ xftpServerCLI_ generateSite serveStaticF
    where
      iniFile = combine cfgPath "file-server.ini"
      serverVersion = "SimpleX XFTP server v" <> simplexmqVersionCommit
@@ -175,7 +174,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
      defaultServerPort = "443"
      executableName = "file-server"
      storeLogFilePath = combine logPath "file-server-store.log"
-@@ -213,7 +310,7 @@
+@@ -212,7 +309,7 @@ xftpServerCLI_ generateSite serveStaticF
                 \# TLS credentials for HTTPS web server on the same port as XFTP.\n\
                 \# cert = " <> T.pack (cfgPath `combine` "web.crt") <> "\n\
                 \# key = " <> T.pack (cfgPath `combine` "web.key") <> "\n"
@@ -184,7 +183,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
        hSetBuffering stdout LineBuffering
        hSetBuffering stderr LineBuffering
        fp <- checkSavedFingerprint cfgPath defaultX509Config
-@@ -290,7 +387,7 @@
+@@ -289,7 +386,7 @@ xftpServerCLI_ generateSite serveStaticF
                fileIdSize = 16,
                serverStoreCfg,
                storeLogFile = enableStoreLog $> storeLogFilePath,
@@ -193,7 +192,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
                fileSizeQuota = either error unFileSize <$> strDecodeIni "FILES" "storage_quota" ini,
                allowedChunkSizes = serverChunkSizes,
                allowNewFiles = fromMaybe True $ iniOnOff "AUTH" "new_files" ini,
-@@ -391,7 +488,7 @@
+@@ -390,7 +487,7 @@ cliCommandP cfgPath logPath iniFile =
            ( long "sign-algorithm"
                <> short 'a'
                <> help "Signature algorithm used for TLS certificates: ED25519, ED448"

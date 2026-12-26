@@ -6,15 +6,25 @@ Preserve cancellation in catchAll and catchAll_ as in tryAllErrors.
 Index: src/Simplex/Messaging/Util.hs
 --- src/Simplex/Messaging/Util.hs.orig
 +++ src/Simplex/Messaging/Util.hs
-@@ -10,2 +10,3 @@ module Simplex.Messaging.Util
+@@ -8,6 +8,7 @@ module Simplex.Messaging.Util
+     (<$$),
+     (<$$>),
      raceAny_,
 +    forkFinallyUnmasked,
      bshow,
-@@ -67,2 +68,3 @@ module Simplex.Messaging.Util
+     tshow,
+     unpackShort,
+@@ -66,6 +67,7 @@ module Simplex.Messaging.Util
+     writeFileAtomic,
+   ) where
 
 +import qualified Control.Concurrent as C
  import Control.Exception (AllocationLimitExceeded (..), AsyncException (..))
-@@ -97,2 +99,8 @@ import qualified UnliftIO.Exception as U
+ import qualified Control.Exception as E
+ import Control.Monad
+@@ -99,6 +101,12 @@ import System.Directory (renameFile)
+ import UnliftIO hiding (atomicModifyIORef')
+ import qualified UnliftIO.Exception as UE
 
 +-- Publish thread ownership while masked, but do not make a long-lived child
 +-- inherit that mask. Keep its completion callback masked, like forkFinally.
@@ -23,8 +33,14 @@ Index: src/Simplex/Messaging/Util.hs
 +  E.mask_ $ C.forkIOWithUnmask $ \unmask -> E.try (unmask $ run action) >>= run . done
 +
  raceAny_ :: MonadUnliftIO m => [m a] -> m ()
-@@ -194,3 +202,3 @@ stateTVar' var f = do
+ raceAny_ = r []
+   where
+@@ -200,7 +208,7 @@ stateTVar' var f = do
+ {-# INLINE stateTVar' #-}
+
  catchAll :: IO a -> (E.SomeException -> IO a) -> IO a
 -catchAll = E.catch
 +catchAll = UE.catch
  {-# INLINE catchAll #-}
+
+ catchAll_ :: IO a -> IO a -> IO a

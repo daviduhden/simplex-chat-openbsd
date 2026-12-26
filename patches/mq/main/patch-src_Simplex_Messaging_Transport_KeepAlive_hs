@@ -4,12 +4,27 @@ Enable SO_KEEPALIVE and use the system-wide keepalive timers instead.
 Index: src/Simplex/Messaging/Transport/KeepAlive.hs
 --- src/Simplex/Messaging/Transport/KeepAlive.hs.orig
 +++ src/Simplex/Messaging/Transport/KeepAlive.hs
-@@ -32,0 +33,4 @@ defaultKeepAliveOpts =
+@@ -30,6 +30,10 @@ defaultKeepAliveOpts =
+       keepCnt = 4
+     }
+
 +setSocketKeepAlive :: Socket -> KeepAliveOpts -> IO ()
 +#if defined(openbsd_HOST_OS)
 +setSocketKeepAlive sock _ = setSocketOption sock KeepAlive 1
 +#else
-@@ -66,1 +69,0 @@ foreign import capi "netinet/tcp.h value
+ _SOL_TCP :: CInt
+ _SOL_TCP = 6
+
+@@ -63,11 +67,11 @@ foreign import capi "netinet/tcp.h value
+
+ #endif
+
 -setSocketKeepAlive :: Socket -> KeepAliveOpts -> IO ()
-@@ -71,0 +75,1 @@ setSocketKeepAlive sock KeepAliveOpts {k
+ setSocketKeepAlive sock KeepAliveOpts {keepCnt, keepIdle, keepIntvl} = do
+   setSocketOption sock KeepAlive 1
+   setSocketOption sock (SockOpt _SOL_TCP _TCP_KEEPIDLE) keepIdle
+   setSocketOption sock (SockOpt _SOL_TCP _TCP_KEEPINTVL) keepIntvl
+   setSocketOption sock (SockOpt _SOL_TCP _TCP_KEEPCNT) keepCnt
 +#endif
+
+ $(J.deriveJSON defaultJSON ''KeepAliveOpts)
