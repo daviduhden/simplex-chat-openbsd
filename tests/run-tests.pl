@@ -587,6 +587,11 @@ sub run_command {
             "$profile provides explicit experimental privsep opt-in" );
         like( $privsep_patch, qr/privsepEnabled,/,
             "$profile exports the privsep opt-in helper" );
+        for my $file (qw(patch-src_Simplex_Messaging_Server_CLI_hs patch-src_Simplex_FileTransfer_Server_Main_hs)) {
+            open my $h, '<:raw', "patches/$profile/$file" or die "open $file: $!";
+            my $patch = do { local $/; <$h> };
+            unlike( $patch, qr/^\+.*\\$/m, "no CPP line continuations in $file" );
+        }
         like( $privsep_patch, qr/handshake `onException` cleanupAfterSpawn/,
             'worker handshake preserves cleanup on failure' );
         for my $func (qw(storageFileExists removeStorageFile)) {

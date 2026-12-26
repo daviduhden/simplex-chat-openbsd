@@ -3,6 +3,9 @@ inventory instead of local raw FFI, while preserving the fail-closed path
 allowlist, PostgreSQL connection parsing, and controlled extra promises
 (unix, sendfd, recvfd) for database and experimental file-worker modes.
 
+Use explicit concatenation for Haskell strings. CPP splices lines
+before GHC can interpret string gaps.
+
 Index: src/Simplex/Messaging/Server/CLI.hs
 --- src/Simplex/Messaging/Server/CLI.hs.orig
 +++ src/Simplex/Messaging/Server/CLI.hs
@@ -85,7 +88,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 
  simplexmqCommit :: String
  simplexmqCommit = $(gitCommit)
-@@ -149,20 +167,43 @@ createServerX509 = createServerX509_ Tru
+@@ -149,46 +167,69 @@ createServerX509 = createServerX509_ Tru
 
  createServerX509_ :: Bool -> FilePath -> X509Config -> IO C.KeyHash
  createServerX509_ createCA cfgPath x509cfg = do
@@ -135,6 +138,81 @@ Index: src/Simplex/Messaging/Server/CLI.hs
      c = combine cfgPath . ($ x509cfg)
      createOpensslCaConf =
        writeFile
+-        (c opensslCaConfFile)
+-        "[req]\n\
+-        \distinguished_name = req_distinguished_name\n\
+-        \prompt = no\n\n\
+-        \[req_distinguished_name]\n\
+-        \CN = SMP server CA\n\
+-        \O = SimpleX\n\n\
+-        \[v3]\n\
+-        \subjectKeyIdentifier = hash\n\
+-        \authorityKeyIdentifier = keyid:always\n\
+-        \basicConstraints = critical,CA:true\n"
++        (c opensslCaConfFile) $
++        "[req]\n"
++          <> "distinguished_name = req_distinguished_name\n"
++          <> "prompt = no\n\n"
++          <> "[req_distinguished_name]\n"
++          <> "CN = SMP server CA\n"
++          <> "O = SimpleX\n\n"
++          <> "[v3]\n"
++          <> "subjectKeyIdentifier = hash\n"
++          <> "authorityKeyIdentifier = keyid:always\n"
++          <> "basicConstraints = critical,CA:true\n"
+     createOpensslServerConf =
+       writeFile
+         (c opensslServerConfFile)
+-        ( "[req]\n\
+-          \distinguished_name = req_distinguished_name\n\
+-          \prompt = no\n\n\
+-          \[req_distinguished_name]\n"
++        ( "[req]\n"
++            <> "distinguished_name = req_distinguished_name\n"
++            <> "prompt = no\n\n"
++            <> "[req_distinguished_name]\n"
+             <> ("CN = " <> commonName x509cfg <> "\n\n")
+-            <> "[v3]\n\
+-               \basicConstraints = CA:FALSE\n\
+-               \keyUsage = digitalSignature, nonRepudiation, keyAgreement\n\
+-               \extendedKeyUsage = serverAuth\n"
++            <> "[v3]\n"
++            <> "basicConstraints = CA:FALSE\n"
++            <> "keyUsage = digitalSignature, nonRepudiation, keyAgreement\n"
++            <> "extendedKeyUsage = serverAuth\n"
+         )
+
+     saveFingerprint = do
+@@ -334,11 +375,11 @@ genOnline cfgPath CertOptions {signAlgor
+ warnCAPrivateKeyFile :: FilePath -> X509Config -> IO ()
+ warnCAPrivateKeyFile cfgPath X509Config {caKeyFile} =
+   putStrLn $
+-    "----------\n\
+-    \You should store CA private key securely and delete it from the server.\n\
+-    \If server TLS credential is compromised this key can be used to sign a new one, \
+-    \keeping the same server identity and established connections.\n\
+-    \CA private key location:\n"
++    "----------\n"
++      <> "You should store CA private key securely and delete it from the server.\n"
++      <> "If server TLS credential is compromised this key can be used to sign a new one, "
++      <> "keeping the same server identity and established connections.\n"
++      <> "CA private key location:\n"
+       <> combine cfgPath caKeyFile
+       <> "\n----------"
+
+@@ -448,9 +489,9 @@ printServerTransports protocol ts = do
+     putStrLn $ "Serving " <> protocol <> " protocol on port " <> descr
+     when addHTTP $ putStrLn $ "Serving static site on port " <> descr
+   unless (any (\(p, _, _) -> p == "443") ts) $
+-    putStrLn
+-      "\nWARNING: the clients will use port 443 by default soon.\n\
+-      \Set `port` in smp-server.ini section [TRANSPORT] to `5223,443`\n"
++    putStrLn $
++      "\nWARNING: the clients will use port 443 by default soon.\n"
++        <> "Set `port` in smp-server.ini section [TRANSPORT] to `5223,443`\n"
+
+ printSMPServerConfig :: [(ServiceName, ASrvTransport, AddHTTP)] -> ServerStoreCfg s -> IO ()
+ printSMPServerConfig transports st = case dbStoreCfg st of
 @@ -475,3 +516,339 @@ clearDirIfExists path = whenM (doesDirec
 
  getEnvPath :: String -> FilePath -> IO FilePath
