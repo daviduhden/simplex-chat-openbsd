@@ -554,6 +554,8 @@ for my $backend (@backends) {
               unless $closed;
             die "Unexpected version reported by $program: $reported $stderr\n"
               unless $reported =~ /(?<![0-9.])\Q$version\E(?![0-9.])/;
+            die "Missing verified MQ commit in $program version report\n"
+              if $profile eq 'mq' && index($reported, source_pin('mq', 'main')) < 0;
             write_file( "$metadata/$program.version",
                 $reported =~ /\n\z/ ? $reported : "$reported\n" );
         }
@@ -629,7 +631,7 @@ for my $backend (@backends) {
         'cp', '-R',
         (
             map { "$project/$_" }
-              qw(sources patches scripts tests man rc.d docs README.md AGENTS.md LICENSE)
+              qw(sources patches scripts tests man rc.d docs README.md AGENTS.md SKILLS.md LICENSE)
         ),
         $source
     );

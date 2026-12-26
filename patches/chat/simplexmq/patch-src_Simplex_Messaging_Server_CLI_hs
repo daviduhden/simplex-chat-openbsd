@@ -76,6 +76,15 @@ Index: src/Simplex/Messaging/Server/CLI.hs
        caKeyFile = "ca.key",
        caCrtFile = "ca.crt",
        serverKeyFile = "server.key",
+@@ -139,7 +157,7 @@ getCliCommand' cmdP version =
+     versionOption = infoOption version (long "version" <> short 'v' <> help "Show version")
+
+ simplexmqVersionCommit :: String
+-simplexmqVersionCommit = simplexMQVersion <> " / " <> take 7 simplexmqCommit
++simplexmqVersionCommit = simplexMQVersion <> " / " <> simplexmqCommit
+
+ simplexmqCommit :: String
+ simplexmqCommit = $(gitCommit)
 @@ -149,20 +167,43 @@ createServerX509 = createServerX509_ Tru
 
  createServerX509_ :: Bool -> FilePath -> X509Config -> IO C.KeyHash

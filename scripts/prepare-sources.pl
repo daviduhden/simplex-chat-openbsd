@@ -457,6 +457,25 @@ for my $group ( entries($patches) ) {
     }
 }
 
+# The Template Haskell splice must identify this archive, independent of
+# any enclosing Git checkout. Chat may vend a different MQ revision.
+{
+    my $target = $profile eq 'chat' ? 'simplexmq' : 'main';
+    my ($source) = grep { $_->[0] eq $target } @sources;
+    die "Missing SimpleXMQ source in $profile\n" unless $source;
+    my ($commit) = $source->[2] =~
+      m{\Ahttps://codeload\.github\.com/simplex-chat/simplexmq/tar\.gz/([0-9a-f]{40})\z};
+    die "Invalid SimpleXMQ commit in $profile\n" unless defined $commit;
+    my $path = destination("$target/src/Simplex/Messaging/Server/Main/GitCommit.hs");
+    die "Unsafe GitCommit module: $path\n" if -l $path || !-f $path;
+    my $code = read_all( open_read($path) );
+    die "Missing or duplicate MQ commit placeholder in $path\n"
+      unless ( $code =~ s/\@SIMPLEXMQ_COMMIT\@/$commit/g ) == 1;
+    open my $output, '>:raw', $path or die "open $path: $!\n";
+    print {$output} $code or die "write $path: $!\n";
+    close $output or die "close $path: $!\n";
+}
+
 # Install hand-written OpenBSD configure headers for network and unix-time.
 for my $header (
     [ 'network/HsNetworkConfig.h',  'network/include/HsNetworkConfig.h' ],

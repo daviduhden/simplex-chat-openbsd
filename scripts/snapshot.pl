@@ -2,6 +2,7 @@
 use strict;
 use warnings;
 use Digest::SHA;
+use JSON::PP;
 use File::Temp qw(tempdir);
 use POSIX qw(strftime);
 use Time::Piece;
@@ -53,6 +54,19 @@ if ($mode eq '--refresh') {
         my $t = Time::Piece->strptime($time, '%Y-%m-%dT%H:%M:%SZ')->epoch;
         $epoch = $t if $t > $epoch;
         print "$repo master $sha $time\n";
+    }
+    my $tree = decode_json(output('gh','api',
+        "repos/simplex-chat/simplexmq/git/trees/$pins{mq}?recursive=1"));
+    die "Incomplete MQ tree\n" if $tree->{truncated};
+    my %links = map { $_->{path} => $_->{sha} }
+        grep { $_->{type} eq 'commit' } @{$tree->{tree}};
+    for my $key (qw(chat mq)) {
+        my $root = $key eq 'chat' ? 'simplexmq' : 'main';
+        my %local = read_file("sources/$key.tsv") =~
+            m{^\Q$root\E/(cbits/[^\t]+)\t[0-9a-f]{64}\thttps://[^\n]+/([0-9a-f]{40})$}mg;
+        die "Review $key MQ submodules and archive hashes before refreshing\n"
+          unless keys(%links) == keys(%local)
+            && !grep { ($local{$_} // '') ne $links{$_} } keys %links;
     }
     $versions =~ s/^source-date-epoch\t.+$/source-date-epoch\t$epoch/m or die;
     for my $key (sort keys %repos) {
