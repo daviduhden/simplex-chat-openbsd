@@ -5,11 +5,20 @@ store.
 Index: src/Simplex/Chat/Library/Internal.hs
 --- src/Simplex/Chat/Library/Internal.hs.orig
 +++ src/Simplex/Chat/Library/Internal.hs
-@@ -113,1 +113,2 @@ import System.IO (Handle, IOMode (..), h
+@@ -110,7 +110,8 @@ import Simplex.Messaging.Util
+ import Simplex.Messaging.Version
+ import System.FilePath (takeFileName, (</>))
+ import System.IO (Handle, IOMode (..), hFlush)
 -import UnliftIO.Concurrent (forkFinally, mkWeakThreadId)
 +import UnliftIO.Async (asyncWithUnmask)
 +import qualified UnliftIO.Exception as E
-@@ -1820,12 +1821,17 @@ startTimedItemThread user itemRef delete
+ import UnliftIO.Directory
+ import UnliftIO.IO (hClose, openFile)
+ import UnliftIO.STM
+@@ -1817,18 +1818,23 @@ startProximateTimedItemThread user itemR
+
+ startTimedItemThread :: User -> (ChatRef, ChatItemId) -> UTCTime -> CM ()
+ startTimedItemThread user itemRef deleteAt = do
 -  itemThreads <- asks timedItemThreads
 -  threadTVar_ <- atomically $ do
 -    exists <- TM.member itemRef itemThreads
@@ -39,3 +48,6 @@ Index: src/Simplex/Chat/Library/Internal.hs
 +      a <- asyncWithUnmask (\unmask -> unmask work `E.finally` atomically (TM.delete itemRef itemThreads))
 +        `E.onException` atomically (putTMVar threadVar Nothing >> TM.delete itemRef itemThreads)
 +      atomically $ putTMVar threadVar $ Just a
+
+ deleteTimedItem :: User -> (ChatRef, ChatItemId) -> UTCTime -> CM ()
+ deleteTimedItem user (ChatRef cType chatId scope, itemId) deleteAt = do

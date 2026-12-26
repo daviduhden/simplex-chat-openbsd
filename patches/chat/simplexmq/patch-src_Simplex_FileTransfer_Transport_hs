@@ -10,7 +10,7 @@ separation storage wrapper and force the digest before closing the handle.
 Index: src/Simplex/FileTransfer/Transport.hs
 --- src/Simplex/FileTransfer/Transport.hs.orig
 +++ src/Simplex/FileTransfer/Transport.hs
-@@ -59,16 +59,17 @@
+@@ -60,16 +60,17 @@ import Network.HTTP2.Client (HTTP2Error)
  import qualified Simplex.Messaging.Crypto as C
  import qualified Simplex.Messaging.Crypto.Lazy as LC
  import Simplex.Messaging.Crypto.Entitlement (EntitlementProof)
@@ -30,7 +30,7 @@ Index: src/Simplex/FileTransfer/Transport.hs
 
  data XFTPRcvChunkSpec = XFTPRcvChunkSpec
    { filePath :: FilePath,
-@@ -199,7 +200,9 @@
+@@ -200,7 +201,9 @@ receiveFile getBody chunk = ExceptT $ ru
      receive h sz = hReceiveFile getBody h sz >>= \sz' -> pure $ if sz' == 0 then Right () else Left SIZE
      handlers =
        [ E.Handler $ \(e :: HTTP2Error) -> logWarn (err e) $> Left TIMEOUT,
@@ -41,7 +41,7 @@ Index: src/Simplex/FileTransfer/Transport.hs
        ]
      err e = "receiveFile error: " <> tshow e
 
-@@ -238,8 +241,10 @@
+@@ -239,8 +242,10 @@ receiveSbFile getBody h = receive
 
  receiveFile_ :: (Handle -> Word32 -> IO (Either XFTPErrorType ())) -> XFTPRcvChunkSpec -> ExceptT XFTPErrorType IO ()
  receiveFile_ receive XFTPRcvChunkSpec {filePath, chunkSize, chunkDigest} = do

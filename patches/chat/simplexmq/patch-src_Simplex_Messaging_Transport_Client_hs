@@ -11,19 +11,31 @@ TLS.bye's internal timeout.
 Index: src/Simplex/Messaging/Transport/Client.hs
 --- src/Simplex/Messaging/Transport/Client.hs.orig
 +++ src/Simplex/Messaging/Transport/Client.hs
-@@ -66,2 +66,3 @@ import Text.Read (readMaybe)
+@@ -65,6 +65,7 @@ import Simplex.Messaging.Util (bshow, ca
+ import System.IO.Error
+ import Text.Read (readMaybe)
  import UnliftIO.Exception (IOException)
 +import qualified Control.Exception as CE
  import qualified UnliftIO.Exception as E
-@@ -176,3 +177,5 @@ runTLSTransportClient tlsParams caStore_
+ import UnliftIO.STM
+
+@@ -175,7 +176,9 @@ runTLSTransportClient tlsParams caStore_
+         _ -> connectTCPClient hostName
+   h <- newIORef Nothing
    let set hc = (>>= \c -> writeIORef h (Just $ hc c) $> c)
 -  E.bracket (set CHSocket $ connectTCP port) (\_ -> closeConn h) $ \sock -> do
 +  -- TLS.bye has its own receive deadline. UnliftIO.bracket would run this
 +  -- finalizer under uninterruptibleMask_, disabling that deadline.
 +  CE.bracket (set CHSocket $ connectTCP port) (\_ -> closeConn h) $ \sock -> do
      mapM_ (setSocketKeepAlive sock) tcpKeepAlive `catchOwn` \e -> logError ("Error setting TCP keep-alive " <> tshow e)
-@@ -186,3 +189,3 @@ runTLSTransportClient tlsParams caStore_
+     when (isJust clientCredentials) $ setSocketOption sock NoDelay 1
+     let tCfg = clientTransportConfig cfg
+@@ -185,7 +188,7 @@ runTLSTransportClient tlsParams caStore_
+     sent <- readIORef clientCredsSent
+     client =<< set CHTransport (getTransportConnection tCfg sent chain tls)
    where
 -    closeConn = readIORef >=> mapM_ (\c -> E.uninterruptibleMask_ $ closeConn_ c `catchAll_` pure ())
 +    closeConn = readIORef >=> mapM_ (\c -> E.mask_ $ closeConn_ c `catchAll_` pure ())
      closeConn_ = \case
+       CHSocket sock -> close sock
+       CHContext tls -> closeTLS tls

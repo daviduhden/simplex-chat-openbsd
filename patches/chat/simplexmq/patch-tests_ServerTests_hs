@@ -11,49 +11,101 @@ exception terminates the server and makes the client fail with TLS EOF.
 Index: tests/ServerTests.hs
 --- tests/ServerTests.hs.orig
 +++ tests/ServerTests.hs
-@@ -1126,2 +1126,3 @@ testServiceSubsTotalCount =
+@@ -1126,6 +1126,7 @@ testServiceSubsTotalCount =
+                 _ -> pure Nothing
+             ]
          threadDelay 1500000
 +        -- Fully read and close before the next periodic writer opens the file.
          B.readFile testPrometheusMetricsFile >>= \m -> readServiceSubsMetric (B.unpack m) `shouldBe` Just 2
-@@ -2053,2 +2054,3 @@ testMessageServiceNotifications =
+
+       -- Phase 2: associate 1 more queue via SUB, reconnect with SUBS 3, check metric = 3
+@@ -1240,6 +1241,7 @@ testServiceQueuesCount =
+     creds <- genCredentials g Nothing (0, 2400) "localhost"
+     let (_, tlsCred) = tlsCredentials [creds]
+     serviceKeys@(_, servicePK) <- atomically $ C.generateKeyPair g
++    ntfServiceCreds <- tlsCredentials . pure <$> genCredentials g Nothing (0, 2400) "simplex-ntf-service"
+     ntfServiceKeys@(_, ntfServicePK) <- atomically $ C.generateKeyPair g
+     (rPub, rKey) <- atomically $ C.generateAuthKeyPair C.SEd25519 g
+     (dhPub, _ :: C.PrivateKeyX25519) <- atomically $ C.generateKeyPair g
+@@ -1260,7 +1262,7 @@ testServiceQueuesCount =
+       runSMPClient t $ \rh -> do
+         (_, rId3, rKey3, _) <- createAndSecureQueue rh sPub
+         Resp "3" _ (NID nId _) <- signSendRecv rh rKey3 ("3", rId3, NKEY nPub rcvNtfPubDhKey)
+-        testNtfServiceClient t ntfServiceKeys $ \nh -> do
++        testNtfServiceClient t ntfServiceCreds ntfServiceKeys $ \nh -> do
+           Resp "4" _ (SOK (Just _)) <- serviceSignSendRecv nh nKey ntfServicePK ("4", nId, NSUB)
+           serviceQueuesMetrics 2 1
+         Resp "5" _ OK <- signSendRecv rh rKey ("5", rId1, DEL)
+@@ -2053,6 +2055,7 @@ testMessageServiceNotifications :: SpecW
+ testMessageServiceNotifications =
+   it "should create simplex connection, subscribe notifier as service and deliver notifications" $ \(ATransport t, msType) -> do
      g <- C.newRandom
 +    serviceCreds <- tlsCredentials . pure <$> genCredentials g Nothing (0, 2400) "simplex-ntf-service"
      smpTest2 t msType $ \rh sh -> do
-@@ -2061,3 +2063,3 @@ testMessageServiceNotifications =
+       (sPub, sKey) <- atomically $ C.generateAuthKeyPair C.SEd25519 g
+       (sId, rId, rKey, dhShared) <- createAndSecureQueue rh sPub
+@@ -2061,7 +2064,7 @@ testMessageServiceNotifications =
+       (rcvNtfPubDhKey, _) <- atomically $ C.generateKeyPair g
+       Resp "1" _ (NID nId _) <- signSendRecv rh rKey ("1", rId, NKEY nPub rcvNtfPubDhKey)
        serviceKeys@(_, servicePK) <- atomically $ C.generateKeyPair g
 -      testNtfServiceClient t serviceKeys $ \nh1 -> do
 +      testNtfServiceClient t serviceCreds serviceKeys $ \nh1 -> do
          -- can't subscribe without service signature in service connection
-@@ -2069,3 +2071,3 @@ testMessageServiceNotifications =
+         Resp "2a" _ (ERR SERVICE) <- signSendRecv nh1 nKey ("2a", nId, NSUB)
+         Resp "2b" _ (SOK (Just serviceId)) <- serviceSignSendRecv nh1 nKey servicePK ("2b", nId, NSUB)
+@@ -2069,7 +2072,7 @@ testMessageServiceNotifications =
+         Resp "2c" _ (SOK (Just serviceId'')) <- serviceSignSendRecv nh1 nKey servicePK ("2c", nId, NSUB)
+         serviceId'' `shouldBe` serviceId
          deliverMessage rh rId rKey sh sId sKey nh1 "hello" dec
 -        testNtfServiceClient t serviceKeys $ \nh2 -> do
 +        testNtfServiceClient t serviceCreds serviceKeys $ \nh2 -> do
            Resp "4" _ (SOK (Just serviceId')) <- serviceSignSendRecv nh2 nKey servicePK ("4", nId, NSUB)
-@@ -2130,2 +2132,3 @@ testServiceNotificationsTwoRestarts =
+           serviceId' `shouldBe` serviceId
+           -- service subscription is terminated
+@@ -2130,6 +2133,7 @@ testServiceNotificationsTwoRestarts :: S
+ testServiceNotificationsTwoRestarts =
+   it "subscribe notifier as service and deliver notifications after two restarts" $ \ps@(ATransport t, _) -> do
      g <- C.newRandom
 +    serviceCreds <- tlsCredentials . pure <$> genCredentials g Nothing (0, 2400) "simplex-ntf-service"
      (sPub, sKey) <- atomically $ C.generateAuthKeyPair C.SEd25519 g
-@@ -2138,3 +2141,3 @@ testServiceNotificationsTwoRestarts =
+     (nPub, nKey) <- atomically $ C.generateAuthKeyPair C.SEd25519 g
+     serviceKeys@(_, servicePK) <- atomically $ C.generateKeyPair g
+@@ -2138,14 +2142,14 @@ testServiceNotificationsTwoRestarts =
+       (sId, rId, rKey, dhShared) <- createAndSecureQueue rh sPub
+       let dec = decryptMsgV3 dhShared
        Resp "0" _ (NID nId _) <- signSendRecv rh rKey ("0", rId, NKEY nPub rcvNtfPubDhKey)
 -      testNtfServiceClient t serviceKeys $ \nh -> do
 +      testNtfServiceClient t serviceCreds serviceKeys $ \nh -> do
          Resp "1" _ (SOK (Just serviceId)) <- serviceSignSendRecv nh nKey servicePK ("1", nId, NSUB)
-@@ -2145,3 +2148,3 @@ testServiceNotificationsTwoRestarts =
+         deliverMessage rh rId rKey sh sId sKey nh "hello" dec
+         pure (rId, rKey, sId, dec, nId, serviceId)
+     let idsHash = queueIdsHash [nId]
+     threadDelay 250000
      withSmpServerStoreLogOn ps testPort $ runTest2 t $ \sh rh ->
 -      testNtfServiceClient t serviceKeys $ \nh -> do
 +      testNtfServiceClient t serviceCreds serviceKeys $ \nh -> do
          Resp "2.1" serviceId' (SOKS n _) <- signSendRecv nh (C.APrivateAuthKey C.SEd25519 servicePK) ("2.1", serviceId, NSUBS 1 idsHash)
-@@ -2153,3 +2156,3 @@ testServiceNotificationsTwoRestarts =
+         n `shouldBe` 1
+         Resp "2.2" _ (SOK Nothing) <- signSendRecv rh rKey ("2.2", rId, SUB)
+@@ -2153,7 +2157,7 @@ testServiceNotificationsTwoRestarts =
+         deliverMessage rh rId rKey sh sId sKey nh "hello 2" dec
+     threadDelay 250000
      withSmpServerStoreLogOn ps testPort $ runTest2 t $ \sh rh ->
 -      testNtfServiceClient t serviceKeys $ \nh -> do
 +      testNtfServiceClient t serviceCreds serviceKeys $ \nh -> do
          Resp "3.1" _ (SOKS n _) <- signSendRecv nh (C.APrivateAuthKey C.SEd25519 servicePK) ("3.1", serviceId, NSUBS 1 idsHash)
-@@ -2180,2 +2183,3 @@ testNotificationsInChunks = do
+         n `shouldBe` 1
+         Resp "3.2" _ (SOK Nothing) <- signSendRecv rh rKey ("3.2", rId, SUB)
+@@ -2180,10 +2184,11 @@ testNotificationsInChunks = do
+       runSMPClient t $ \nh -> subscribeNotifiers nh Nothing ntfs
+   it "should deliver pending notifications in chunks to service subscriber" $ \(ATransport t, msType) -> do
      g <- C.newRandom
 +    serviceCreds <- tlsCredentials . pure <$> genCredentials g Nothing (0, 2400) "simplex-ntf-service"
      serviceKeys@(_, servicePK) <- atomically $ C.generateKeyPair g
-@@ -2183,3 +2187,3 @@ testNotificationsInChunks = do
+     smpTest2Cfg (ntfChunkCfg msType) supportedClientSMPRelayVRange t $ \rh sh -> do
        ntfs <- replicateM 5 $ createQueueWithPendingNtf rh sh
 -      testNtfServiceClient t serviceKeys $ \nh -> subscribeNotifiers nh (Just servicePK) ntfs
 +      testNtfServiceClient t serviceCreds serviceKeys $ \nh -> subscribeNotifiers nh (Just servicePK) ntfs
    where
+     ntfChunkCfg :: HasTestEnv => AStoreType -> AServerConfig
+     ntfChunkCfg msType = updateCfg (cfgMS msType) $ \cfg_ -> cfg_ {ntfDeliveryChunk = 2}

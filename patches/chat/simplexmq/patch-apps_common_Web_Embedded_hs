@@ -4,19 +4,25 @@ builds.
 Index: apps/common/Web/Embedded.hs
 --- apps/common/Web/Embedded.hs.orig
 +++ apps/common/Web/Embedded.hs
-@@ -4,3 +4,3 @@ module Web.Embedded where
+@@ -2,15 +2,15 @@
+
+ module Web.Embedded where
 
 -import Data.FileEmbed (embedDir, embedFile)
 +import Data.FileEmbed (embedDir, embedFile, makeRelativeToProject)
  import Simplex.Messaging.Server.Web (EmbeddedContent (..))
-@@ -10,6 +10,6 @@ embeddedContent =
+
+ embeddedContent :: EmbeddedContent
+ embeddedContent =
    EmbeddedContent
 -    { indexHtml = $(embedFile "apps/common/Web/static/index.html"),
 -      linkHtml = $(embedFile "apps/common/Web/static/link.html"),
+-      reportsHtml = $(embedFile "apps/common/Web/static/reports.html"),
 -      mediaContent = $(embedDir "apps/common/Web/static/media/"),
 -      wellKnown = $(embedDir "apps/common/Web/static/.well-known/")
 +    { indexHtml = $(embedFile =<< makeRelativeToProject "apps/common/Web/static/index.html"),
 +      linkHtml = $(embedFile =<< makeRelativeToProject "apps/common/Web/static/link.html"),
++      reportsHtml = $(embedFile =<< makeRelativeToProject "apps/common/Web/static/reports.html"),
 +      mediaContent = $(embedDir =<< makeRelativeToProject "apps/common/Web/static/media/"),
 +      wellKnown = $(embedDir =<< makeRelativeToProject "apps/common/Web/static/.well-known/")
      }

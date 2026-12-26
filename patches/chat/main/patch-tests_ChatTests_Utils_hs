@@ -15,10 +15,19 @@ member-connected group items without weakening their assertions.
 Index: tests/ChatTests/Utils.hs
 --- tests/ChatTests/Utils.hs.orig
 +++ tests/ChatTests/Utils.hs
-@@ -112,1 +112,1 @@ it name test =
+@@ -110,7 +110,7 @@ it :: HasCallStack => String -> (ps -> E
+ it name test =
+   Hspec.it name $ \tmp -> timeout t (test tmp) >>= maybe (error "test timed out") pure
+   where
 -    t = 180 * 1000000
 +    t = 300 * 1000000
-@@ -479,0 +480,21 @@ getInAnyOrder f cc ls = do
+
+ xitMacCI :: HasCallStack => String -> (ps -> Expectation) -> SpecWith (Arg (ps -> Expectation))
+ xitMacCI = ifCI (if os == "darwin" then xit else it) it
+@@ -478,6 +478,27 @@ getInAnyOrder f cc ls = do
+ (<##?) :: HasCallStack => TestCC -> [ConsoleResponse] -> Expectation
+ (<##?) = getInAnyOrder dropTime
+
 +-- Consume up to as many optional lines as suffixes are given.
 +--
 +-- A line that arrives within the short window must end with one of the given
@@ -40,7 +49,13 @@ Index: tests/ChatTests/Utils.hs
 +          | any (`isSuffixOf` l) suffixes -> go (n - 1)
 +          | otherwise -> expectationFailure $ "unexpected output: " <> show l
 +
-@@ -712,3 +733,17 @@ getProfilePictureByName :: TestCC -> Str
+ (<#) :: HasCallStack => TestCC -> String -> Expectation
+ cc <# line = (dropTime <$> getTermLine' (Just line) cc) `shouldReturn` line
+
+@@ -710,9 +731,23 @@ shouldEventuallyReturn action expected =
+         else threadDelay 100000 >> go (n - 1)
+
+ getProfilePictureByName :: TestCC -> String -> IO (Maybe String)
 -getProfilePictureByName cc displayName =
 -  withTransaction (chatStore $ chatController cc) $ \db ->
 -    join <$> maybeFirstRow fromOnly (DB.query db "SELECT image FROM contact_profiles WHERE display_name = ? LIMIT 1" (Only displayName))
@@ -61,3 +76,6 @@ Index: tests/ChatTests/Utils.hs
 +      pure $ case rows of
 +        [Only image] -> image
 +        _ -> Nothing
+
+ getProfileShortDescrByName :: TestCC -> String -> IO (Maybe String)
+ getProfileShortDescrByName cc displayName =

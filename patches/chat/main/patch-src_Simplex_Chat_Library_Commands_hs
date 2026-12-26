@@ -7,41 +7,97 @@ callers.
 Index: src/Simplex/Chat/Library/Commands.hs
 --- src/Simplex/Chat/Library/Commands.hs.orig
 +++ src/Simplex/Chat/Library/Commands.hs
-@@ -112,1 +112,1 @@ import Simplex.Messaging.Agent
+@@ -110,7 +110,7 @@ import qualified Simplex.Chat.Util as U
+ import Simplex.Chat.Web (webPreviewWorker)
+ import Simplex.FileTransfer.Description (FileDescriptionURI (..), maxFileSizeHard)
+ import Simplex.Messaging.Agent
 -import Simplex.Messaging.Agent.Client (getAgentWorker, waitForUserNetwork, waitForWork, waitWhileSuspended, withWork_)
 +import Simplex.Messaging.Agent.Client (cancelWorker, getAgentWorker, waitForUserNetwork, waitForWork, waitWhileSuspended, withWork_)
-@@ -143,1 +142,0 @@ import System.IO (Handle, IOMode (..))
+ import Simplex.Messaging.Agent.Env.SQLite (ServerCfg (..), ServerRoles (..), Worker (..), allRoles)
+ import Simplex.Messaging.Agent.Protocol
+ import Simplex.Messaging.Agent.RetryInterval (RetryInterval (..), nextRetryDelay, withRetryInterval, withRetryIntervalCount)
+@@ -141,11 +141,10 @@ import Simplex.RemoteControl.Types (RCCt
+ import System.Exit (ExitCode, exitSuccess)
+ import System.FilePath (takeExtension, takeFileName, (</>))
+ import System.IO (Handle, IOMode (..))
 -import System.Mem.Weak (deRefWeak)
-@@ -147,1 +146,1 @@ import UnliftIO.Async
+ import System.Random (randomRIO)
+ import System.Timeout (timeout)
+ import UnliftIO.Async
 -import UnliftIO.Concurrent (forkIO, killThread, threadDelay)
 +import UnliftIO.Concurrent (forkIO, threadDelay)
-@@ -252,1 +251,1 @@ startChatController :: Bool -> Bool -> B
+ import UnliftIO.Directory
+ import qualified UnliftIO.Exception as E
+ import UnliftIO.IO (hClose)
+@@ -250,7 +249,7 @@ videoFilePrefix = "video_"
+
+ -- enableSndFiles has no effect when mainApp is True
+ startChatController :: Bool -> Bool -> Bool -> CM' (Async ())
 -startChatController mainApp enableSndFiles serviceRequests = do
 +startChatController mainApp enableSndFiles serviceRequests = withChatLifecycle $ do
-@@ -271,2 +270,2 @@ startChatController mainApp enableSndFil
+   asks smpAgent >>= liftIO . resumeAgentClient
+   chatWriteVar' processServiceRequests serviceRequests
+   unless mainApp $ chatWriteVar' subscriptionMode SMOnlyCreate
+@@ -269,23 +268,23 @@ startChatController mainApp enableSndFil
+         (userDiff, connDiff) <- withAgent (\a -> syncConnections a aUserIds connIds)
+         withFastStore' setConnectionsSyncTs
+         toView $ CEvtConnectionsDiff (AgentUserId <$> userDiff) (AgentConnId <$> connDiff)
 -    start s users = do
 -      a1 <- async agentSubscriber
 +    start s users = E.mask_ $ do
 +      a1 <- asyncWithUnmask $ \unmask -> unmask agentSubscriber
-@@ -275,1 +274,1 @@ startChatController mainApp enableSndFil
+       a2 <-
+         if mainApp
 -          then Just <$> async (subscribeUsers False users)
 +          then Just <$> asyncWithUnmask (\unmask -> unmask $ subscribeUsers False users)
-@@ -281,1 +280,1 @@ startChatController mainApp enableSndFil
+           else pure Nothing
+       atomically . writeTVar s $ Just (a1, a2)
+       if mainApp
+         then do
+           startXFTP xftpStartWorkers
 -          void $ forkIO $ startFilesToReceive users
 +          forkChatBackground $ startFilesToReceive users
-@@ -287,1 +286,1 @@ startChatController mainApp enableSndFil
+           startDeliveryWorkers
+           startRelayRequestWorker_
+           startCleanupManager
+           mapM_ startBadgeWork users
+           startStoreReceiptWorkers users
 -          void $ forkIO $ mapM_ startExpireCIs users
 +          forkChatBackground $ mapM_ startExpireCIs users
-@@ -313,1 +312,1 @@ startChatController mainApp enableSndFil
+           startRelayChecks users
+           startWebPreview users
+         else when enableSndFiles $ startXFTP xftpStartSndWorkers
+@@ -311,7 +310,7 @@ startChatController mainApp enableSndFil
+       cleanupAsync <- asks cleanupManagerAsync
+       readTVarIO cleanupAsync >>= \case
+         Nothing -> do
 -          a <- Just <$> async (void $ runExceptT cleanupManager)
 +          a <- Just <$> asyncWithUnmask (\unmask -> unmask $ void $ runExceptT cleanupManager)
-@@ -322,1 +321,1 @@ startChatController mainApp enableSndFil
+           atomically $ writeTVar cleanupAsync a
+         _ -> pure ()
+     startRelayChecks users = do
+@@ -320,7 +319,7 @@ startChatController mainApp enableSndFil
+         relayAsync <- asks relayGroupLinkChecksAsync
+         readTVarIO relayAsync >>= \case
+           Nothing -> do
 -            a <- Just <$> async (void $ runExceptT $ runRelayGroupLinkChecks relayUser)
 +            a <- Just <$> asyncWithUnmask (\unmask -> unmask $ void $ runExceptT $ runRelayGroupLinkChecks relayUser)
-@@ -335,1 +334,1 @@ startChatController mainApp enableSndFil
+             atomically $ writeTVar relayAsync a
+           _ -> pure ()
+     startWebPreview users = do
+@@ -333,7 +332,7 @@ startChatController mainApp enableSndFil
+             readTVarIO webPreviewWorkerAsync >>= \case
+               Nothing -> do
+                 cc <- ask
 -                a <- Just <$> async (liftIO $ webPreviewWorker cfg cc relayUsers)
 +                a <- Just <$> asyncWithUnmask (\unmask -> unmask $ liftIO $ webPreviewWorker cfg cc relayUsers)
-@@ -388,18 +387,12 @@ restoreCalls = do
+                 atomically $ writeTVar webPreviewWorkerAsync a
+               _ -> pure ()
+         _ -> pure ()
+@@ -386,38 +385,59 @@ restoreCalls = do
+   calls <- asks currentCalls
+   atomically $ writeTVar calls callsMap
+
 -stopChatController :: ChatController -> IO ()
 -stopChatController ChatController {smpAgent, agentAsync = s, sndFiles, rcvFiles, expireCIFlags, remoteHostSessions, remoteCtrlSession, cleanupManagerAsync, relayGroupLinkChecksAsync, webPreviewState, expireCIThreads, timedItemThreads, deliveryTaskWorkers, deliveryJobWorkers, relayRequestWorkers, badgeWorkers, storeReceiptWorkers} = do
 -  readTVarIO remoteHostSessions >>= mapM_ (cancelRemoteHost False . snd)
@@ -72,7 +128,7 @@ Index: src/Simplex/Chat/Library/Commands.hs
 +  ChatController {agentAsync, chatStartThreads} <- ask
 +  gate <- newEmptyTMVarIO
 +  a <- asyncWithUnmask $ \unmask -> unmask $ whenM (atomically $ takeTMVar gate) action
-@@ -407,3 +400,6 @@ stopChatController ChatController {smpAg
+   atomically $ do
 -    keys <- M.keys <$> readTVar expireCIFlags
 -    forM_ keys $ \k -> TM.insert k False expireCIFlags
 -    writeTVar s Nothing
@@ -82,7 +138,7 @@ Index: src/Simplex/Chat/Library/Commands.hs
 +
 +stopChatController :: ChatController -> IO ()
 +stopChatController cc = runReaderT (withChatLifecycle $ liftIO stop) cc
-@@ -411,4 +407,31 @@ stopChatController ChatController {smpAg
+   where
 -    cancelAsync :: TVar (Maybe (Async ())) -> IO ()
 -    cancelAsync a = atomically (swapTVar a Nothing) >>= mapM_ uninterruptibleCancel
 -    clearMap :: TM.TMap k a -> IO (Map k a)
@@ -118,18 +174,30 @@ Index: src/Simplex/Chat/Library/Commands.hs
 +      atomically $ modifyTVar' expireCIFlags $ M.map (const False)
 +    cancelPublished v = atomically (readTMVar v) >>= mapM_ uninterruptibleCancel
 +    cancelStored v = atomically (swapTVar v Nothing) >>= mapM_ uninterruptibleCancel
-@@ -416,4 +439,1 @@ stopChatController ChatController {smpAg
+     closeFiles :: TVar (Map Int64 Handle) -> IO ()
 -    closeFiles files = do
 -      fs <- readTVarIO files
 -      mapM_ hClose fs
 -      atomically $ writeTVar files M.empty
 +    closeFiles files = atomically (swapTVar files M.empty) >>= mapM_ hClose
-@@ -632,2 +652,2 @@ processChatCommand cxt nm = \case
+
+ updateNetworkConfig :: NetworkConfig -> SimpleNetCfg -> NetworkConfig
+ updateNetworkConfig cfg SimpleNetCfg {socksProxy, socksMode, hostMode, requiredHostMode, smpProxyMode_, smpProxyFallback_, smpWebPortServers, tcpTimeout_, logTLSErrors} =
+@@ -630,8 +650,8 @@ processChatCommand cxt nm = \case
+     when restoreChat $ do
+       users <- withFastStore' getUsers
+       lift $ do
 -        void . forkIO $ subscribeUsers True users
 -        void . forkIO $ startFilesToReceive users
 +        forkChatBackground $ subscribeUsers True users
 +        forkChatBackground $ startFilesToReceive users
-@@ -6605,7 +6625,15 @@ startExpireCIThread :: User -> CM' ()
+         setAllExpireCIFlags True
+         mapM_ startBadgeWork users
+       mapM_ startStoreReceiptWork users
+@@ -6605,13 +6625,21 @@ assertDirectAllowed user dir ct event =
+       _ -> True
+
+ startExpireCIThread :: User -> CM' ()
 -startExpireCIThread user@User {userId} = do
 -  expireThreads <- asks expireCIThreads
 -  atomically (TM.lookup userId expireThreads) >>= \case
@@ -152,3 +220,6 @@ Index: src/Simplex/Chat/Library/Commands.hs
 +    a <- asyncWithUnmask (\unmask -> unmask runExpireCIs)
 +      `E.onException` atomically (putTMVar slot Nothing >> TM.delete userId expireThreads)
 +    atomically $ putTMVar slot $ Just a
+   where
+     runExpireCIs = do
+       delay <- asks (initialCleanupManagerDelay . config)

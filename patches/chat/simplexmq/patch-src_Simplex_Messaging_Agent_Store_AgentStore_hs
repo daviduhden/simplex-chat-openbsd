@@ -9,11 +9,26 @@ committed.
 Index: src/Simplex/Messaging/Agent/Store/AgentStore.hs
 --- src/Simplex/Messaging/Agent/Store/AgentStore.hs.orig
 +++ src/Simplex/Messaging/Agent/Store/AgentStore.hs
-@@ -140,0 +141,1 @@ module Simplex.Messaging.Agent.Store.Age
+@@ -138,6 +138,7 @@ module Simplex.Messaging.Agent.Store.Age
+     getPendingQueueMsg,
+     getAllSndQueuesForDelivery,
+     updatePendingMsgRIState,
 +    isSndMsgPending,
-@@ -247,0 +249,1 @@ module Simplex.Messaging.Agent.Store.Age
+     deletePendingMsgs,
+     getExpiredSndMessages,
+     setMsgUserAck,
+@@ -245,6 +246,7 @@ module Simplex.Messaging.Agent.Store.Age
+     updateSndFileStatus,
+     updateSndFileEncrypted,
+     updateSndFileComplete,
 +    getNextSndFileToComplete,
-@@ -1116,0 +1119,7 @@ getAllSndQueuesForDelivery db = map toSn
+     updateSndFileNoPrefixPath,
+     updateSndFileDeleted,
+     deleteSndFile',
+@@ -1114,6 +1116,13 @@ getPendingQueueMsg db connId SndQueue {d
+       pure (rq_, msg)
+       where
+         getMsgData_ =
 +-- A retry may outlive deletion of its connection or replacement of its queue.
 +isSndMsgPending :: DB.Connection -> ConnId -> SndQueue -> InternalId -> IO Bool
 +isSndMsgPending db connId SndQueue {dbQueueId} msgId =
@@ -21,13 +36,25 @@ Index: src/Simplex/Messaging/Agent/Store/AgentStore.hs
 +    "SELECT 1 FROM snd_message_deliveries WHERE conn_id = ? AND snd_queue_id = ? AND internal_id = ? AND failed = 0"
 +    (connId, dbQueueId, msgId) :: IO [Only Int])
 +
-@@ -1667,1 +1676,4 @@ createCommand db corrId connId srv_ cmd
+           DB.query
+             db
+             [sql|
+@@ -1640,7 +1649,10 @@ createCommand db corrId connId srv_ cmd
+     serverFields :: ExceptT StoreError IO (Maybe (NonEmpty TransportHost), Maybe ServiceName, Maybe C.KeyHash)
+     serverFields = case srv_ of
+       Just srv@(SMPServer host port _) ->
 -        (Just host,Just port,) <$> ExceptT (getServerKeyHash_ db srv)
 +        -- A command can target a reply server before its send queue exists.
 +        -- Persist the server in the same transaction as the command so it
 +        -- can also be resolved after restarting the agent.
 +        (Just host,Just port,) <$> liftIO (createServer db srv)
-@@ -3711,0 +3724,28 @@ getNextSndFileToPrepare db ttl =
+       Nothing -> pure (Nothing, Nothing, Nothing)
+
+ insertedRowId :: DB.Connection -> IO Int64
+@@ -3685,6 +3697,34 @@ createSndFileReplica_ :: DB.Connection -
+ createSndFileReplica_ db sndChunkId NewSndChunkReplica {server, replicaId, replicaKey, rcvIdsKeys, expiresAt} = do
+   srvId <- createXFTPServer_ db server
+   DB.execute
 +-- Upload status is committed before notifications. Recover files with no
 +-- remaining uploads even if shutdown interrupted their final notification.
 +getNextSndFileToComplete :: DB.Connection -> NominalDiffTime -> IO (Either StoreError (Maybe SndFile))
@@ -56,15 +83,33 @@ Index: src/Simplex/Messaging/Agent/Store/AgentStore.hs
 +          |]
 +          (SFSUploading, cutoffTs, SFRSUploaded)
 +
-@@ -3800,1 +3840,1 @@ getNextSndChunkToUpload db server@Protoc
+     db
+     [sql|
+       INSERT INTO snd_file_chunk_replicas
+@@ -3721,12 +3761,12 @@ getNextSndChunkToUpload db server@Protoc
+             JOIN snd_files f ON f.snd_file_id = c.snd_file_id
+             WHERE s.xftp_host = ? AND s.xftp_port = ? AND s.xftp_key_hash = ?
+               AND r.replica_status = ? AND r.replica_number = 1
 -              AND (f.status = ? OR f.status = ?) AND f.deleted = 0 AND f.created_at >= ?
 +              AND f.status = ? AND f.deleted = 0 AND f.created_at >= ?
-@@ -3805,1 +3845,1 @@ getNextSndChunkToUpload db server@Protoc
+               AND f.failed = 0
+             ORDER BY r.retries ASC, r.created_at ASC
+             LIMIT 1
+           |]
 -          (host, port, keyHash, SFRSCreated, SFSEncrypted, SFSUploading, cutoffTs)
 +          (host, port, keyHash, SFRSCreated, SFSUploading, cutoffTs)
-@@ -3884,1 +3924,1 @@ getPendingSndFilesServers db ttl = do
+     getChunkData :: (Int64, DBSndFileId) -> IO (Either StoreError SndFileChunk)
+     getChunkData (sndFileChunkReplicaId, _fileId) = do
+       chunk_ <-
+@@ -3805,9 +3845,9 @@ getPendingSndFilesServers db ttl = do
+         JOIN snd_file_chunks c ON c.snd_file_chunk_id = r.snd_file_chunk_id
+         JOIN snd_files f ON f.snd_file_id = c.snd_file_id
+         WHERE r.replica_status = ? AND r.replica_number = 1
 -          AND (f.status = ? OR f.status = ?) AND f.deleted = 0 AND f.created_at >= ?
 +          AND f.status = ? AND f.deleted = 0 AND f.created_at >= ?
-@@ -3886,1 +3926,1 @@ getPendingSndFilesServers db ttl = do
+       |]
 -      (SFRSCreated, SFSEncrypted, SFSUploading, cutoffTs)
 +      (SFRSCreated, SFSUploading, cutoffTs)
+
+ getCleanupSndFilesPrefixPaths :: DB.Connection -> IO [(DBSndFileId, SndFileId, FilePath)]
+ getCleanupSndFilesPrefixPaths db =

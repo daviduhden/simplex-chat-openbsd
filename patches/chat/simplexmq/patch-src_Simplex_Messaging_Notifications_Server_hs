@@ -4,8 +4,12 @@ subscriptions are ready before the server begins accepting traffic.
 Index: src/Simplex/Messaging/Notifications/Server.hs
 --- src/Simplex/Messaging/Notifications/Server.hs.orig
 +++ src/Simplex/Messaging/Notifications/Server.hs
-@@ -113,3 +113,3 @@ ntfServer cfg@NtfServerConfig {transport
+@@ -112,7 +112,7 @@ ntfServer cfg@NtfServerConfig {transport
+     liftIO $ putStrLn "Server started in 'maintenance' mode, exiting"
+     stopServer
      liftIO $ exitSuccess
 -  void $ forkIO $ resubscribe s
 +  resubscribe s
    raceAny_
+     ( ntfSubscriber s
+         : periodicNtfsThread ps

@@ -6,7 +6,7 @@ depend on the pinned openbsd package and unix only on OpenBSD.
 Index: simplexmq.cabal
 --- simplexmq.cabal.orig
 +++ simplexmq.cabal
-@@ -334,6 +334,7 @@
+@@ -347,6 +347,7 @@ library
                Simplex.Messaging.Server.QueueStore.Postgres
                Simplex.Messaging.Server.QueueStore.Postgres.Migrations
    other-modules:
@@ -14,16 +14,16 @@ Index: simplexmq.cabal
        Paths_simplexmq
    hs-source-dirs:
        src
-@@ -347,7 +348,7 @@
+@@ -363,7 +364,7 @@ library
        cbits/libbbs/include
        cbits/libbbs/src
    -- libsecp256k1's only -D flag enables its recovery module: every other setting has an #ifndef default that matches the checked-in tables
--  cc-options: -D__BLST_PORTABLE__ -DENABLE_MODULE_RECOVERY=1
-+  cc-options: -D__BLST_PORTABLE__ -DENABLE_MODULE_RECOVERY=1 -fno-builtin
+-  cc-options: -D__BLST_PORTABLE__ -DENABLE_MODULE_RECOVERY=1 -fwrapv
++  cc-options: -D__BLST_PORTABLE__ -DENABLE_MODULE_RECOVERY=1 -fwrapv -fno-builtin
    if flag(commoncrypto)
      cc-options: -DBBS_CRYPTO_CC
      frameworks: Security
-@@ -459,6 +460,11 @@
+@@ -506,6 +507,11 @@ library
          case-insensitive ==1.2.*
        , crypton-x509-system ==1.10.*
 

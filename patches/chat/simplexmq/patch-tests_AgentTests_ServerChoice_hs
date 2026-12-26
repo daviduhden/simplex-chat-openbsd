@@ -6,8 +6,19 @@ close the database and worker threads.
 Index: tests/AgentTests/ServerChoice.hs
 --- tests/AgentTests/ServerChoice.hs.orig
 +++ tests/AgentTests/ServerChoice.hs
-@@ -19,1 +18,0 @@ import Test.Hspec hiding (fit, it)
+@@ -16,14 +16,13 @@ import Simplex.Messaging.Agent.Env.SQLit
+ import Simplex.Messaging.Client (defaultNetworkConfig)
+ import Simplex.Messaging.Protocol
+ import Test.Hspec hiding (fit, it)
 -import Test.QuickCheck
-@@ -26,1 +25,1 @@ serverChoiceTests = do
+ import Util
+ import XFTPClient (testXFTPServer)
+
+ serverChoiceTests :: Spec
+ serverChoiceTests = do
+   describe "Server operators" $ do
 -    it "should choose server of different operator" $ ioProperty $ testChooseDifferentOperator
 +    it "should choose server of different operator" testChooseDifferentOperator
+
+ operatorSimpleX :: Maybe OperatorId
+ operatorSimpleX = Just 1

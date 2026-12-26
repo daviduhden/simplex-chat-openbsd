@@ -15,11 +15,20 @@ opposite peer.
 Index: tests/SMPProxyTests.hs
 --- tests/SMPProxyTests.hs.orig
 +++ tests/SMPProxyTests.hs
-@@ -194,0 +195,3 @@ deliverMessageViaProxy proxyServ relaySe
+@@ -192,6 +192,9 @@ oneServer test msType = withSmpServerCon
+ deliverMessageViaProxy :: (C.AlgorithmI a, C.AuthAlgorithm a) => SMPServer -> SMPServer -> C.SAlgorithm a -> ByteString -> ByteString -> IO ()
+ deliverMessageViaProxy proxyServ relayServ alg msg msg' = deliverMessagesViaProxy proxyServ relayServ alg [msg] [msg']
+
 +withProtocolClient :: Show err => IO (Either (ProtocolClientError err) (ProtocolClient v err msg)) -> (ProtocolClient v err msg -> IO a) -> IO a
 +withProtocolClient acquire = bracket (acquire >>= either (fail . show) pure) closeProtocolClient
 +
-@@ -203,39 +206,37 @@ deliverMessagesViaProxyVR clientVR proxy
+ deliverMessagesViaProxy :: (C.AlgorithmI a, C.AuthAlgorithm a) => SMPServer -> SMPServer -> C.SAlgorithm a -> [ByteString] -> [ByteString] -> IO ()
+ deliverMessagesViaProxy = deliverMessagesViaProxyVR $ mkVersionRange minServerSMPRelayVersion currentClientSMPRelayVersion
+
+@@ -200,60 +203,57 @@ deliverMessagesViaProxyVR clientVR proxy
+   g <- C.newRandom
+   -- set up proxy
+   ts <- getCurrentTime
 -  pc' <- getProtocolClient g NRMInteractive (1, proxyServ, Nothing) defaultSMPClientConfig {serverVRange = clientVR, proxiedRelayVRange = clientVR} [] Nothing ts (\_ -> pure ())
 -  pc <- either (fail . show) pure pc'
 -  THAuthClient {} <- maybe (fail "getProtocolClient returned no thAuth") pure $ thAuth $ thParams pc
@@ -96,7 +105,12 @@ Index: tests/SMPProxyTests.hs
 +            dec msgId' encBody' `shouldBe` Right msg'
 +            runExceptT' $ ackSMPMessage rc rPriv rcvId msgId'
 +        )
-@@ -248,9 +249,8 @@ proxyConnectDeadRelay n d proxyServ = do
+
+ proxyConnectDeadRelay :: Int -> Int -> SMPServer -> IO ()
+ proxyConnectDeadRelay n d proxyServ = do
+   g <- C.newRandom
+   -- set up proxy
+   ts <- getCurrentTime
 -  pc' <- getProtocolClient g NRMInteractive (1, proxyServ, Nothing) defaultSMPClientConfig [] Nothing ts (\_ -> pure ())
 -  pc <- either (fail . show) pure pc'
 -  THAuthClient {} <- maybe (fail "getProtocolClient returned no thAuth") pure $ thAuth $ thParams pc
@@ -114,10 +128,23 @@ Index: tests/SMPProxyTests.hs
 +      case sess0 of
 +        Right !_noWay -> error "got unexpected client"
 +        Left !_err -> threadDelay d
-@@ -341,1 +341,1 @@ agentDeliverMessagesViaProxyConc agentSe
--              ("", _, Msg' mId' _ _) -> runExceptT' $ ackMessage alice bobId mId' Nothing
-+              ("", _, Msg' mId' _ _) -> runExceptT' $ ackMessage bob aliceId mId' Nothing
-@@ -449,1 +449,9 @@ agentViaProxyRetryNoSession = do
+
+ agentDeliverMessageViaProxy :: (HasTestEnv, C.AlgorithmI a, C.AuthAlgorithm a) => (NonEmpty SMPServer, SMPProxyMode, Bool) -> (NonEmpty SMPServer, SMPProxyMode, Bool) -> C.SAlgorithm a -> ByteString -> ByteString -> AgentMsgId -> IO ()
+ agentDeliverMessageViaProxy aTestCfg@(aSrvs, _, aViaProxy) bTestCfg@(bSrvs, _, bViaProxy) alg msg1 msg2 baseId =
+@@ -336,7 +336,8 @@ agentDeliverMessagesViaProxyConc agentSe
+           forever $
+             get bob >>= \case
+               ("", _, A.SENT _ _) -> pure ()
+-              ("", _, Msg' mId' _ _) -> runExceptT' $ ackMessageAsync alice "" bobId mId' Nothing
++              ("", _, Msg' mId' _ _) -> runExceptT' $ ackMessageAsync bob "" aliceId mId' Nothing
++              ("", _, OK) -> pure ()
+               huh -> fail (show huh)
+       bSender <- async $ forM_ msgs $ runExceptT' . A.sendMessage bob aliceId pqEnc noMsgFlags
+       aRecipient <-
+@@ -445,7 +446,15 @@ agentViaProxyRetryNoSession = do
+           pure ()
+   where
+     withServer2 = withSmpServerConfigOn (transport @TLS) proxyCfgS2 testPort2
 -    servers srv = initAgentServersProxy {smp = userServers [srv]}
 +    servers srv =
 +      initAgentServersProxy
@@ -128,3 +155,6 @@ Index: tests/SMPProxyTests.hs
 +                tcpConnectTimeout = NetworkTimeout 4000000 4000000
 +              }
 +        }
+
+ testNoProxy :: HasTestEnv => AStoreType -> IO ()
+ testNoProxy msType = do

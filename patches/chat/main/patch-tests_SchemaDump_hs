@@ -9,34 +9,71 @@ them without asserting, so they can be regenerated on OpenBSD.
 Index: tests/SchemaDump.hs
 --- tests/SchemaDump.hs.orig
 +++ tests/SchemaDump.hs
-@@ -10,0 +11,1 @@ import Control.DeepSeq
+@@ -8,6 +8,7 @@ module SchemaDump where
+ import ChatTests.DBUtils
+ import Control.Concurrent.STM
+ import Control.DeepSeq
 +import Control.Exception (bracket)
-@@ -31,0 +33,1 @@ import System.Directory (doesFileExist,
+ import qualified Control.Exception as E
+ import Control.Monad (unless, void)
+ import Data.List (dropWhileEnd)
+@@ -29,6 +30,7 @@ import qualified Simplex.Messaging.Agent
+ import Simplex.Messaging.Agent.Store.Shared (Migration (..), MigrationConfig (..), MigrationConfirmation (..), MigrationsToRun (..), toDownMigration)
+ import Simplex.Messaging.Util (ifM, tshow, whenM)
+ import System.Directory (doesFileExist, removeFile)
 +import System.Environment (lookupEnv)
-@@ -71,2 +73,3 @@ testVerifySchemaDump migrations testDBOp
+ import System.Process (readCreateProcess, shell)
+ import Test.Hspec
+
+@@ -68,24 +70,26 @@ testVerifySchemaDump :: [Migration] -> D
+ testVerifySchemaDump migrations testDBOpts@DBOpts {dbFilePath} srcSchemaPath = do
+   savedSchema <- ifM (doesFileExist srcSchemaPath) (readFile srcSchemaPath) (pure "")
+   savedSchema `deepseq` pure ()
 -  void $ createDBStore testDBOpts migrations (MigrationConfig MCError Nothing)
 -  getSchema dbFilePath srcSchemaPath `shouldReturn` savedSchema
 +  Right st <- createDBStore testDBOpts migrations (MigrationConfig MCError Nothing)
 +  bracket (pure st) closeDBStore $ \_ ->
 +    getSchema dbFilePath srcSchemaPath `shouldReturn` savedSchema
-@@ -79,2 +82,3 @@ testVerifyLintFKeyIndexes = do
+   removeFile dbFilePath
+
+ testVerifyLintFKeyIndexes :: IO ()
+ testVerifyLintFKeyIndexes = do
+   savedLint <- ifM (doesFileExist appLint) (readFile appLint) (pure "")
+   savedLint `deepseq` pure ()
 -  void $ createChatStore (DBOpts testDB chatDBFunctions "" False True TQOff) (MigrationConfig MCError Nothing)
 -  getLintFKeyIndexes testDB "tests/tmp/chat_lint.sql" `shouldReturn` savedLint
 +  Right st <- createChatStore (DBOpts testDB chatDBFunctions "" False True TQOff) (MigrationConfig MCError Nothing)
 +  bracket (pure st) closeDBStore $ \_ ->
 +    getLintFKeyIndexes testDB "tests/tmp/chat_lint.sql" `shouldReturn` savedLint
-@@ -87,2 +91,2 @@ testSchemaMigrations migrations skipComp
+   removeFile testDB
+
+ testSchemaMigrations :: [Migration] -> [String] -> DBOpts -> IO ()
+ testSchemaMigrations migrations skipComparisonForDown testDBOpts@DBOpts {dbFilePath} = do
+   let noDownMigrations = dropWhileEnd (\Migration {down} -> isJust down) migrations
+   Right st <- createDBStore testDBOpts noDownMigrations (MigrationConfig MCError Nothing)
 -  mapM_ (testDownMigration st) $ drop (length noDownMigrations) migrations
 -  closeDBStore st
 +  bracket (pure st) closeDBStore $ \st' ->
 +    mapM_ (testDownMigration st') $ drop (length noDownMigrations) migrations
-@@ -111,2 +115,3 @@ testVerifyStrict = do
+   removeFile dbFilePath
+   whenM (doesFileExist testSchema) $ removeFile testSchema
+   where
+@@ -108,8 +112,9 @@ testSchemaMigrations migrations skipComp
+ testVerifyStrict :: IO ()
+ testVerifyStrict = do
+   Right st <- createDBStore (DBOpts testDB chatDBFunctions "" False True TQOff) Store.migrations (MigrationConfig MCError Nothing)
 -  withConnection st (`DB.query_` "SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'sqlite_sequence' AND sql NOT LIKE '% STRICT'")
 -    `shouldReturn` ([] :: [Only Text])
 +  bracket (pure st) closeDBStore $ \st' ->
 +    withConnection st' (`DB.query_` "SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'sqlite_sequence' AND sql NOT LIKE '% STRICT'")
 +      `shouldReturn` ([] :: [Only Text])
-@@ -189,2 +194,8 @@ saveQueryPlans = it "verify and overwrit
+
+ skipComparisonForUpMigrations :: [String]
+ skipComparisonForUpMigrations =
+@@ -186,8 +191,14 @@ saveQueryPlans = it "verify and overwrit
+       agentQueryStats
+       (createAgentStore (DBOpts testAgentDB [] "" False True TQOff) (MigrationConfig MCError Nothing))
+       (const $ pure ())
 -  chatSavedPlans' == chatSavedPlans `shouldBe` True
 -  agentSavedPlans' == agentSavedPlans `shouldBe` True
 +  update <- (== Just "1") <$> lookupEnv "SIMPLEX_UPDATE_QUERY_PLANS"
@@ -47,3 +84,6 @@ Index: tests/SchemaDump.hs
 +  unless (update || not platformPlans) $ do
 +    chatSavedPlans' == chatSavedPlans `shouldBe` True
 +    agentSavedPlans' == agentSavedPlans `shouldBe` True
+   removeFile testDB
+   removeFile testAgentDB
+   where

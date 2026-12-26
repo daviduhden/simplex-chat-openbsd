@@ -12,26 +12,54 @@ preparation.
 Index: tests/AgentTests/SQLiteTests.hs
 --- tests/AgentTests/SQLiteTests.hs.orig
 +++ tests/AgentTests/SQLiteTests.hs
-@@ -22,0 +23,1 @@ import Control.Exception (SomeException)
+@@ -20,6 +20,7 @@ import Control.Concurrent.Async (concurr
+ import Control.Concurrent.MVar
+ import Control.Concurrent.STM
+ import Control.Exception (SomeException)
 +import qualified Control.Exception as E
-@@ -48,1 +49,1 @@ import Simplex.Messaging.Agent.Store.SQL
+ import Control.Monad (forM_, replicateM_, when)
+ import Control.Monad.Trans.Except
+ import Crypto.Random (ChaChaDRG)
+@@ -47,7 +48,7 @@ import Simplex.Messaging.Agent.Store
+ import Simplex.Messaging.Agent.Store.AgentStore
+ import Simplex.Messaging.Agent.Store.Migrations.App (appMigrations)
+ import Simplex.Messaging.Agent.Store.SQLite
 -import Simplex.Messaging.Agent.Store.SQLite.Common (DBStore (..), withConnection', withTransaction')
 +import Simplex.Messaging.Agent.Store.SQLite.Common (DBStore (..), withConnection', withSavepoint, withTransaction')
-@@ -73,1 +74,1 @@ withStore2 :: SpecWith (DBStore, DBStore
+ import qualified Simplex.Messaging.Agent.Store.SQLite.DB as DB
+ import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (..), MigrationConfirmation (..))
+ import qualified Simplex.Messaging.Crypto as C
+@@ -72,11 +73,10 @@ withStore :: SpecWith DBStore -> Spec
+ withStore = before createStore' . after removeStore
+
+ withStore2 :: SpecWith (DBStore, DBStore) -> Spec
 -withStore2 = before connect2 . after (removeStore . fst)
 +withStore2 = before connect2 . after (\(s1, s2) -> closeDBStore s2 `E.finally` removeStore s1)
-@@ -76,2 +77,1 @@ withStore2 = before connect2 . after (re
+   where
+     connect2 :: IO (DBStore, DBStore)
 -    connect2 = do
 -      s1@DBStore {dbFilePath} <- createStore'
 +    connect2 = E.bracketOnError createStore' removeStore $ \s1@DBStore {dbFilePath} -> do
-@@ -95,1 +95,1 @@ removeStore db@DBStore {dbFilePath} = do
+       s2 <- connectSQLiteStore $ DBOpts dbFilePath [] "" False False DB.TQOff
+       pure (s1, s2)
+
+@@ -94,11 +94,8 @@ createEncryptedStore key keepKey = do
+
+ removeStore :: DBStore -> IO ()
+ removeStore db@DBStore {dbFilePath} = do
 -  close db
 +  closeDBStore db
-@@ -97,3 +96,0 @@ removeStore db@DBStore {dbFilePath} = do
+   removeFile dbFilePath
 -  where
 -    close :: DBStore -> IO ()
 -    close st = mapM_ DB.close =<< tryTakeMVar (dbConnection st)
-@@ -111,0 +109,14 @@ storeTests = do
+
+ storeTests :: Spec
+ storeTests = do
+@@ -111,6 +108,20 @@ storeTests = do
+     describe "db setup" $ do
+       testCompiledThreadsafe
+       testForeignKeysEnabled
 +      it "rolls back a failed savepoint without losing the outer transaction" $ \st -> do
 +        withTransaction st $ \db -> do
 +          DB.execute_ db "CREATE TABLE savepoint_test (id INTEGER PRIMARY KEY)"
@@ -46,7 +74,13 @@ Index: tests/AgentTests/SQLiteTests.hs
 +          DB.execute_ db "INSERT INTO savepoint_test VALUES (3)"
 +        withTransaction st (\db -> DB.query_ db "SELECT id FROM savepoint_test ORDER BY id")
 +          `shouldReturn` [Only (1 :: Int), Only 3]
-@@ -150,0 +162,13 @@ storeTests = do
+       testShortByteStringField
+     describe "execSQL" $ do
+       testExecSQL
+@@ -150,6 +161,19 @@ storeTests = do
+           testCreateRcvAndSndMsgs
+       describe "deleteRatchetKeyHashesExpired" testDeleteRatchetKeyHashesExpired
+       it "should keep only the newest skipped message keys" testGetSkippedMsgKeys
 +        it "persists a command's new server before its queue exists" $ \st -> do
 +          g <- C.newRandom
 +          connId <- withTransaction st $ \db -> do
@@ -60,6 +94,15 @@ Index: tests/AgentTests/SQLiteTests.hs
 +            getPendingCommandServers db [connId] `shouldReturn` [(connId, pure $ Just smpServer1)]
 +            Right (Just PendingCommand {corrId}) <- getPendingServerCommand db connId (Just smpServer1)
 +            corrId `shouldBe` "reply"
-@@ -943,0 +968,2 @@ testGetNextSndChunkToUpload st = do
+       describe "Work items" $ do
+         it "should getPendingQueueMsg" testGetPendingQueueMsg
+         it "should getPendingServerCommand" testGetPendingServerCommand
+@@ -943,6 +967,8 @@ testGetNextSndChunkToUpload st = do
+     Right Nothing <- getNextSndChunkToUpload db xftpServer1 86400
+
+     -- create file 1
 +    -- Only files whose preparation is committed are selected for upload.
 +    updateSndFileStatus db 2 SFSUploading
+     Right _ <- createSndFile db g 1 (CryptoFile "filepath" Nothing) 1 "filepath" testFileSbKey testFileCbNonce Nothing Nothing
+     updateSndFileEncrypted db 1 (FileDigest "abc") [(XFTPChunkSpec "filepath" 1 1, FileDigest "ghi")]
+     -- Can't test it with strict tables

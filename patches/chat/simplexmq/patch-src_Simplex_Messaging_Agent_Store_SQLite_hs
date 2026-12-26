@@ -5,20 +5,41 @@ closer cannot leave a freed handle marked open or race a second close.
 Index: src/Simplex/Messaging/Agent/Store/SQLite.hs
 --- src/Simplex/Messaging/Agent/Store/SQLite.hs.orig
 +++ src/Simplex/Messaging/Agent/Store/SQLite.hs
-@@ -47,1 +47,1 @@ import Control.Concurrent.STM
+@@ -44,7 +44,7 @@ where
+
+ import Control.Concurrent.MVar
+ import Control.Concurrent.STM
 -import Control.Exception (bracket, bracketOnError, onException, throwIO)
 +import Control.Exception (bracket, mask_, onException, throwIO)
-@@ -78,1 +78,1 @@ import qualified Simplex.Messaging.Crypt
+ import Control.Monad
+ import Data.Bits (xor)
+ import Data.ByteArray (ScrubbedBytes)
+@@ -75,7 +75,7 @@ import qualified Simplex.Messaging.Agent
+ import Simplex.Messaging.Agent.Store.SQLite.Util
+ import Simplex.Messaging.Agent.Store.Shared (Migration (..), MigrationConfig (..), MigrationError (..))
+ import qualified Simplex.Messaging.Crypto as C
 -import Simplex.Messaging.Util (ifM, safeDecodeUtf8, tshow, whenM)
 +import Simplex.Messaging.Util (ifM, safeDecodeUtf8, tshow, unlessM, whenM)
-@@ -160,3 +160,3 @@ closeDBStore :: DBStore -> IO ()
+ import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist)
+ import System.Environment (lookupEnv, setEnv)
+ import System.FilePath (takeDirectory, takeFileName, (</>))
+@@ -157,9 +157,9 @@ xorMd5Combine idsHash rId = packZipWith
+ {-# INLINE xorMd5Combine #-}
+
+ closeDBStore :: DBStore -> IO ()
 -closeDBStore st@DBStore {dbClosed} =
 -  ifM (readTVarIO dbClosed) (putStrLn "closeDBStore: already closed") $
 -    withConnection st $ \conn -> do
 +closeDBStore DBStore {dbConnection, dbClosed} = mask_ $
 +  withMVar dbConnection $ \conn ->
 +    unlessM (readTVarIO dbClosed) $ do
-@@ -172,9 +172,9 @@ openSQLiteStore_ DBStore {dbConnection,
+       DB.close conn
+       atomically $ writeTVar dbClosed True
+
+@@ -169,15 +169,15 @@ openSQLiteStore st@DBStore {dbClosed} ke
+
+ openSQLiteStore_ :: DBStore -> ScrubbedBytes -> Bool -> IO ()
+ openSQLiteStore_ DBStore {dbConnection, dbFilePath, dbFunctions, dbKey, dbClosed} key keepKey =
 -  bracketOnError
 -    (takeMVar dbConnection)
 -    (tryPutMVar dbConnection)
@@ -37,3 +58,6 @@ Index: src/Simplex/Messaging/Agent/Store/SQLite.hs
 +          writeTVar dbKey $! storeKey key keepKey
 +        pure DB.Connection {conn, slow, track})
 +      (pure old)
+
+ reopenDBStore :: DBStore -> IO ()
+ reopenDBStore st@DBStore {dbKey, dbClosed} =

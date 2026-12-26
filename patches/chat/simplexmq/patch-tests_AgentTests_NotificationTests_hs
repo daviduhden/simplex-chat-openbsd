@@ -5,12 +5,20 @@ build.
 Index: tests/AgentTests/NotificationTests.hs
 --- tests/AgentTests/NotificationTests.hs.orig
 +++ tests/AgentTests/NotificationTests.hs
-@@ -31,2 +31,3 @@ import AgentTests.FunctionalAPITests
+@@ -31,6 +31,7 @@ import AgentTests.FunctionalAPITests
+     runRight,
+     runRight_,
      sendMessage,
 +    shouldRespond,
+     subscribeConnection,
      switchComplete,
-@@ -145,3 +146,3 @@ notificationTests ps@(t, _) = do
+     fastSwitchComplete,
+@@ -148,7 +149,7 @@ notificationTests ps@(t, _) = do
+     let srv1 :: HasTestEnv => NtfServer
+         srv1 = testNtfServer {keyHash = "1234"}
      it "should fail with incorrect fingerprint" $ do
 -      testRunNTFServerTests t srv1 `shouldReturn` Left (ProtocolTestFailure TSConnect $ BROKER (B.unpack $ strEncode srv1) $ NETWORK NEUnknownCAError)
 +      testRunNTFServerTests t srv1 `shouldRespond` Left (ProtocolTestFailure TSConnect $ BROKER (B.unpack $ strEncode srv1) $ NETWORK NEUnknownCAError)
    describe "Managing notification subscriptions" $ do
+     describe "should create notification subscription for existing connection" $
+       testNtfMatrix ps testNotificationSubscriptionExistingConnection
