@@ -95,8 +95,8 @@ else
         print -u2 -- "Expected exactly one SimpleX variant directory"
         exit 1
     }
-    su -l simplexbuild -c "cd '$build_home' && sh scripts/package-openbsd.sh out/simplex-* packages"
     cp "$1"/* out/
+    su -l simplexbuild -c "cd '$build_home' && sh scripts/package-openbsd.sh out/simplex-* packages"
     cp "$build_home"/packages/*.tgz* out/
     set -- "$PWD"/out/*.tgz
     [ "$#" -eq 1 ] || exit 1
