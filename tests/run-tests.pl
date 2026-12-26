@@ -355,6 +355,13 @@ sub run_command {
                           "$file publish job must declare only actions: read and contents: write";
                     }
                 }
+                elsif ($job eq 'build' && $file =~ /native-release\.yml$/) {
+                    my @actual = sort @job_perms;
+                    unless (join(',', @actual) eq 'actions: read,contents: read') {
+                        $read_only = 0;
+                        push @problems, "$file build must only read contents and artifacts";
+                    }
+                }
                 elsif ($job_perms_declared) {
                     $read_only = 0;
                     push @problems,
@@ -580,6 +587,12 @@ sub run_command {
             "$profile provides explicit experimental privsep opt-in" );
         like( $privsep_patch, qr/privsepEnabled,/,
             "$profile exports the privsep opt-in helper" );
+        like( $privsep_patch, qr/handshake `onException` cleanupAfterSpawn/,
+            'worker handshake preserves cleanup on failure' );
+        for my $func (qw(storageFileExists removeStorageFile)) {
+            like( $privsep_patch, qr/\Q$func\E :: MonadIO m => FilePath -> m /,
+                "$func supports both IO and server ReaderT callers" );
+        }
         like( $privsep_patch, qr/kind == frameHello/,
             "$profile matches worker handshake frame by value" );
         like( $privsep_patch, qr/kind == frameOpenWrite/,

@@ -9,7 +9,7 @@ tracked and reaped. The default server path is unchanged.
 Index: src/Simplex/FileTransfer/Server/Privsep.hs
 --- /dev/null
 +++ src/Simplex/FileTransfer/Server/Privsep.hs
-@@ -0,0 +1,562 @@
+@@ -0,0 +1,563 @@
 +{-# LANGUAGE CPP #-}
 +{-# LANGUAGE LambdaCase #-}
 +{-# LANGUAGE NamedFieldPuns #-}
@@ -42,6 +42,7 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +
 +import Control.Exception (finally, mask, onException, throwIO)
 +import Control.Monad (unless, when)
++import Control.Monad.IO.Class (MonadIO, liftIO)
 +import Data.ByteString (ByteString)
 +import qualified Data.ByteString as BS
 +import qualified Data.ByteString.Char8 as B
@@ -217,20 +218,20 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +        tryCloseFd parentFd
 +        reapWorker pid
 +  closeFd childFd `onException` cleanupFailedChildClose
-+  ( do
-+      Ipc.sendIpcMessage parentFd (Ipc.IpcMessage frameHello (B.pack protocolMagic) Nothing)
-+      reply <- Ipc.recvIpcMessage parentFd
-+      case reply of
-+        Ipc.IpcMessage kind payload Nothing
-+          | kind == frameReady && payload == B.pack protocolMagic -> do
-+              let worker = FileWorker {fwFd = parentFd, fwLock = lock, fwRoot = root, fwPid = pid}
-+              writeIORef activeFileWorker (Just worker)
-+              pure root
-+        Ipc.IpcMessage _ _ (Just stray) -> do
-+          tryCloseFd stray
-+          ioError (userError "file worker: handshake returned an unexpected descriptor")
-+        _ -> ioError (userError "file worker: handshake failed")
-+  ) `onException` cleanupAfterSpawn
++  let handshake = do
++        Ipc.sendIpcMessage parentFd (Ipc.IpcMessage frameHello (B.pack protocolMagic) Nothing)
++        reply <- Ipc.recvIpcMessage parentFd
++        case reply of
++          Ipc.IpcMessage kind payload Nothing
++            | kind == frameReady && payload == B.pack protocolMagic -> do
++                let worker = FileWorker {fwFd = parentFd, fwLock = lock, fwRoot = root, fwPid = pid}
++                writeIORef activeFileWorker (Just worker)
++                pure root
++          Ipc.IpcMessage _ _ (Just stray) -> do
++            tryCloseFd stray
++            ioError (userError "file worker: handshake returned an unexpected descriptor")
++          _ -> ioError (userError "file worker: handshake failed")
++  handshake `onException` cleanupAfterSpawn
 +
 +reapWorker :: ProcessID -> IO ()
 +reapWorker pid = do
@@ -314,8 +315,8 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +  where
 +    invalidReply = ioError (userError "file worker: unexpected open reply")
 +
-+storageFileExists :: FilePath -> IO Bool
-+storageFileExists path =
++storageFileExists :: MonadIO m => FilePath -> m Bool
++storageFileExists path = liftIO $
 +  readIORef activeFileWorker >>= \case
 +    Nothing -> doesFileExist path
 +    Just worker -> do
@@ -333,8 +334,8 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +  where
 +    invalidReply = ioError (userError "file worker: unexpected exists reply")
 +
-+removeStorageFile :: FilePath -> IO ()
-+removeStorageFile path =
++removeStorageFile :: MonadIO m => FilePath -> m ()
++removeStorageFile path = liftIO $
 +  readIORef activeFileWorker >>= \case
 +    Nothing -> removeFileLocal path
 +    Just worker -> do
@@ -561,11 +562,11 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +withStorageFile :: FilePath -> IOMode -> (Handle -> IO a) -> IO a
 +withStorageFile path mode action = withFile path mode action
 +
-+storageFileExists :: FilePath -> IO Bool
-+storageFileExists = doesFileExist
++storageFileExists :: MonadIO m => FilePath -> m Bool
++storageFileExists = liftIO . doesFileExist
 +
-+removeStorageFile :: FilePath -> IO ()
-+removeStorageFile = removeFileLocal
++removeStorageFile :: MonadIO m => FilePath -> m ()
++removeStorageFile = liftIO . removeFileLocal
 +
 +runFileWorker :: Int -> FilePath -> IO ()
 +runFileWorker _ _ =
