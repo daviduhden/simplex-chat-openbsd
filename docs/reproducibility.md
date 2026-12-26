@@ -25,7 +25,7 @@ All downloaded inputs use strict three-column tab-separated manifests
   commit `8d1f5a33662be0db0654061fb53fb00e3f4417e0`.
 - `sources/bootstrap.tsv`: 102 Hackage tarball and numbered Cabal revision
   records needed by the Hadrian and cabal-install bootstrap plans.
-- `sources/versions.tsv`: shared SimpleX, GHC, bootstrap GHC, cabal-install,
+- `sources/versions.tsv`: independent package, Chat, MQ, GHC, bootstrap GHC, cabal-install,
   OpenBSD stable release, and default `source-date-epoch` values.
 - `sources/toolchain.tsv`: toolchain versions, source digests/commits, license
   labels, URLs, and reference OpenBSD Ports audit snapshots.
@@ -114,7 +114,7 @@ checks strict runtime/source member allowlists, modes, links, symlinks, and
 duplicates; verifies license inventories, manifests, plans, commit/digest pins,
 toolchain metadata, Hackage checksum manifests, the digest-addressed
 `downloads/` cache, version reports, and backend linkage invariants for all
-three executables before any release API call. It requires a tag pointing to
+three executables before any release API call. It creates an annotated tag pointing to
 the dispatched commit and refuses an existing release.
 
 ## Workflow properties
@@ -136,7 +136,7 @@ toolchain on stable and current amd64 OpenBSD guests and uploads read-only
 workflow artifacts. `.github/workflows/native-release.yml` builds the matching
 per-channel toolchain, restores it into each guest's private prefix, builds all
 four amd64 variants, and only publishes when explicitly dispatched with
-`publish=true` on an existing tag. Hosted arm64 validation is not available in
+`publish=true` on main. Hosted arm64 validation is not available in
 these workflows; arm64 requires an operator-provided OpenBSD host and the same
 scripts. An amd64 result never implies arm64 validation.
 

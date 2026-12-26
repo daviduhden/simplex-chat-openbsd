@@ -50,41 +50,11 @@ from runtime functional validation that remains pending.
 
 ## Source and patch review
 
-The base manifests contain 24 Chat records and 16 MQ records. The Chat
-`cabal.project` patch removed 12 Git pins: eleven are in `sources/chat.tsv`
-and the `postgresql-simple` fork pin is in `sources/postgresql.tsv`. The MQ
-patch removed 8: seven fork pins are in `sources/mq.tsv` and the
-`postgresql-simple` fork pin is in `sources/postgresql.tsv`. The PostgreSQL
-overlay `sources/postgresql.tsv` adds five records: four archives (three
-from Hackage and the `postgresql-simple` fork) and one numbered Cabal
-metadata revision (`postgresql-libpq` revision 2). The Chat manifest records
-one numbered Cabal metadata revision and the MQ manifest one; the PostgreSQL
-variants select the additional packages through separate
-`.postgresql.packages` and `.postgresql.project` files. The static review
-checked manifest structure, destinations, SHA-256 syntax, shared-pin equality,
-and the visible pins. The combined SimpleX manifests contain 45 records: 42
-archives and 3 Cabal revision files, with 28 distinct archive hashes, 30
-distinct SHA-256 records overall, and 33 distinct destination+hash pairs.
-Patch replay for the shared SimpleXMQ groups, the two new XFTP
-privilege-separation patches, and the five shared `haskell-openbsd` patches
-was checked against fresh extractions with zero fuzz and offsets; the full
-native source preparation still requires the base-system `tar` and `patch` on
-OpenBSD before release. Comparing submodule pins with upstream gitlinks still
-requires access to the upstream Git trees. The action references in both
-manual workflows are pinned to immutable commits.
-
-The Chat main series contains 16 patches, the vendored SimpleXMQ series 49,
-the standalone MQ series 50, and each profile has five shared
-`haskell-openbsd` patches. Of the 49 vendored SimpleXMQ patches, 48 are
-identical to the standalone series; `patch-simplexmq_cabal` differs by a line
-offset because Chat pins its upstream-declared vendored SimpleXMQ snapshot
-`ab2e289d` while standalone MQ is `63690e6c`, and standalone MQ adds
-`patch-cabal_project`. Each profile also has six dependency patch files across
-five groups (`direct-sqlcipher`, `entropy`, `network`, `unix-time` with two
-files, and `warp`), giving 76 Chat patch files and 61 MQ patch files, plus 13
-toolchain patches, for 150 patch files total; the four static configure
-headers are installed verbatim. Native replay of the complete series with
-the base-system tools remains pending. The diffs cover these areas.
+For the December 26 refresh, see the [Chat](chat-update.md) and
+[MQ](mq-update.md) reviews. Both profiles include libntruprime and
+generate MQ version metadata from the verified archive pin. The previous
+native run failed on missing FFI constructors in System.OpenBSD.Ipc.
+Both patch copies now import those constructors.
 
 - **Cryptography and FFI.** Both profiles follow the resolved upstream plans
   recorded in each artifact; the former Chat aeson backport patch set,
@@ -93,8 +63,8 @@ the base-system tools remains pending. The diffs cover these areas.
   `sources/mq.tsv` for the current pins. GHC 9.10 compatibility patches for `data` namespace
   specifiers, `PatternSynonyms`, and `(:<>:)` were removed now that the
   private toolchain supplies GHC 9.14.2.
-  The shared transport patch aborts incomplete TLS contexts and falls back
-  from TLS unique channel binding to tls-exporter; the transport client
+  The shared transport patch aborts incomplete TLS contexts and retains
+  upstream TLS session identifiers; the transport client
   patch keeps TLS shutdown interruptible. Administrative operations use the
   LibreSSL utility from the base system. The original blst, libbbs, and
   secp256k1 sources still need review for ABI, failure paths, and instruction

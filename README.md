@@ -1,14 +1,21 @@
-# SimpleX for OpenBSD
+# SimpleX Chat and SimpleXMQ for OpenBSD
 
-Builds the SimpleX Chat 7.2.0.0 terminal client and the SimpleXMQ 7.2.0.0 SMP
-and XFTP servers independently of the OpenBSD Ports tree. Chat uses snapshot
-`0777fb0d` with its upstream-declared vendored SimpleXMQ snapshot `ab2e289d`.
-The standalone servers use snapshot `63690e6c`. Full commit IDs, SHA-256
-digests, and URLs are recorded in `sources/chat.tsv`, `sources/mq.tsv`,
-`sources/postgresql.tsv`, and the toolchain manifests under `sources/`.
+[Download the latest binary release](https://github.com/daviduhden/simplex-chat-openbsd/releases/latest)
 
-The repository produces two build variants for each OpenBSD channel and
-architecture:
+This independent project builds the Chat terminal client, SMP relay and
+XFTP file server outside the OpenBSD Ports tree. The packages are maintained
+here, independently of SimpleX and OpenBSD. Each rolling release freezes
+both upstream master branches by commit and SHA-256. The UTC publication
+date names this distribution. A second release on the same day adds
+`.1` to the tag and `p1` to the numeric YYYYMMDD package version.
+
+The current source reviews cover [Chat 7.2.0.1](docs/chat-update.md) and
+[SimpleXMQ 7.2.0.2](docs/mq-update.md). Chat independently pins the same
+MQ commit. Check the release assets for actual availability. The first
+release is pending native verification. Hosted targets are OpenBSD 8.0-stable
+and current on amd64. Both arm64 targets require an authorized native host.
+
+## Choose a storage backend
 
 - `sqlite`: Chat is compiled with SQLite/SQLCipher storage. The servers support
   memory and append-only store-log storage and are built without PostgreSQL.
@@ -27,7 +34,34 @@ See [architecture.md](docs/architecture.md),
 [packaging.md](docs/packaging.md), and
 [native-validation.md](docs/native-validation.md).
 
-## Quick start
+## Install or upgrade
+
+Download one matching .tgz package and the SHA256 and SHA512 manifests.
+Compare the snapshot and library versions carefully on current. Packages
+are unsigned. Authenticate the checksums separately before allowing an
+unsigned local installation. Replace PACKAGE.tgz with the downloaded name.
+
+```ksh
+sha256 -C SHA256 PACKAGE.tgz
+sha512 -C SHA512 PACKAGE.tgz
+doas pkg_add -D unsigned ./PACKAGE.tgz
+pkg_info simplex-openbsd
+```
+
+Follow [service setup](docs/services.md) to create the service accounts,
+initialize the servers and configure ports and storage. Enable each configured
+service with `doas rcctl enable smp_server` or `doas rcctl enable xftp_server`,
+then use `rcctl start` with the same name. Stop services and back up your
+databases, state, files and keys before upgrading with
+`doas pkg_add -r -D unsigned ./PACKAGE.tgz`. Restart each configured service
+and check its logs. Disable and stop services before
+`doas pkg_delete simplex-openbsd`. Preserve the data directories separately.
+
+For a historical rebuild, check out the annotated date tag with
+`git switch --detach TAG` and follow that checkout's instructions on an
+authorized OpenBSD host. Keep its frozen manifests and matching caches.
+
+## Build on an authorized OpenBSD host
 
 On an OpenBSD 8.0-stable or OpenBSD-current host, install the official
 packages for the requested variant and run the build as an unprivileged user
@@ -107,7 +141,7 @@ and [reproducibility.md](docs/reproducibility.md).
 ## Artifacts and verification
 
 Each variant appears in a directory named
-`simplex-7.2.0.0-openbsd-<release>-<channel>-<architecture>-<backend>` with:
+`simplex-<package-version>-openbsd-<release>-<channel>-<architecture>-<backend>` with:
 
 - A runtime tarball containing the three executables, manual pages, `rc.d`
   scripts, the main project licenses plus the repository license, a sorted
@@ -135,45 +169,9 @@ Check the OpenBSD channel, architecture, and dynamic libraries before
 installing. For -current, also compare the snapshot and library versions before
 upgrading. Review `licenses.txt` and the main license texts before
 redistribution. Source archive paths, download caches, SBOMs, and metadata are
-validated before release; see [packaging.md](docs/packaging.md) for an
-experimental `pkg_create` helper and its native-validation requirements.
-
-## Manual workflows
-
-Both workflows are manually triggered with `workflow_dispatch` only; they have
-no automatic `push`, `pull_request`, `schedule`, `workflow_run`, or other
-triggers. All external actions are pinned to full commit IDs and checkout
-steps disable credential persistence.
-
-- `Build private OpenBSD toolchain` builds, validates, and packages the
-  private toolchain for stable and current amd64 guests, then validates the
-  packaged archive in fresh guests.
-- `Build native OpenBSD binaries` first runs a preflight job with static
-  validation, script tests, and optional early tag validation, then prepares a
-  per-channel toolchain, restores it into each build guest's unprivileged
-  private prefix, validates it, and builds the four SimpleX variants without
-  installing `ghc` or `cabal-install` packages.
-
-The stable variants apply `syspatch`; current variants install a snapshot with
-`sysupgrade`. All jobs verify the kernel after reboot and build as an
-unprivileged user in the guest. Hosted workflows cover amd64 only; arm64 is
-supported by the scripts on an operator-provided OpenBSD arm64 host and is
-never validated by amd64 runs. The baseline manual runs at commit `26c6690`
-completed successfully for amd64 toolchain and native compilation; runtime
-functional, PostgreSQL migration, sandbox, reproducibility-comparison, and
-arm64 validation remain pending. See
-[native-validation.md](docs/native-validation.md) and
-[release.md](docs/release.md).
-
-The default workflow output is GitHub Actions artifacts named
-`simplex-openbsd-<channel>-<backend>`. To publish, dispatch
-`Build native OpenBSD binaries` manually on an existing tag and enable
-`publish`. The write-capable publish job validates checksums, strict archive
-member allowlists/types/modes, escaping symlinks, license copies, SBOMs,
-Cabal plans, backend metadata and linkage, commit pins, toolchain digests,
-download caches, and matching manifests across all variants. It also checks
-that the remote tag still points to the dispatched commit and that a release
-for the tag does not exist.
+validated before release. See [native packaging](docs/packaging.md),
+[validation](docs/native-validation.md) and the [manual workflow
+runbook](docs/release.md).
 
 ## Local validation and replay
 

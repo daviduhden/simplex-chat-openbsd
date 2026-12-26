@@ -34,3 +34,22 @@
 - Keep generated provenance honest: SBOMs and plans are static inventories, not
   legal reviews or native validation. Never report static checks, replay, or a
   previous baseline workflow run as validation of new changes.
+
+## Rolling distribution
+
+- Work on main only. Never create release branches. Read SKILLS.md and
+  distribute source, toolchain, compatibility, security, packaging, and
+  release reviews among multiple subagents. Integrate their work and
+  wait for every subagent to finish before starting another prompt.
+- Resolve both official master refs with Git and gh once per refresh.
+  Record full commits, dates, upstream Cabal versions, and SHA-256 hashes.
+  Freeze all pins throughout build and publication.
+- Compile only in manually dispatched GitHub Actions jobs or on authorized
+  OpenBSD hosts. Local checks are limited to static validation, source
+  verification, patch replay, and script tests without compilation.
+- Require native installation, backend, service, sandbox, privilege
+  separation, messaging, file transfer, restart, and removal tests for
+  every published target. Keep unverified targets out of releases.
+- Use annotated UTC YYYY-MM-DD tags with optional .N revisions on the
+  exact validated main commit. Never move a tag. Rebuild if UTC rolls over.
+  Verify draft downloads and checksums before making a release public.

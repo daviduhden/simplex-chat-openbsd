@@ -31,7 +31,7 @@ Still pending native validation for the current tree:
 
 ## Hosted amd64 workflow
 
-1. Dispatch `.github/workflows/toolchain.yml` on the reviewed tag and wait for
+1. Dispatch `.github/workflows/toolchain.yml` on main and wait for
    stable/current builds and fresh-guest validation to pass.
 2. Dispatch `.github/workflows/native-release.yml` with `publish=false`.
 3. Download all four artifacts (`simplex-openbsd-stable-sqlite`,

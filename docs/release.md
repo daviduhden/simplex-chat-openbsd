@@ -1,138 +1,62 @@
-# Release, versioning, and maintenance
+# Rolling release runbook
 
-This guide describes how maintainers update inputs, run the manual workflows,
-and publish a release. It does not add automatic triggers or interactive
-confirmation to CI.
+## Freeze the inputs
 
-## Upstream version policy
+Start on a clean, synchronized main checkout. Run `perl scripts/snapshot.pl
+--refresh` once. It compares Git and GitHub master refs, downloads by full
+commit, computes SHA-256, reads both Cabal files and checks the dependency
+declared by Chat. Save the reported UTC timestamps in the source reviews.
+If the MQ pins diverge, review both explicitly before editing the independent
+manifests. Check every submodule against the Git tree at the frozen SHA.
+Review Cabal constraints, index states, dependencies and security changes.
+Update .github/SECURITY.md and the manual links.
 
-`sources/versions.tsv` is the single version/configuration source for scripts:
-`simplex`, `ghc`, `ghc-bootstrap`, `cabal-install`, `openbsd-stable`, and
-`source-date-epoch`. The pinned SimpleX snapshots and their expected behavior
-are:
+Extract each archive into its own fresh temporary directory. Apply numbered
+Cabal revisions first. Review each patch, remove obsolete changes and
+regenerate remaining diffs with `diff -up`, a short rationale and an Index
+header. Replay both profiles and both backends as described in the README.
+A reversed patch, offset, fuzz or reject blocks release. Run
+`STRICT_TOOLS=1 sh scripts/check-static.sh`.
 
-- Stable tags exclude alpha, beta, release-candidate, and snapshot suffixes.
-  Check the upstream tag and the Cabal `version:` field; a GitHub prerelease
-  label alone is not enough to classify a final version.
-- Chat and standalone SimpleXMQ have independent pins and patch series. Chat's
-  vendored SimpleXMQ pin must match the Chat `cabal.project` declaration or the
-  reviewed replacement in `sources/chat.tsv`; standalone MQ has its own pin.
-- Before changing a pin, inspect upstream changes that may supersede local
-  patches, update the archive SHA-256 from the exact downloaded archive, and
-  replay both `sqlite` and `postgresql` profiles with zero fuzz and offset.
-- GHC 9.14.2 and cabal-install 3.16.1.0 are the compatibility baseline. Update
-  them only with a reviewed bootstrap plan, adapted patches, fresh toolchain
-  validation, and changed source digests. Do not update a single component in
-  isolation.
+## Build and validate
 
-As of December 23, 2026, upstream `simplex-chat` `master` declares
-`7.2.0.0` at `9e9761b8` (latest stable tag `v7.1.10` is older than the pinned
-Chat snapshot), while `simplexmq` `master` declares `7.2.0.1` at `9a6f7a6d`
-and its `v7.2.0` tag points at that same commit; the pinned standalone snapshot
-is `63690e6c`. The repository keeps the pinned reviewed snapshots until a full
-manifest and patch refresh is prepared and validated, because the newer
-upstream commits change patched lifecycle, sandbox, database, and test code and
-cannot be adopted without a zero-fuzz replay and native build validation. Do
-not invent hashes or port unpublished upstream changes without that replay.
+The first daily tag is YYYY-MM-DD and the package version is YYYYMMDD.
+Revision .1 maps to p1, .2 to p2 and so on. The source epoch comes from
+the newer upstream commit. Use `perl scripts/snapshot.pl --date` to
+recalculate only the UTC date and next unused revision after midnight or
+a tag collision. Commit and rebuild all affected artifacts. Never retarget
+an existing tag or reuse an abandoned draft's tag.
 
-## Change checklist
+Push main without force. Compare `git rev-parse HEAD` with
+`git ls-remote origin refs/heads/main`. Dispatch only from main.
 
-1. Read `AGENTS.md`, `CONTRIBUTING.md`, and the relevant guide under `docs/`.
-2. Update only the required records in `sources/*.tsv`; verify every SHA-256
-   from the downloaded archive and keep tab-separated three-column format.
-3. Refresh `sources/*.packages` and `sources/*.project` when dependencies or
-   backend flags change. Keep PostgreSQL overlay records out of SQLite lists.
-4. Update patches in `patches/` with concise technical preambles and relative
-   paths. Replay with `SOURCE_OFFLINE=1` against fresh trees for both backends.
-5. Update `sources/toolchain.tsv`, `sources/ghc.tsv`, `sources/cabal-install.tsv`,
-   `sources/bootstrap.tsv`, and `sources/cabal-install.openbsd.json` together
-   when toolchain inputs change.
-6. Update README, `.github/SECURITY.md`, manuals, and docs for user-visible or
-   compatibility changes; keep the root `LICENSE` and artifact allowlists in
-   sync.
-7. Run static validation and tests:
+```sh
+gh workflow run native-release.yml --ref main -f publish=false
+gh run list --workflow native-release.yml --limit 5
+gh run watch RUN_ID --exit-status
+gh run view RUN_ID --json headSha,conclusion,jobs
+gh run download RUN_ID --pattern 'simplex-openbsd-*' --dir out
+```
 
-   ```sh
-   sh scripts/check-static.sh
-   STRICT_TOOLS=1 sh scripts/check-static.sh
-   perl scripts/check-manifests.pl
-   perl tests/run-tests.pl
-   git diff --check
-   ```
+Replace RUN_ID with the returned run number. Each disposable amd64 guest
+builds against the matching private toolchain. Package tests are destructive
+and require a fresh VM with no production credentials, accounts or data.
+Never run them on a deployed system. Compare results with
+[native validation](native-validation.md). Diagnose failures using
+`gh run view RUN_ID --log-failed` and the complete job logs. Commit fixes
+to main and dispatch again. Never mix revisions or infer arm64 results.
 
-8. Replay source preparation offline with a cache whose entries are named by
-   SHA-256:
+## Publish
 
-   ```ksh
-   work=$(mktemp -d)
-   trap 'rm -rf -- "$work"' EXIT
-   SOURCE_OFFLINE=1 perl scripts/prepare-toolchain.pl \
-       "$work/toolchain" /path/to/cache stable amd64
-   SOURCE_OFFLINE=1 perl scripts/prepare-sources.pl chat "$work/chat" /path/to/cache sqlite
-   SOURCE_OFFLINE=1 perl scripts/prepare-sources.pl mq "$work/mq" /path/to/cache sqlite
-   SOURCE_OFFLINE=1 perl scripts/prepare-sources.pl chat "$work/chat-pg" /path/to/cache postgresql
-   SOURCE_OFFLINE=1 perl scripts/prepare-sources.pl mq "$work/mq-pg" /path/to/cache postgresql
-   ```
+Use the explicit `publish=true` input for a release build. It repeats
+the build and test matrix. Only the release job receives write access.
+It checks the source, runtime and package digests, the workflow identity,
+the UTC date and unused revision, then creates the annotated tag at the
+dispatched SHA. It verifies a new draft by downloading every asset before
+publication. If interrupted, inspect the draft and retained tag before
+selecting a new revision. Confirm the public URL and download hashes.
 
-9. Commit the reviewed change, create an existing tag, and dispatch the manual
-   workflows on that tag. Never dispatch publication without a tag that points
-   to the reviewed commit. Publication is an explicit separate input.
-
-## Recommended manual workflow order
-
-1. **Build private OpenBSD toolchain** (`.github/workflows/toolchain.yml`),
-   manual `workflow_dispatch`, channels `stable` and `current` on amd64. This
-   builds, validates, packages, and revalidates the toolchain in fresh guests.
-   It has read-only permissions and produces workflow artifacts.
-2. **Build native OpenBSD binaries** (`.github/workflows/native-release.yml`),
-   manual `workflow_dispatch` with `publish=false`. Preflight runs static
-   validation and script tests, then the matrix builds and packages all four
-   amd64 variants: stable/current x sqlite/postgresql. Inspect all artifacts,
-   logs, checksums, SBOMs, linkage reports, and source bundles before release.
-3. Run the native validation checklist in
-   [native-validation.md](native-validation.md) on disposable amd64 and
-   operator-provided arm64 guests, including PostgreSQL, sandbox, service, and
-   client/server functional checks.
-4. Only after those checks pass, dispatch `native-release.yml` on the same tag
-   with `publish=true`. The publish job verifies tag identity, checksums,
-   allowlists, licenses, SBOMs, plans, manifests, metadata, and linkage before
-   creating the release. A pre-existing release for the tag is refused.
-
-## Source bundle replay
-
-A published source tarball contains prepared `chat/` and `mq/` trees,
-`plans/`, original digest-addressed downloads under `downloads/`, Hackage
-tarballs and per-profile `SHA256SUMS` under `hackage/`, the pinned manifests
-and patch series, the scripts/tests/manuals/docs used for the build, and
-`build-info/` metadata (including the SBOM and license inventory). Verify the
-SHA-256 manifest from a trusted channel before extracting, compare
-`build-info/build-info.txt` with `sources/versions.tsv` and `sources/*.tsv`,
-and use `downloads/<sha256>` as a cache when replaying with
-`SOURCE_OFFLINE=1`. The source bundle is an input for reproduction and review;
-it does not replace independent native validation or legal license review.
-
-## Offline SimpleX build
-
-`SIMPLEX_OFFLINE=1` requires a prepopulated Cabal directory supplied through
-`SIMPLEX_CABAL_CACHE` (an absolute directory containing the Cabal index and
-store/packages cache used by Cabal's `--offline` resolution) and a
-digest-addressed source archive cache supplied through `SIMPLEX_SOURCE_CACHE`
-(or a repository `downloads/` directory). `build.pl` validates the cache,
-copies its digest-named archive files into the isolated build work tree,
-copies the Cabal directory into each profile's isolated `CABAL_DIR`, writes its
-fixed HTTPS/curl repository config, propagates `SOURCE_OFFLINE=1` to
-`prepare-sources.pl`, and invokes `cabal v2-build --offline`. A missing cache
-fails before any build starts. Without `SIMPLEX_OFFLINE=1`, Cabal resolves
-against the dated `index-state` and downloads over HTTPS; each artifact still
-records its resolved plan and downloaded package tarballs. `build-info.txt`
-records the `haskell-openbsd` commit alongside the SimpleX and toolchain pins,
-and the runtime bundle includes `LICENSE.haskell-openbsd` as well as the
-license inventory digest entry.
-
-## Rollback and recovery
-
-Keep the previous binaries, source bundle, configuration, offline CA keys, and
-database dump. Restore the matching database/state backup and previous binary
-if a migration or format change must be rolled back. Reinitializing a server
-changes its identity; removing configuration does not drop PostgreSQL schemas
-or databases. See [services.md](services.md) for backup and uninstall steps.
+Rebuild a historical snapshot in a detached checkout of its verified tag
+on an authorized host. Use the archived sources, matching package repository,
+base system, private toolchain and Cabal cache. Do not refresh master or
+change versions.tsv. See [reproducibility](reproducibility.md) for limitations.

@@ -93,7 +93,7 @@ patch, and applies numbered Hackage revisions before patch replay.
   unprivileged `simplexbuild` account, while services run as separate service
   accounts.
 - Release publication is the only write-capable workflow job and requires an
-  explicit `publish` dispatch input on an existing tag. All repository-authored
+  explicit `publish` dispatch input on main. All repository-authored
   workflows use `workflow_dispatch` only.
 - The server `start` paths are sandboxed with typed `pledge(2)` and `unveil(2)`
   bindings from the pinned `haskell-openbsd` package; administrative commands

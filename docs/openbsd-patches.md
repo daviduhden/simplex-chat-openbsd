@@ -52,8 +52,7 @@ workflows before release.
 
 ## SimpleX patch series
 
-SimpleX snapshots are pinned at Chat `0777fb0d` (with its upstream-declared
-vendored SimpleXMQ `ab2e289d`) and standalone SimpleXMQ `63690e6c`.
+See [Chat](chat-update.md) and [MQ](mq-update.md) for the frozen inputs.
 `scripts/check-manifests.pl` verifies that the vendored and standalone MQ
 series differ only in `patch-simplexmq_cabal` hunk line offsets, that the only
 extra standalone file is `patch-cabal_project`, and rejects content drift or
