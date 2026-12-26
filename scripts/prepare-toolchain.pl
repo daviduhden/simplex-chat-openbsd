@@ -47,7 +47,7 @@ my %versions;
     }
     close $vf or die "close sources/versions.tsv: $!\n";
 }
-for my $key (qw(simplex ghc ghc-bootstrap cabal-install openbsd-stable source-date-epoch)) {
+for my $key (qw(chat mq package ghc ghc-bootstrap cabal-install openbsd-stable source-date-epoch)) {
     die "Missing $key in sources/versions.tsv\n"
       unless defined $versions{$key};
 }

@@ -27,9 +27,11 @@ if [ -n "${SIMPLEX_BIN_DIR:-}" ]; then
     for program in simplex-chat smp-server xftp-server; do
         [ -x "$binary_dir/$program" ] ||
             die "Missing SimpleX binary: $binary_dir/$program"
+        expected=$MQ_VERSION
+        if [ "$program" = simplex-chat ]; then expected=$CHAT_VERSION; fi
         version=$("$binary_dir/$program" --version 2>&1)
         printf '%s\n' "$version" |
-            grep -Eq "(^|[^0-9.])$(printf '%s' "$SIMPLEX_VERSION" | sed 's/\./\\./g')([^0-9.]|$)" ||
+            grep -Eq "(^|[^0-9.])$(printf '%s' "$expected" | sed 's/\./\\./g')([^0-9.]|$)" ||
             die "Unexpected version for $program: $version"
         "$binary_dir/$program" --help >/dev/null
         ldd_output=$(ldd "$binary_dir/$program") ||

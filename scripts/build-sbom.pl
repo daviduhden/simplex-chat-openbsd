@@ -48,7 +48,7 @@ for my $line ( split /\n/, read_all('sources/versions.tsv') ) {
     die "Duplicate sources/versions.tsv key: $key\n" if exists $versions{$key};
     $versions{$key} = $value;
 }
-for my $key (qw(simplex ghc cabal-install source-date-epoch)) {
+for my $key (qw(chat mq package ghc cabal-install source-date-epoch)) {
     die "Missing $key in sources/versions.tsv\n" unless defined $versions{$key};
 }
 my $epoch = $ENV{SOURCE_DATE_EPOCH} // $versions{'source-date-epoch'};
@@ -171,7 +171,7 @@ my $document = {
             type        => 'application',
             'bom-ref'   => "variant:$label",
             name        => 'simplex-chat-openbsd',
-            version     => $versions{simplex},
+            version     => $versions{package},
             properties  => [
                 { name => 'simplex:storage-backend', value => $backend },
                 { name => 'simplex:artifact', value => $label },

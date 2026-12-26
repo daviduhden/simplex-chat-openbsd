@@ -5,8 +5,8 @@
 Security fixes are developed against the current `main` branch and the source
 pins recorded in `sources/versions.tsv`, `sources/chat.tsv`, `sources/mq.tsv`,
 `sources/postgresql.tsv`, `sources/ghc.tsv`, `sources/cabal-install.tsv`,
-`sources/bootstrap.tsv`, and `sources/toolchain.tsv`. The current version is
-`7.2.0.0` for SimpleX Chat and SimpleXMQ (see `sources/versions.tsv`).
+`sources/bootstrap.tsv`, and `sources/toolchain.tsv`. The current versions are
+`7.2.0.1` for SimpleX Chat and `7.2.0.2` for SimpleXMQ (see `sources/versions.tsv`).
 
 Supported builds are the current `main` branch and tagged release builds
 produced by this repository's manual release workflow whose commit and source

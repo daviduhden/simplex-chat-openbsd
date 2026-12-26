@@ -28,7 +28,9 @@ version_value() {
 }
 
 # shellcheck disable=SC2034
-SIMPLEX_VERSION=$(version_value simplex) || exit 1
+CHAT_VERSION=$(version_value chat) || exit 1
+# shellcheck disable=SC2034
+MQ_VERSION=$(version_value mq) || exit 1
 GHC_VERSION=$(version_value ghc) || exit 1
 GHC_BOOTSTRAP_VERSION=$(version_value ghc-bootstrap) || exit 1
 CABAL_VERSION=$(version_value cabal-install) || exit 1

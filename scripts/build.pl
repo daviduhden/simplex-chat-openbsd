@@ -95,10 +95,10 @@ my %versions;
     }
     close $versions_file or die "close sources/versions.tsv: $!\n";
 }
-for my $key (qw(simplex ghc cabal-install openbsd-stable source-date-epoch)) {
+for my $key (qw(chat mq package ghc cabal-install openbsd-stable source-date-epoch)) {
     die "Missing $key in sources/versions.tsv\n" unless defined $versions{$key};
 }
-my $version             = $versions{simplex};
+my $version             = $versions{package};
 my $expected_ghc        = $versions{ghc};
 my $expected_cabal      = $versions{'cabal-install'};
 my $stable_release      = $versions{'openbsd-stable'};
@@ -450,8 +450,7 @@ for my $backend (@backends) {
         my $manifest = open_read("$tree/main/$package.cabal");
         my ($actual_version) = map { /^version:\s*(\S+)/i } <$manifest>;
 
-        # The version from the prepared upstream cabal file must match the
-        # version encoded in the artifact name and checked via exec --version.
+        my $version = $versions{$profile};
         die "Unexpected version of $package (expected $version)\n"
           unless defined $actual_version && $actual_version eq $version;
         run( 'cp', '-R', $tree, "$source/$profile" );
@@ -677,7 +676,12 @@ for my $backend (@backends) {
     write_file(
         "$metadata/build-info.txt",
         join( "\n",
-            "SimpleX: $version",
+            "Package: $version",
+            "Chat version: $versions{chat}",
+            "MQ version: $versions{mq}",
+            "Distribution commit: " . ($ENV{DIST_COMMIT} // 'unrecorded'),
+            "Workflow: " . ($ENV{DIST_RUN} // 'manual'),
+            "Build jobs: $jobs",
             "Storage backend: $backend",
             "Chat commit: $chat_commit",
             "Chat SimpleXMQ commit: $chat_mq_commit",

@@ -63,7 +63,8 @@ Kernel: $kernel_line
 GHC source SHA256: $ghc_sha
 cabal-install source SHA256: $cabal_hash
 cabal-install commit: $cabal_commit
-SimpleX version: $SIMPLEX_VERSION
+Chat version: $CHAT_VERSION
+MQ version: $MQ_VERSION
 EOF
 mv "$meta_tmp" "$metadata/build-info.txt"
 : >"$meta_tmp"

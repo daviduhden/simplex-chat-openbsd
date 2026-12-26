@@ -1,6 +1,8 @@
-simplex	7.2.0.0
+chat	7.2.0.1
+mq	7.2.0.2
+package	20261226
 ghc	9.14.2
 ghc-bootstrap	9.10.3
 cabal-install	3.16.1.0
 openbsd-stable	8.0
-source-date-epoch	1797292800
+source-date-epoch	1798305304

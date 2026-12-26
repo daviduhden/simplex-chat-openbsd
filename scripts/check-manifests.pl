@@ -31,7 +31,7 @@ for my $line ( read_lines('sources/versions.tsv') ) {
     die "Duplicate versions.tsv key: $1\n" if $seen_versions{$1}++;
     $versions{$1} = $2;
 }
-for my $key (qw(simplex ghc ghc-bootstrap cabal-install openbsd-stable source-date-epoch)) {
+for my $key (qw(chat mq package ghc ghc-bootstrap cabal-install openbsd-stable source-date-epoch)) {
     die "Missing versions.tsv key: $key\n" unless defined $versions{$key};
 }
 die "Invalid source-date-epoch in versions.tsv\n"
@@ -456,7 +456,11 @@ open my $security_fh, '<:raw', '.github/SECURITY.md'
   or die "open .github/SECURITY.md: $!\n";
 my $security = do { local $/; <$security_fh> // '' };
 close $security_fh or die "close .github/SECURITY.md: $!\n";
-die ".github/SECURITY.md does not reference SimpleX Chat/MQ version $versions{simplex}\n"
-  unless $security =~ /\b\Q$versions{simplex}\E\b/;
+for my $profile (qw(chat mq)) {
+    die "Missing $profile version in security policy\n"
+      unless $security =~ /\b\Q$versions{$profile}\E\b/;
+}
+die "Invalid package version\n"
+  unless $versions{package} =~ /\A[0-9]{8}(?:p[1-9][0-9]*)?\z/;
 
 print "Manifest and repository consistency checks passed.\n";
