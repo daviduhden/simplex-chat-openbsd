@@ -43,8 +43,8 @@ The other three MQ submodule pins are unchanged.
   retain joinable tasks, orderly store cleanup and event ordering.
   The schema patch only adjusts SQLite dump formatting.
 - Test patches retain explicit synchronization, store cleanup, timeout
-  handling and query plan checks. The interactive broadcast bot example
-  stays disabled in the noninteractive suite.
+  handling and query plan checks. The test project exercises the broadcast bot
+  and the SQLite store service schema dump on OpenBSD.
 
 This source comparison cannot establish native interoperability. Exercise
 both database variants with local SMP and XFTP services before distribution.

@@ -53,3 +53,17 @@
 - Use annotated UTC YYYY-MM-DD tags with optional .N revisions on the
   exact validated main commit. Never move a tag. Rebuild if UTC rolls over.
   Verify draft downloads and checksums before making a release public.
+
+## Mandatory release validation
+
+- Keep all applicable upstream and local tests in manual CI. Inventory
+  suites and exclusions in docs/test-inventory.md. Fix root causes.
+  Never reduce coverage or relax confinement to pass a test.
+- Validate both channels and backends on amd64 first. Require complete
+  reports for this commit and run before starting any arm64 guest.
+  Require the same four arm64 results before publishing any binaries.
+  Identify emulation explicitly. Missing, skipped, pending, canceled,
+  empty or inconsistent mandatory results block the next phase.
+- Run native pledge, unveil, descriptor, IPC and privilege separation
+  regression tests on both architectures. Reject exec and error promises.
+  Keep private signing material out of all test and build guests.

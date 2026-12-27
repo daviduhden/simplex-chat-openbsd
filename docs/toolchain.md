@@ -14,16 +14,73 @@ are described in [openbsd-patches.md](openbsd-patches.md).
 
 ## Target matrix
 
-The scripts support OpenBSD 8.0-stable and OpenBSD-current on amd64 and arm64.
-`sources/versions.tsv` centralizes the stable release for scripts; the manual
-workflow base image and guest checks are covered by static validation so a
-release bump cannot leave them inconsistent.
-`scripts/toolchain-common.sh` rejects other systems, root execution, unknown
-architectures, unsupported channels, and mismatched `TOOLCHAIN_CHANNEL` or
-`TOOLCHAIN_ARCH` values. The hosted GitHub workflow runs amd64 only because the
-hosted OpenBSD VM action has not been verified for arm64; an arm64 operator
-must run the same scripts on an OpenBSD arm64 host. An amd64 validation result
-does not validate arm64.
+The hosted workflows start on amd64. The release workflow then targets arm64,
+which still needs native validation on both OpenBSD 8.0-stable and
+OpenBSD-current. `sources/versions.tsv` sets the stable release.
+`scripts/toolchain-common.sh` checks the kernel, rejects root execution,
+and requires any supplied `TOOLCHAIN_CHANNEL` and `TOOLCHAIN_ARCH` values
+to match the running system.
+
+## arm64 infrastructure review
+
+On December 27, 2026, the repository reported zero self-hosted runners
+through `gh api repos/daviduhden/simplex-chat-openbsd/actions/runners --jq .total_count`.
+No authorized OpenBSD arm64 host was identified. The following distinctions
+matter when selecting infrastructure.
+
+- GitHub offers [Linux arm64 runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+  such as `ubuntu-24.04-arm`. The [runner image team's KVM assessment](https://github.com/actions/runner-images/issues/14062#issuecomment-5352403358)
+  reports that hosted ARM runners do not expose nested KVM.
+- The [pinned VM action](https://github.com/vmactions/openbsd-vm/blob/f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3/README.md)
+  lists OpenBSD 8.0 with `arch: aarch64` and recommends an x86_64 host.
+  That QEMU configuration emulates the guest CPU. It cannot provide native
+  arm64 release evidence. A guest reporting `machine` as `arm64` alone
+  cannot establish how the host executed its instructions.
+- Use an authorized disposable OpenBSD arm64 machine. For a virtualized
+  target, record the ARM host architecture and verify hardware acceleration
+  before starting the build. Require the selected accelerator explicitly
+  and abort if it is unavailable. The hosted fallback uses QEMU and
+  explicitly labels emulation in the reports and release notes.
+
+### Package availability
+
+The official aarch64 package indexes listed these versions on December 27,
+2026. These are repository observations. Record the installed versions and
+shared libraries separately for every guest, especially on current.
+
+| Input | [8.0](https://cdn.openbsd.org/pub/OpenBSD/8.0/packages/aarch64/SHA256) | [Snapshots](https://cdn.openbsd.org/pub/OpenBSD/snapshots/packages/aarch64/SHA256) |
+| --- | --- | --- |
+| Bootstrap GHC | 9.10.3p0 | 9.10.3p0 |
+| GMP | 6.3.0p0 | 6.3.0p0 |
+| libffi | 3.8.0 | 3.8.3 |
+| libiconv | 1.19 | 1.19 |
+| SQLCipher | 4.19.0 | 4.21.0 |
+| PostgreSQL client and server | 18.6 | 18.7 |
+| zstd | 1.5.7p0 | 1.6.0 |
+
+Use the platform name from `machine` for toolchain metadata and archive
+names. Use the package architecture from `machine -a` for the packing list.
+For OpenBSD arm64 the expected values are `arm64` and `aarch64`.
+
+### Native acceptance checks
+
+1. On each channel, save `sysctl -n kern.version`, `machine`, `machine -a`
+   and `pkg_info -a`. Verify that the bootstrap package reports
+   `ghc --numeric-version` as `9.10.3`. Inspect `ghc --info` and
+   `ghc-pkg list --global` before using Hadrian's 9.10.3 plan.
+2. Build the private GHC and cabal-install from the reviewed inputs
+   below. The local Cabal and Cabal-syntax components both use 3.16.1.0.
+   Record the target, compiler settings, package database and linker
+   output. Check that the RTS and linker flags work on this architecture.
+3. Package the validated toolchain and restore it under a different
+   prefix on a clean system with the same architecture and channel.
+   Repeat `validate-toolchain.sh`, including the executable path and
+   offline GHC2024/C23 FFI tests. Require the application builds to
+   exercise Template Haskell and hsc2hs as well.
+4. Run both backends through the [native checks](native-validation.md).
+   Workflow artifact names include the architecture. `scripts/publish.pl`
+   checks arm64 metadata, package architecture and filenames.
+   Keep the package signing keys outside the build environment.
 
 ## Required OpenBSD packages
 
@@ -200,9 +257,11 @@ validate it, package it, and upload the archive as a read-only workflow
 artifact. The separate `validate-toolchain` matrix downloads that archive into
 a fresh OpenBSD guest, checks the SHA-256 manifest, restores it under a
 different private prefix path, and runs `validate-toolchain.sh`. No release job
-or write permission is present in that workflow. Hosted baseline runs at
-commit `26c6690` succeeded for stable and current amd64; changes after that
-commit require a new manual dispatch and fresh native validation.
+or write permission is present in that workflow.
+[Toolchain run 51489420527](https://github.com/daviduhden/simplex-chat-openbsd/actions/runs/51489420527)
+built and restored the amd64 toolchains for both channels at
+`a99f5a1510ca127176dff5548fef1fce2c9bc3ed`. That historical result
+applies only to those two targets and that commit.
 
 `.github/workflows/native-release.yml` first runs a read-only `preflight` job
 with static validation, script tests, and early tag validation, then a

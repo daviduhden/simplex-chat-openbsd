@@ -17,3 +17,15 @@ moving to another prompt.
    tag on the tested main commit only. Never create version branches.
    Verify all draft assets before publishing. Report pending tests and
    unavailable platforms separately.
+
+## Release gates
+
+Run every applicable suite from [the inventory](docs/test-inventory.md)
+in manual-only CI. Never compile or boot guests locally. Use parallel
+subagents for each task and wait for them before the next prompt.
+Correct regressions at their source without dropping tests or weakening
+protections. Require native sandbox and privsep tests with neither
+`exec` nor `error` in pledge policies. Require complete passing reports
+for stable and current with both backends on amd64 before starting
+arm64. Require both architectures on one main commit before creating
+a dated release tag. A missing suite or unexpected skip blocks release.
