@@ -1,6 +1,7 @@
 # Merge these settings into the file created by init.
 # Keep the generated paths, credentials and other required sections.
 # See services.md for PostgreSQL, access control and TLS configuration.
+# Review [AUTH] create_password before allowing uploads.
 [TRANSPORT]
 port = 8443
 
