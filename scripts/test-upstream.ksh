@@ -14,7 +14,10 @@ postgresql) set -- "$@" postgresql-client postgresql-server postgresql-contrib ;
 esac
 case "$suite" in
 openbsd) profile=mq ;;
-chat|mq) profile=$suite; set -- "$@" node sqlite3 sqlcipher zstd ;;
+chat | mq)
+    profile=$suite
+    set -- "$@" node sqlite3 sqlcipher zstd
+    ;;
 *) exit 2 ;;
 esac
 /bin/ksh scripts/toolchain-vm.ksh validate "$channel" "$arch"

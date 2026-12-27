@@ -5,7 +5,9 @@
 set -eu
 umask 077
 
-[ "$#" -eq 1 ] || { echo "Usage: $0 CHAT_MAIN" >&2; exit 1; }
+[ "$#" -eq 1 ] || {
+    echo "Usage: $0 CHAT_MAIN" >&2; exit 1
+}
 [ "$(uname -s)" = OpenBSD ] && [ "$(id -u)" -ne 0 ] || {
     echo 'Run as an unprivileged user on an authorized OpenBSD builder.' >&2
     exit 1
@@ -20,9 +22,11 @@ for path in dist node_modules build; do
 done
 [ -s package-lock.json ] && [ -s package.json ] || exit 1
 case ${SIMPLEX_OFFLINE:-0} in
-    0) ;;
-    1) export npm_config_offline=true ;;
-    *) echo "Invalid SIMPLEX_OFFLINE" >&2; exit 1 ;;
+0) ;;
+1) export npm_config_offline=true ;;
+*)
+    echo "Invalid SIMPLEX_OFFLINE" >&2; exit 1
+    ;;
 esac
 # Keep the original depth for the suite's repository-relative artwork
 # and recorded REST fixtures.

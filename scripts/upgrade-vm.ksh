@@ -20,35 +20,35 @@ sysctl -n kern.boottime >/root/.simplex-upgrade/boottime
 # it to finish before selecting a patch level or scheduling the reboot.
 waited=0
 while pgrep -U 0 -qxf '/bin/ksh .*reorder_kernel$'; do
-	[ "$waited" -lt 300 ] || {
-		echo "reorder_kernel did not finish within 300 seconds" >&2
-		exit 1
-	}
-	((waited += 2))
-	sleep 2
+    [ "$waited" -lt 300 ] || {
+        echo "reorder_kernel did not finish within 300 seconds" >&2
+        exit 1
+    }
+    ((waited += 2))
+    sleep 2
 done
 case "$1" in
 stable)
-	# syspatch status 2 means no patch is applicable; both 0 and 2 are success.
-	status=0
-	syspatch || status=$?
-	if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
-		echo "syspatch failed with status $status" >&2
-		exit 1
-	fi
-	;;
+    # syspatch status 2 means no patch is applicable; both 0 and 2 are success.
+    status=0
+    syspatch || status=$?
+    if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+        echo "syspatch failed with status $status" >&2
+        exit 1
+    fi
+    ;;
 current)
-	# -s selects snapshots and -n fetches/verifies the files and creates
-	# /bsd.upgrade without rebooting; the delayed reboot below triggers the
-	# one-shot upgrade on the next boot. Refuse to reboot without a verified
-	# upgrade kernel.
-	sysupgrade -s -n
-	if [ -L /bsd.upgrade ] || [ ! -f /bsd.upgrade ] || [ ! -s /bsd.upgrade ]; then
-		echo "sysupgrade did not create a regular non-empty /bsd.upgrade" >&2
-		exit 1
-	fi
-	;;
+    # -s selects snapshots and -n fetches/verifies the files and creates
+    # /bsd.upgrade without rebooting; the delayed reboot below triggers the
+    # one-shot upgrade on the next boot. Refuse to reboot without a verified
+    # upgrade kernel.
+    sysupgrade -s -n
+    if [ -L /bsd.upgrade ] || [ ! -f /bsd.upgrade ] || [ ! -s /bsd.upgrade ]; then
+        echo "sysupgrade did not create a regular non-empty /bsd.upgrade" >&2
+        exit 1
+    fi
+    ;;
 esac
 # Let the vmactions shell close its SSH session before rebooting.
 nohup ksh -c 'sleep 30; /sbin/reboot' \
-	</dev/null >/root/.simplex-upgrade/reboot.log 2>&1 &
+    </dev/null >/root/.simplex-upgrade/reboot.log 2>&1 &

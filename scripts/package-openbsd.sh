@@ -125,27 +125,39 @@ arch=${tail%%-*}
 backend=${tail#*-}
 case $release in
 [0-9]*.[0-9]*) ;;
-*) echo "Unsupported release in variant name: $release" >&2; exit 1 ;;
+*)
+    echo "Unsupported release in variant name: $release" >&2; exit 1
+    ;;
 esac
 case $channel in
 stable | current) ;;
-*) echo "Unsupported channel in variant name: $channel" >&2; exit 1 ;;
+*)
+    echo "Unsupported channel in variant name: $channel" >&2; exit 1
+    ;;
 esac
 case $arch in
 amd64 | arm64) ;;
-*) echo "Unsupported architecture in variant name: $arch" >&2; exit 1 ;;
+*)
+    echo "Unsupported architecture in variant name: $arch" >&2; exit 1
+    ;;
 esac
 case $backend in
 sqlite | postgresql) ;;
-*) echo "Unsupported backend in variant name: $backend" >&2; exit 1 ;;
+*)
+    echo "Unsupported backend in variant name: $backend" >&2; exit 1
+    ;;
 esac
 release_tag=$(printf '%s' "$release" | tr -d '.')
 case $release_tag in
-'' | *[!0-9]*) echo "Unsupported release tag: $release" >&2; exit 1 ;;
+'' | *[!0-9]*)
+    echo "Unsupported release tag: $release" >&2; exit 1
+    ;;
 esac
 pkgname="simplex-openbsd-${version}-obsd${release_tag}-${channel}-${arch}-${backend}"
 case $pkgname in
-*[!A-Za-z0-9._+-]* | *%) echo "Invalid package name: $pkgname" >&2; exit 1 ;;
+*[!A-Za-z0-9._+-]* | *%)
+    echo "Invalid package name: $pkgname" >&2; exit 1
+    ;;
 esac
 mkdir -p "$work/runtime" "$work/root/usr/local" "$work/root/etc"
 tar -xzf "$runtime" -C "$work/runtime"
@@ -208,7 +220,9 @@ while IFS= read -r library; do
         stem=$(printf '%s\n' "$provider" | sed 's/-[0-9].*$//')
         printf '@depend %s:%s-*:%s\n' "$path" "$stem" "$provider" >>"$work/dependencies"
         ;;
-    *) echo "Unexpected runtime library: $library" >&2; exit 1 ;;
+    *)
+        echo "Unexpected runtime library: $library" >&2; exit 1
+        ;;
     esac
     basename "$library" | sed -E 's/^lib(.*)[.]so[.]([0-9]+[.][0-9]+)$/@wantlib \1.\2/' >>"$work/dependencies"
 done <"$work/libraries"
@@ -260,9 +274,9 @@ lock_owned=1
 }
 [ ! -e "$output/$pkgname.tgz.sha256" ] &&
     [ ! -L "$output/$pkgname.tgz.sha256" ] || {
-    echo "Output checksum manifest already exists: $output/$pkgname.tgz.sha256" >&2
-    exit 1
-}
+        echo "Output checksum manifest already exists: $output/$pkgname.tgz.sha256" >&2
+        exit 1
+    }
 pkgdir=$(mktemp -d "$output/.$pkgname.stage.XXXXXX") || {
     echo "Cannot create package staging directory in $output" >&2
     exit 1

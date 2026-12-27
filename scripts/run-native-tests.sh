@@ -43,10 +43,10 @@ if [ -n "${SIMPLEX_BIN_DIR:-}" ]; then
     [ "$status" -ne 0 ] ||
         die "xftp-server accepted an invalid private file worker descriptor"
     case $status in
-    124|137|143)
+    124 | 137 | 143)
         die "xftp-server timed out on invalid private file worker descriptor"
         ;;
-    126|127)
+    126 | 127)
         die "xftp-server could not be executed for private file worker validation (status $status)"
         ;;
     1) ;;

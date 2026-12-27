@@ -8,7 +8,7 @@ umask 077
 private=$(mktemp -d "${RUNNER_TEMP:?}/signify.XXXXXXXX")
 trap 'rm -f "$private/simplex-openbsd-pkg.sec" "$private/signed.tgz"; rmdir "$private"' EXIT
 trap 'exit 1' HUP INT TERM
-printf '%s\n' "$SIGNIFY_PACKAGE_KEY" > "$private/simplex-openbsd-pkg.sec"
+printf '%s\n' "$SIGNIFY_PACKAGE_KEY" >"$private/simplex-openbsd-pkg.sec"
 unset SIGNIFY_PACKAGE_KEY
 # OpenBSD pkg_sign's signify2 format embeds the signature in gzip.
 signify-openbsd -zSn -s "$private/simplex-openbsd-pkg.sec" -m "$1" -x "$private/signed.tgz"
@@ -17,5 +17,5 @@ chmod 644 "$private/signed.tgz"
 mv "$private/signed.tgz" "$1"
 cd "$(dirname "$1")"
 name=$(basename "$1")
-sha256sum --tag "$name" > "$name.sha256"
+sha256sum --tag "$name" >"$name.sha256"
 chmod 644 "$name.sha256"
