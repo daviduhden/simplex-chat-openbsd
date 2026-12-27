@@ -23,7 +23,7 @@ my ( $tree, $cache, $channel, $arch ) = @ARGV;
 die "Usage: $0 NEW_TREE CACHE stable|current amd64|arm64\n"
   unless @ARGV == 4
   && $channel =~ /\A(?:stable|current)\z/
-  && $arch =~ /\A(?:amd64|arm64)\z/
+  && $arch    =~ /\A(?:amd64|arm64)\z/
   && length $tree
   && length $cache;
 $_ = File::Spec->rel2abs($_) for ( $tree, $cache );
@@ -40,14 +40,17 @@ my %versions;
         die "Invalid versions.tsv record\n"
           unless !@extra
           && defined $value
-          && $key =~ /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
+          && $key   =~ /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
           && $value =~ /\A[0-9][A-Za-z0-9._-]*\z/;
         die "Duplicate version key: $key\n" if exists $versions{$key};
         $versions{$key} = $value;
     }
     close $vf or die "close sources/versions.tsv: $!\n";
 }
-for my $key (qw(chat mq package ghc ghc-bootstrap cabal-install openbsd-stable source-date-epoch)) {
+for my $key (
+    qw(chat mq package ghc ghc-bootstrap cabal-install openbsd-stable source-date-epoch)
+  )
+{
     die "Missing $key in sources/versions.tsv\n"
       unless defined $versions{$key};
 }
@@ -112,19 +115,25 @@ sub read_manifest {
           && $digest =~ /\A[0-9a-f]{64}\z/;
         die "Duplicate destination in $relative: $target\n" if $seen{$target}++;
         my $valid_url =
-             $url =~ m{\Ahttps://codeload\.github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/tar\.gz/[0-9a-f]{40}\z}
-          || $url =~ m{\Ahttps://downloads\.haskell\.org/ghc/[0-9]+\.[0-9]+\.[0-9]+/ghc-[0-9.]+-(?:src|testsuite)\.tar\.xz\z}
-          || $url =~ m{\Ahttps://hackage\.haskell\.org/package/[A-Za-z0-9.-]+-[0-9][0-9.]*/(?:[A-Za-z0-9.-]+-[0-9][0-9.]*\.tar\.gz|revision/[0-9]+\.cabal)\z}
-          || $url =~ m{\Ahttps://hackage-content\.haskell\.org/package/[A-Za-z0-9.-]+-[0-9][0-9.]*\.tar\.gz\z};
+          $url =~
+m{\Ahttps://codeload\.github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/tar\.gz/[0-9a-f]{40}\z}
+          || $url =~
+m{\Ahttps://downloads\.haskell\.org/ghc/[0-9]+\.[0-9]+\.[0-9]+/ghc-[0-9.]+-(?:src|testsuite)\.tar\.xz\z}
+          || $url =~
+m{\Ahttps://hackage\.haskell\.org/package/[A-Za-z0-9.-]+-[0-9][0-9.]*/(?:[A-Za-z0-9.-]+-[0-9][0-9.]*\.tar\.gz|revision/[0-9]+\.cabal)\z}
+          || $url =~
+m{\Ahttps://hackage-content\.haskell\.org/package/[A-Za-z0-9.-]+-[0-9][0-9.]*\.tar\.gz\z};
         die "Invalid source URL in $relative: $url\n" unless $valid_url;
         push @records, [ $target, $digest, $url ];
     }
     return @records;
 }
 
-my @manifests =
-  ( read_manifest('sources/ghc.tsv'), read_manifest('sources/cabal-install.tsv'),
-    read_manifest('sources/bootstrap.tsv') );
+my @manifests = (
+    read_manifest('sources/ghc.tsv'),
+    read_manifest('sources/cabal-install.tsv'),
+    read_manifest('sources/bootstrap.tsv')
+);
 my %dest;
 for my $record (@manifests) {
     my ($target) = @$record;
@@ -137,7 +146,8 @@ die "Missing cabal-install source in sources/cabal-install.tsv\n"
   unless $dest{'cabal-install'};
 for my $target ( grep { /^hadrian\// || /^cabal-install\// } keys %dest ) {
     die "Invalid bootstrap destination: $target\n"
-      unless $target =~ m{\A(?:hadrian|cabal-install)/[A-Za-z0-9][A-Za-z0-9._+-]*\z}
+      unless $target =~
+      m{\A(?:hadrian|cabal-install)/[A-Za-z0-9][A-Za-z0-9._+-]*\z}
       && $target !~ m{/\.\.?/};
 }
 die "Missing OpenBSD cabal-install bootstrap plan\n"
@@ -152,17 +162,21 @@ while (<$toolchain>) {
       unless @fields == 7
       && $fields[0] =~ /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
       && $fields[1] =~ /\A[0-9][A-Za-z0-9._-]*\z/
-      && $fields[2] =~ /\A(?:[0-9a-f]{40}|[0-9a-f]{64}|openbsd-ports:[0-9a-f]{40}\/lang\/ghc)\z/
+      && $fields[2] =~
+      /\A(?:[0-9a-f]{40}|[0-9a-f]{64}|openbsd-ports:[0-9a-f]{40}\/lang\/ghc)\z/
       && $fields[3] =~ /\A[A-Za-z0-9.+-]+\z/
       && length $fields[4]
       && $fields[5] =~ /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
       && $fields[6] =~ /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/;
     die "Duplicate toolchain metadata record: $fields[0]\n"
-      if exists $toolchain_metadata{$fields[0]};
-    $toolchain_metadata{$fields[0]} = \@fields;
+      if exists $toolchain_metadata{ $fields[0] };
+    $toolchain_metadata{ $fields[0] } = \@fields;
 }
 close $toolchain or die "close sources/toolchain.tsv: $!\n";
-for my $key (qw(ghc cabal-install bootstrap-ghc openbsd-ports-stable openbsd-ports-current)) {
+for my $key (
+    qw(ghc cabal-install bootstrap-ghc openbsd-ports-stable openbsd-ports-current)
+  )
+{
     die "Missing $key in sources/toolchain.tsv\n"
       unless exists $toolchain_metadata{$key};
 }
@@ -174,14 +188,17 @@ die "toolchain.tsv cabal-install version disagrees with versions.tsv\n"
   unless $toolchain_metadata{'cabal-install'}[1] eq $versions{'cabal-install'};
 my ($cabal_commit) = $dest{'cabal-install'}[2] =~ m{/([0-9a-f]{40})\z};
 die "cabal-install source URL is not pinned to a commit\n"
-  unless defined $cabal_commit && $toolchain_metadata{'cabal-install'}[2] eq $cabal_commit;
+  unless defined $cabal_commit
+  && $toolchain_metadata{'cabal-install'}[2] eq $cabal_commit;
 die "toolchain.tsv bootstrap GHC version disagrees with versions.tsv\n"
   unless $toolchain_metadata{'bootstrap-ghc'}[1] eq $versions{'ghc-bootstrap'};
 die "toolchain.tsv OpenBSD release disagrees with versions.tsv\n"
-  unless $toolchain_metadata{'openbsd-ports-stable'}[1] eq $versions{'openbsd-stable'};
+  unless $toolchain_metadata{'openbsd-ports-stable'}[1] eq
+  $versions{'openbsd-stable'};
 
 my ( $unpack, $pending, $created, $complete );
 my $owner = $$;
+
 END {
     if ( defined $owner && $$ == $owner ) {
         local $?;
@@ -190,12 +207,14 @@ END {
         remove_tree( $tree,   { safe => 1 } ) if $created && !$complete;
     }
 }
-$SIG{$_} = sub { die "Interrupted\n" } for qw(HUP INT TERM);
+$SIG{$_} = sub { die "Interrupted\n" }
+  for qw(HUP INT TERM);
 my $unpack_parent = dirname($tree);
 make_path($unpack_parent) unless -d $unpack_parent;
 die "Cannot create unpack parent directory: $unpack_parent\n"
   unless -d $unpack_parent;
-open my $temp, '-|', 'mktemp', '-d', "$unpack_parent/.prepare-toolchain.XXXXXXXX"
+open my $temp, '-|', 'mktemp', '-d',
+  "$unpack_parent/.prepare-toolchain.XXXXXXXX"
   or die "mktemp: $!\n";
 my $directory = <$temp> // '';
 close $temp or die "mktemp -d failed\n";
@@ -231,7 +250,7 @@ sub decompress_archive {
     while (1) {
         my $count = read $pipe, $buffer, 65536;
         die "read from $tool for $url: $!\n" unless defined $count;
-        last unless $count;
+        last                                 unless $count;
         print {$out} $buffer or die "write $output: $!\n";
     }
     close $pipe or die "$tool failed for $url (status $?)\n";
@@ -264,7 +283,7 @@ sub validate_archive_paths {
     }
     die "Unexpected archive layout: $url\n" unless keys %roots == 1;
 
-    my $verbose = capture( 'tar', '-tvf', $archive );
+    my $verbose  = capture( 'tar', '-tvf', $archive );
     my @metadata = split /\n/, $verbose;
     die "Cannot parse archive metadata: $url\n" unless @metadata == @members;
     for my $index ( 0 .. $#members ) {
@@ -287,6 +306,7 @@ sub validate_archive_paths {
             $name =~ s{\A(?:\./)+}{};
             my @parts = split m{/}, $name;
             pop @parts;
+
             for my $part ( split m{/}, $target ) {
                 next if $part eq '' || $part eq '.';
                 die "Escaping symlink in $url: $members[$index] -> $target\n"
@@ -303,8 +323,8 @@ sub validate_archive_paths {
         if ( $type eq 'h' ) {
             my $marker =
                 $line =~ / link to / ? ' link to '
-              : $line =~ / -> /    ? ' -> '
-              :                      '';
+              : $line =~ / -> /      ? ' -> '
+              :                        '';
             die "Cannot parse hardlink target in $url: $members[$index]\n"
               unless length $marker;
             my $arrow = rindex( $line, $marker );
@@ -416,7 +436,10 @@ for my $record (@manifests) {
     copy( $archive, $private ) or die "copy $archive: $!\n";
     verify_hash( $private, $digest );
 
-    if ( $target eq 'ghc' || $target eq 'ghc-testsuite' || $target eq 'cabal-install' ) {
+    if (   $target eq 'ghc'
+        || $target eq 'ghc-testsuite'
+        || $target eq 'cabal-install' )
+    {
         my $raw = "$unpack/archive.tar";
         decompress_archive( $private, $raw, $url );
         validate_archive_paths( $raw, $url );
@@ -430,6 +453,7 @@ for my $record (@manifests) {
         my $root = "$extract/$roots[0]";
         die "Unexpected archive root: $url\n" unless -d $root && !-l $root;
         validate_tree( $root, $url );
+
         if ( $target eq 'ghc' ) {
             run( 'mv', $root, "$tree/ghc" );
         }
@@ -444,14 +468,14 @@ for my $record (@manifests) {
               unless -d "$root/testsuite" && !-l "$root/testsuite";
             run( 'mv', "$root/testsuite", "$tree/ghc/testsuite" );
         }
-        remove_tree($extract, { safe => 1 });
+        remove_tree( $extract, { safe => 1 } );
     }
     elsif ( $target =~ m{\A(hadrian|cabal-install)/([^/]+)\z} ) {
         my ( $consumer, $filename ) = ( $1, $2 );
         my $base =
-            $consumer eq 'hadrian' ? "$tree/ghc"
+            $consumer eq 'hadrian'       ? "$tree/ghc"
           : $consumer eq 'cabal-install' ? "$tree/cabal-install"
-          : die "Unexpected bootstrap consumer: $consumer\n";
+          :   die "Unexpected bootstrap consumer: $consumer\n";
         make_path("$base/_build/tarballs");
         if ( $filename =~ /\.tar\.gz\z/ ) {
             my $raw = "$unpack/archive.tar";
@@ -475,13 +499,16 @@ for my $record (@manifests) {
 # Never rewrite the staged bootstrap archives or Cabal revisions: their exact
 # bytes are checked against the bootstrap plans.
 run(
-    'find',  $tree, '-path', '*/_build/tarballs', '-prune', '-o',
-    '-type', 'f',    '(',  '-name',
-    '*.hs',    '-o', '-name', '*.hsc',    '-o', '-name',
-    '*.cabal', '-o', '-name', '*.project', '-o', '-name',
-    '*.sql',   '-o', '-name', '*.h',      '-o', '-name',
-    '*.c',     '-o', '-name', '*.py',     '-o', '-name',
-    '*.T',     ')',  '-exec', 'dos2unix', '-q', '{}',
+    'find',    $tree,      '-path', '*/_build/tarballs',
+    '-prune',  '-o',       '-type', 'f',
+    '(',       '-name',    '*.hs',  '-o',
+    '-name',   '*.hsc',    '-o',    '-name',
+    '*.cabal', '-o',       '-name', '*.project',
+    '-o',      '-name',    '*.sql', '-o',
+    '-name',   '*.h',      '-o',    '-name',
+    '*.c',     '-o',       '-name', '*.py',
+    '-o',      '-name',    '*.T',   ')',
+    '-exec',   'dos2unix', '-q',    '{}',
     '+'
 );
 
@@ -514,7 +541,8 @@ for my $component (qw(ghc cabal-install)) {
             my $log     = read_all($output);
             my $applied = close $output;
             print $log;
-            die "Patch failed or applied with an offset: $component/$group/$name\n"
+            die
+"Patch failed or applied with an offset: $component/$group/$name\n"
               unless PatchResult::is_exact( $applied, $log );
         }
     }
@@ -522,9 +550,10 @@ for my $component (qw(ghc cabal-install)) {
 
 # Install the adapted OpenBSD cabal-install bootstrap plan; it is a static
 # configuration input derived from the OpenBSD devel/cabal-install port.
-copy( "$project/sources/cabal-install.openbsd.json",
-    "$tree/cabal-install/bootstrap/openbsd.json" )
-  or die "copy cabal-install bootstrap plan: $!\n";
+copy(
+    "$project/sources/cabal-install.openbsd.json",
+    "$tree/cabal-install/bootstrap/openbsd.json"
+) or die "copy cabal-install bootstrap plan: $!\n";
 
 # Verify that the bootstrap manifest contains exactly the Hackage tarballs
 # and Cabal revisions required by the two pinned bootstrap plans, with matching
@@ -537,13 +566,16 @@ for my $record (@manifests) {
       if $target =~ m{\A(?:hadrian|cabal-install)/};
 }
 my $json = JSON::PP->new;
-(my $bootstrap_plan = $versions{'ghc-bootstrap'}) =~ s/\./_/g;
+( my $bootstrap_plan = $versions{'ghc-bootstrap'} ) =~ s/\./_/g;
 $bootstrap_plan = "plan-bootstrap-$bootstrap_plan.json";
 die "Invalid GHC bootstrap plan name: $bootstrap_plan\n"
   unless $bootstrap_plan =~ /\Aplan-bootstrap-[0-9_]+\.json\z/;
 for my $plan (
-    [ 'ghc',            'hadrian',       "$tree/ghc/hadrian/bootstrap/$bootstrap_plan" ],
-    [ 'cabal-install',  'cabal-install', "$tree/cabal-install/bootstrap/openbsd.json" ]
+    [ 'ghc', 'hadrian', "$tree/ghc/hadrian/bootstrap/$bootstrap_plan" ],
+    [
+        'cabal-install', 'cabal-install',
+        "$tree/cabal-install/bootstrap/openbsd.json"
+    ]
   )
 {
     my ( $label, $prefix, $path ) = @$plan;
@@ -553,8 +585,8 @@ for my $plan (
     my %expected;
     my %local_cabal = (
         ghc => {
-            hadrian        => 'hadrian/hadrian.cabal',
-            'ghc-platform' => 'libraries/ghc-platform/ghc-platform.cabal',
+            hadrian         => 'hadrian/hadrian.cabal',
+            'ghc-platform'  => 'libraries/ghc-platform/ghc-platform.cabal',
             'ghc-toolchain' => 'utils/ghc-toolchain/ghc-toolchain.cabal',
         },
         'cabal-install' => {
@@ -595,7 +627,8 @@ for my $plan (
               unless $component =~ /\A(?:lib|exe):[A-Za-z0-9_.-]+\z/;
             die "Invalid local bootstrap flags in $path\n"
               unless ref( $dependency->{flags} // [] ) eq 'ARRAY'
-              && !grep { !defined $_ || ref $_ || $_ !~ /\A[+-]?[A-Za-z0-9_.-]+\z/ }
+              && !
+              grep { !defined $_ || ref $_ || $_ !~ /\A[+-]?[A-Za-z0-9_.-]+\z/ }
               @{ $dependency->{flags} || [] };
             my $cabal_path = "$tree/$label/" . $local_cabal{$label}{$package};
             open my $cabal_file, '<:raw', $cabal_path
@@ -606,7 +639,8 @@ for my $plan (
               unless defined $cabal_version && $cabal_version eq $version;
         }
         else {
-            die "Unsupported bootstrap source '$source' for $package in $path\n";
+            die
+              "Unsupported bootstrap source '$source' for $package in $path\n";
         }
     }
     for my $target ( sort keys %expected ) {

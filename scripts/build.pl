@@ -88,28 +88,33 @@ my %versions;
         die "Invalid sources/versions.tsv record\n"
           unless !@extra
           && defined $value
-          && $key =~ /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
+          && $key   =~ /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
           && $value =~ /\A[0-9][A-Za-z0-9._-]*\z/;
         die "Duplicate version key: $key\n" if exists $versions{$key};
         $versions{$key} = $value;
     }
     close $versions_file or die "close sources/versions.tsv: $!\n";
 }
-for my $key (qw(chat mq package ghc cabal-install openbsd-stable source-date-epoch)) {
+for my $key (
+    qw(chat mq package ghc cabal-install openbsd-stable source-date-epoch))
+{
     die "Missing $key in sources/versions.tsv\n" unless defined $versions{$key};
 }
-my $version             = $versions{package};
-my $expected_ghc        = $versions{ghc};
-my $expected_cabal      = $versions{'cabal-install'};
-my $stable_release      = $versions{'openbsd-stable'};
-my $source_date_epoch   = $ENV{SOURCE_DATE_EPOCH} // $versions{'source-date-epoch'};
+my $version           = $versions{package};
+my $expected_ghc      = $versions{ghc};
+my $expected_cabal    = $versions{'cabal-install'};
+my $stable_release    = $versions{'openbsd-stable'};
+my $source_date_epoch = $ENV{SOURCE_DATE_EPOCH}
+  // $versions{'source-date-epoch'};
 die "SOURCE_DATE_EPOCH must be a non-negative decimal integer\n"
   unless $source_date_epoch =~ /\A[0-9]+\z/ && $source_date_epoch <= 2147483647;
-my $offline_build       = $ENV{SIMPLEX_OFFLINE} // 0;
+my $offline_build = $ENV{SIMPLEX_OFFLINE} // 0;
 die "SIMPLEX_OFFLINE must be 0 or 1\n" unless $offline_build =~ /\A[01]\z/;
 my $cabal_cache = $ENV{SIMPLEX_CABAL_CACHE};
+
 if ($offline_build) {
-    die "SIMPLEX_OFFLINE=1 requires SIMPLEX_CABAL_CACHE to name a prepopulated Cabal directory\n"
+    die
+"SIMPLEX_OFFLINE=1 requires SIMPLEX_CABAL_CACHE to name a prepopulated Cabal directory\n"
       unless defined $cabal_cache && length $cabal_cache;
     die "SIMPLEX_CABAL_CACHE must not be a symbolic link: $cabal_cache\n"
       if -l $cabal_cache;
@@ -120,10 +125,11 @@ if ($offline_build) {
 }
 my $source_cache = $ENV{SIMPLEX_SOURCE_CACHE};
 if ($offline_build) {
-    if (!defined $source_cache || !length $source_cache) {
+    if ( !defined $source_cache || !length $source_cache ) {
         $source_cache = "$project/downloads" if -d "$project/downloads";
     }
-    die "SIMPLEX_OFFLINE=1 requires SIMPLEX_SOURCE_CACHE to name a prepopulated source-archive directory\n"
+    die
+"SIMPLEX_OFFLINE=1 requires SIMPLEX_SOURCE_CACHE to name a prepopulated source-archive directory\n"
       unless defined $source_cache && length $source_cache;
     die "SIMPLEX_SOURCE_CACHE must not be a symbolic link: $source_cache\n"
       if -l $source_cache;
@@ -174,24 +180,29 @@ for my $tool (qw(ghc cabal pkg-config dos2unix curl ftp gtar)) {
 # from OpenBSD packages or any other installation. Verify both the resolved
 # executable directory and the exact versions.
 my $toolchain_bin = abs_path("$toolchain_prefix/bin")
-  // die "Cannot resolve private toolchain bin directory: $toolchain_prefix/bin\n";
+  // die
+  "Cannot resolve private toolchain bin directory: $toolchain_prefix/bin\n";
 for my $tool (qw(ghc cabal)) {
     my $found = abs_path( find_tool($tool) )
       // die "Cannot resolve $tool executable\n";
-    die "Tool $tool is not from the private toolchain prefix ($toolchain_bin): $found\n"
+    die
+"Tool $tool is not from the private toolchain prefix ($toolchain_bin): $found\n"
       unless dirname($found) eq $toolchain_bin;
 }
 my $toolchain_ghc_version = capture( 'ghc', '--numeric-version' );
-die "Private toolchain GHC $expected_ghc is required, found $toolchain_ghc_version\n"
+die
+"Private toolchain GHC $expected_ghc is required, found $toolchain_ghc_version\n"
   unless $toolchain_ghc_version eq $expected_ghc;
 my $toolchain_cabal_version = capture( 'cabal', '--numeric-version' );
-die "Private toolchain cabal-install $expected_cabal is required, found $toolchain_cabal_version\n"
+die
+"Private toolchain cabal-install $expected_cabal is required, found $toolchain_cabal_version\n"
   unless $toolchain_cabal_version eq $expected_cabal;
 my $toolchain_libdir = abs_path( capture( 'ghc', '--print-libdir' ) // '' )
   // die "Cannot resolve the private GHC library directory\n";
 my $toolchain_prefix_real = abs_path($toolchain_prefix)
   // die "Cannot resolve private toolchain prefix: $toolchain_prefix\n";
-die "GHC library directory is outside the private toolchain prefix: $toolchain_libdir\n"
+die
+"GHC library directory is outside the private toolchain prefix: $toolchain_libdir\n"
   unless index( $toolchain_libdir . '/', $toolchain_prefix_real . '/' ) == 0;
 
 # PostgreSQL builds link the libpq from the official postgresql-client package
@@ -208,16 +219,18 @@ $output = abs_path($output) // die "Cannot resolve output directory: $output\n";
 # Enforce the storage-backend linkage contract before packaging binaries.
 sub assert_backend_linkage {
     my ( $program, $linkage, $backend ) = @_;
-    my $has_libpq      = $linkage =~ /\blibpq\b/i;
-    my $has_sqlcipher  = $linkage =~ /\blibsqlcipher\b/i;
+    my $has_libpq     = $linkage =~ /\blibpq\b/i;
+    my $has_sqlcipher = $linkage =~ /\blibsqlcipher\b/i;
     if ( $program eq 'simplex-chat' ) {
         if ( $backend eq 'sqlite' ) {
             die "$program in the SQLite variant must link SQLCipher\n"
               unless $has_sqlcipher;
-            die "$program in the SQLite variant must not link libpq\n" if $has_libpq;
+            die "$program in the SQLite variant must not link libpq\n"
+              if $has_libpq;
         }
         else {
-            die "$program in the PostgreSQL variant must link libpq\n" unless $has_libpq;
+            die "$program in the PostgreSQL variant must link libpq\n"
+              unless $has_libpq;
             die "$program in the PostgreSQL variant must not link SQLCipher\n"
               if $has_sqlcipher;
         }
@@ -225,10 +238,12 @@ sub assert_backend_linkage {
     else {
         die "$program must link SQLCipher\n" unless $has_sqlcipher;
         if ( $backend eq 'sqlite' ) {
-            die "$program in the SQLite variant must not link libpq\n" if $has_libpq;
+            die "$program in the SQLite variant must not link libpq\n"
+              if $has_libpq;
         }
         else {
-            die "$program in the PostgreSQL variant must link libpq\n" unless $has_libpq;
+            die "$program in the PostgreSQL variant must link libpq\n"
+              unless $has_libpq;
         }
     }
 }
@@ -346,7 +361,6 @@ sub source_digest {
     die "Missing $profile/$target in sources/$profile.tsv\n";
 }
 
-
 # Track temporary trees and output lock directories so die() and signals still
 # clean up partially built variants. Helper children exit with POSIX::_exit so
 # they do not run END and remove the parent's work tree.
@@ -363,6 +377,7 @@ END {
 }
 $SIG{$_} = sub { die "Interrupted\n" }
   for qw(HUP INT TERM);
+
 sub file_digest {
     my ($path) = @_;
     return Digest::SHA->new(256)->addfile( open_read($path) )->hexdigest;
@@ -468,13 +483,11 @@ for my $backend (@backends) {
         # The private cabal-install is built without a TLS-capable built-in
         # transport. Pin the secure Hackage repository and select the OpenBSD
         # curl package explicitly so index and tarball downloads use HTTPS.
-        write_file(
-            "$ENV{CABAL_DIR}/config",
-            "-- Isolated SimpleX build configuration.\n"
+        write_file( "$ENV{CABAL_DIR}/config",
+                "-- Isolated SimpleX build configuration.\n"
               . "repository hackage.haskell.org\n"
               . "  url: https://hackage.haskell.org/\n"
-              . "http-transport: curl\n"
-        );
+              . "http-transport: curl\n" );
         chdir "$tree/main" or die "chdir $tree/main: $!\n";
         if ($offline_build) {
             run( 'cabal', 'v2-build', '--offline', "-j$jobs",
@@ -540,9 +553,9 @@ for my $backend (@backends) {
                 exec {$binary} $binary, '--version' or POSIX::_exit(127);
             }
             my $reported = do { local $/; <$stream> // '' };
-            my $closed = close $stream;
-            my $status = $?;
-            my $stderr = '';
+            my $closed   = close $stream;
+            my $status   = $?;
+            my $stderr   = '';
             if ( -f $version_stderr ) {
                 open my $err, '<:raw', $version_stderr
                   or die "open $version_stderr: $!\n";
@@ -555,7 +568,8 @@ for my $backend (@backends) {
             die "Unexpected version reported by $program: $reported $stderr\n"
               unless $reported =~ /(?<![0-9.])\Q$version\E(?![0-9.])/;
             die "Missing verified MQ commit in $program version report\n"
-              if $profile eq 'mq' && index($reported, source_pin('mq', 'main')) < 0;
+              if $profile eq 'mq'
+              && index( $reported, source_pin( 'mq', 'main' ) ) < 0;
             write_file( "$metadata/$program.version",
                 $reported =~ /\n\z/ ? $reported : "$reported\n" );
         }
@@ -591,17 +605,20 @@ for my $backend (@backends) {
                           unless $file =~ /\.tar\.gz\z/ && $file !~ /index/;
                         my $dest = "$source/hackage/$profile/$file";
                         copy( $_, $dest ) or die "copy $_: $!\n";
-                        my $digest = Digest::SHA->new(256)
-                          ->addfile( open_read($dest) )->hexdigest;
+                        my $digest =
+                          Digest::SHA->new(256)
+                          ->addfile( open_read($dest) )
+                          ->hexdigest;
                         push @hackage, "$digest  $file\n";
                     }
                 },
                 $packages
             );
         }
-        write_file( "$source/hackage/$profile/SHA256SUMS", join '', sort @hackage );
-        $hackage_manifests{$profile} = file_digest(
-            "$source/hackage/$profile/SHA256SUMS" );
+        write_file( "$source/hackage/$profile/SHA256SUMS",
+            join '', sort @hackage );
+        $hackage_manifests{$profile} =
+          file_digest("$source/hackage/$profile/SHA256SUMS");
         chdir $cwd or die "chdir $cwd: $!\n";
 
         # Drop per-profile work and store trees before preparing the next
@@ -610,11 +627,11 @@ for my $backend (@backends) {
         remove_tree("$work/cabal-$profile-$backend");
     }
 
-    if ($ENV{DIST_RUN}) {
-        local $ENV{SIMPLEX_BIN_DIR} = "$runtime/bin";
+    if ( $ENV{DIST_RUN} ) {
+        local $ENV{SIMPLEX_BIN_DIR}   = "$runtime/bin";
         local $ENV{TOOLCHAIN_WORKDIR} = "$work/smoke";
-        local $ENV{TOOLCHAIN_CACHE} = "$work/validation-cache";
-        run("sh", "$project/scripts/run-native-tests.sh");
+        local $ENV{TOOLCHAIN_CACHE}   = "$work/validation-cache";
+        run( "sh", "$project/scripts/run-native-tests.sh" );
     }
 
     # Copy the three main project license files under the names expected by
@@ -671,14 +688,14 @@ for my $backend (@backends) {
 
     # Record only known build toolchain and library packages installed on the
     # host; filtering keeps unrelated host package metadata out of artifacts.
-    my $chat_commit    = source_pin( 'chat', 'main' );
-    my $chat_mq_commit = source_pin( 'chat', 'simplexmq' );
-    my $mq_commit      = source_pin( 'mq',   'main' );
-    my $haskell_openbsd_commit = source_pin( 'mq', 'haskell-openbsd' );
-    my $ghc_digest     = source_digest( 'ghc', 'ghc' );
-    my $cabal_commit   = source_pin( 'cabal-install', 'cabal-install' );
-    my $cabal_digest   = source_digest( 'cabal-install', 'cabal-install' );
-    my @packages       = map {
+    my $chat_commit            = source_pin( 'chat', 'main' );
+    my $chat_mq_commit         = source_pin( 'chat', 'simplexmq' );
+    my $mq_commit              = source_pin( 'mq',   'main' );
+    my $haskell_openbsd_commit = source_pin( 'mq',   'haskell-openbsd' );
+    my $ghc_digest   = source_digest( 'ghc', 'ghc' );
+    my $cabal_commit = source_pin( 'cabal-install', 'cabal-install' );
+    my $cabal_digest = source_digest( 'cabal-install', 'cabal-install' );
+    my @packages     = map {
 /\A((?:gmp|libffi|libiconv|sqlcipher|postgresql-client|zstd|dos2unix|curl)-[0-9]\S*)/
       }
       split /\n/, capture( 'pkg_info', '-a' );
@@ -688,8 +705,8 @@ for my $backend (@backends) {
             "Package: $version",
             "Chat version: $versions{chat}",
             "MQ version: $versions{mq}",
-            "Distribution commit: " . ($ENV{DIST_COMMIT} // 'unrecorded'),
-            "Workflow: " . ($ENV{DIST_RUN} // 'manual'),
+            "Distribution commit: " . ( $ENV{DIST_COMMIT} // 'unrecorded' ),
+            "Workflow: " .            ( $ENV{DIST_RUN}    // 'manual' ),
             "Build jobs: $jobs",
             "Storage backend: $backend",
             "Chat commit: $chat_commit",
@@ -711,11 +728,9 @@ for my $backend (@backends) {
             @packages )
           . "\n"
     );
-    run(
-        $^X, "$project/scripts/build-sbom.pl",
+    run( $^X, "$project/scripts/build-sbom.pl",
         "$metadata/sbom.cdx.json", $backend, $name,
-        "$source/plans/chat.json", "$source/plans/mq.json"
-    );
+        "$source/plans/chat.json", "$source/plans/mq.json" );
     run( 'cp', '-R', $metadata,       "$source/build-info" );
     run( 'cp', '-R', "$source/plans", $metadata );
 
@@ -730,8 +745,10 @@ for my $backend (@backends) {
     normalize_mtimes( $source,  $source_date_epoch );
     my $assets = "$lock/assets";
     make_path($assets);
-    run( 'gtar', '--format=gnu', '-czf', "$assets/$name.tar.gz",        '-C', $runtime, '.' );
-    run( 'gtar', '--format=gnu', '-czf', "$assets/$name-source.tar.gz", '-C', $source,  '.' );
+    run( 'gtar', '--format=gnu', '-czf', "$assets/$name.tar.gz", '-C',
+        $runtime, '.' );
+    run( 'gtar', '--format=gnu', '-czf', "$assets/$name-source.tar.gz", '-C',
+        $source, '.' );
     chdir $assets or die "chdir $assets: $!\n";
     write_file( "$name.sha256",
         capture( 'sha256', "$name.tar.gz", "$name-source.tar.gz" ) . "\n" );

@@ -8,7 +8,8 @@ use warnings;
 # patch also echoes comments from the patch header.
 sub is_exact {
     my ( $applied, $log ) = @_;
-    return $applied
+    return
+         $applied
       && $log !~ /^Hunk #\d+ (?:failed|ignored) at /mi
       && $log !~ /^\d+ out of \d+ hunks (?:failed|ignored)/mi
       && $log !~ /^Hunk #\d+ succeeded at \d+ (?:with fuzz \d+|\(offset )/mi

@@ -210,7 +210,7 @@ sub validate_archive_paths {
     }
     die "Unexpected archive layout: $url\n" unless keys %roots == 1;
 
-    my $verbose = capture( 'tar', '-tvzf', $archive );
+    my $verbose  = capture( 'tar', '-tvzf', $archive );
     my @metadata = split /\n/, $verbose;
     die "Cannot parse archive metadata: $url\n" unless @metadata == @members;
     for my $index ( 0 .. $#members ) {
@@ -233,6 +233,7 @@ sub validate_archive_paths {
             $name =~ s{\A(?:\./)+}{};
             my @parts = split m{/}, $name;
             pop @parts;
+
             for my $part ( split m{/}, $target ) {
                 next if $part eq '' || $part eq '.';
                 die "Escaping symlink in $url: $members[$index] -> $target\n"
@@ -249,8 +250,8 @@ sub validate_archive_paths {
         if ( $type eq 'h' ) {
             my $marker =
                 $line =~ / link to / ? ' link to '
-              : $line =~ / -> /    ? ' -> '
-              :                      '';
+              : $line =~ / -> /      ? ' -> '
+              :                        '';
             die "Cannot parse hardlink target in $url: $members[$index]\n"
               unless length $marker;
             my $arrow = rindex( $line, $marker );
@@ -339,12 +340,15 @@ sub validate_tree {
 sub normalize_tree {
     my ($root) = @_;
     run(
-        'find',  $root, '-type', 'f',        '(',  '-name',
-        '*.hs',    '-o', '-name', '*.hsc',    '-o', '-name',
-        '*.cabal', '-o', '-name', '*.project', '-o', '-name',
-        '*.sql',   '-o', '-name', '*.h',      '-o', '-name',
-        '*.c',     '-o', '-name', '*.py',     '-o', '-name',
-        '*.T',     ')',  '-exec', 'dos2unix', '-q', '{}',
+        'find',    $root,      '-type', 'f',
+        '(',       '-name',    '*.hs',  '-o',
+        '-name',   '*.hsc',    '-o',    '-name',
+        '*.cabal', '-o',       '-name', '*.project',
+        '-o',      '-name',    '*.sql', '-o',
+        '-name',   '*.h',      '-o',    '-name',
+        '*.c',     '-o',       '-name', '*.py',
+        '-o',      '-name',    '*.T',   ')',
+        '-exec',   'dos2unix', '-q',    '{}',
         '+'
     );
 }
@@ -464,16 +468,17 @@ for my $group ( entries($patches) ) {
     my ($source) = grep { $_->[0] eq $target } @sources;
     die "Missing SimpleXMQ source in $profile\n" unless $source;
     my ($commit) = $source->[2] =~
-      m{\Ahttps://codeload\.github\.com/simplex-chat/simplexmq/tar\.gz/([0-9a-f]{40})\z};
+m{\Ahttps://codeload\.github\.com/simplex-chat/simplexmq/tar\.gz/([0-9a-f]{40})\z};
     die "Invalid SimpleXMQ commit in $profile\n" unless defined $commit;
-    my $path = destination("$target/src/Simplex/Messaging/Server/Main/GitCommit.hs");
+    my $path =
+      destination("$target/src/Simplex/Messaging/Server/Main/GitCommit.hs");
     die "Unsafe GitCommit module: $path\n" if -l $path || !-f $path;
     my $code = read_all( open_read($path) );
     die "Missing or duplicate MQ commit placeholder in $path\n"
       unless ( $code =~ s/\@SIMPLEXMQ_COMMIT\@/$commit/g ) == 1;
     open my $output, '>:raw', $path or die "open $path: $!\n";
     print {$output} $code or die "write $path: $!\n";
-    close $output or die "close $path: $!\n";
+    close $output         or die "close $path: $!\n";
 }
 
 # Install hand-written OpenBSD configure headers for network and unix-time.
@@ -513,7 +518,8 @@ while (<$packages>) {
     die "Invalid Cabal package path in $packages_path: $_\n"
       unless $_ =~ m{\A[A-Za-z0-9][A-Za-z0-9._+/\-]*\z}
       && $_ !~ m{(?:^|/)\.{1,2}(?:/|$)|//|/$};
-    die "Duplicate Cabal package in $packages_path: $_\n" if $seen_packages{$_}++;
+    die "Duplicate Cabal package in $packages_path: $_\n"
+      if $seen_packages{$_}++;
     die "Missing Cabal package: $tree/$_\n" unless -f "$tree/$_";
     print {$config} "packages: ../$_\n" or die "write $local: $!\n";
 }

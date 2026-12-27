@@ -23,8 +23,7 @@ my %scripts = (
     'toolchain-build'    => 'toolchain-vm.ksh',
     'toolchain-validate' => 'toolchain-vm.ksh',
 );
-die
-"Usage: $0 upgrade|check stable|current\n"
+die "Usage: $0 upgrade|check stable|current\n"
   . "       $0 build stable|current [sqlite|postgresql|all]\n"
   . "       $0 toolchain-build|toolchain-validate stable|current amd64|arm64\n"
   unless defined $stage && exists $scripts{$stage} && @arguments;
@@ -40,8 +39,11 @@ if ( $stage eq 'build' ) {
     @arguments = ( $channel, $backend );
 }
 elsif ( $stage =~ /\Atoolchain-/ ) {
-    die "Usage: $0 toolchain-build|toolchain-validate stable|current amd64|arm64\n"
-      unless @arguments == 2 && defined $target && $target =~ /\A(?:amd64|arm64)\z/;
+    die
+"Usage: $0 toolchain-build|toolchain-validate stable|current amd64|arm64\n"
+      unless @arguments == 2
+      && defined $target
+      && $target =~ /\A(?:amd64|arm64)\z/;
 }
 else {
     die "Usage: $0 upgrade|check stable|current\n" unless @arguments == 1;
@@ -61,22 +63,24 @@ my ( $script, $path ) = tempfile(
 # the generated script.
 my ( $guest_script, $guest_arguments );
 if ( $stage eq 'build' ) {
-    $guest_script    = $scripts{build};
-    my $sha = $ENV{GITHUB_SHA} // '';
-    my $arch = $ENV{DIST_ARCH} // "amd64";
+    $guest_script = $scripts{build};
+    my $sha  = $ENV{GITHUB_SHA} // '';
+    my $arch = $ENV{DIST_ARCH}  // "amd64";
     die "Invalid build architecture\n" unless $arch =~ /\A(?:amd64|arm64)\z/;
     my $repo = $ENV{GITHUB_REPOSITORY} // '';
-    my $run = $ENV{GITHUB_RUN_ID} // '';
+    my $run  = $ENV{GITHUB_RUN_ID}     // '';
     die "Invalid build provenance\n"
-      unless $sha =~ /\A[a-f0-9]{40}\z/ && $run =~ /\A[1-9][0-9]*\z/
-      && $repo =~ m{\A[\w.-]+/[\w.-]+\z};
-    print {$script} "export DIST_ARCH=$arch DIST_COMMIT=$sha DIST_RUN=https://github.com/$repo/actions/runs/$run\n"
+      unless $sha =~ /\A[a-f0-9]{40}\z/
+      && $run     =~ /\A[1-9][0-9]*\z/
+      && $repo    =~ m{\A[\w.-]+/[\w.-]+\z};
+    print {$script}
+"export DIST_ARCH=$arch DIST_COMMIT=$sha DIST_RUN=https://github.com/$repo/actions/runs/$run\n"
       or die "write $path: $!\n";
     $guest_arguments = join ' ', @arguments;
 }
 elsif ( $stage eq 'toolchain-build' || $stage eq 'toolchain-validate' ) {
-    $guest_script    = $scripts{$stage};
-    my $guest_stage  = $stage eq 'toolchain-build' ? 'build' : 'validate';
+    $guest_script = $scripts{$stage};
+    my $guest_stage = $stage eq 'toolchain-build' ? 'build' : 'validate';
     $guest_arguments = "$guest_stage $channel $target";
 }
 else {
@@ -97,9 +101,10 @@ if ( $stage eq 'check' ) {
     for my $attempt ( 1 .. 36 ) {
         my $status = system( 'timeout', '-k', '5s', '60s', 'openbsd', $path );
         die "Cannot execute timeout for guest check: $!\n" if $status == -1;
-        exit 0 if $status == 0;
-        my $code   = $status >> 8;
-        my $detail = ( $status & 127 )
+        exit 0                                             if $status == 0;
+        my $code = $status >> 8;
+        my $detail =
+          ( $status & 127 )
           ? 'signal ' . ( $status & 127 )
           : "exit $code";
         $last_detail = $detail;
@@ -110,12 +115,17 @@ if ( $stage eq 'check' ) {
           if $attempt < 36;
         sleep 10 if $attempt < 36;
     }
-    die "Guest did not reboot into the selected OpenBSD channel (last attempt $last_detail)\n";
+    die
+"Guest did not reboot into the selected OpenBSD channel (last attempt $last_detail)\n";
 }
 
 my $status = system( 'openbsd', $path );
 die "Cannot execute openbsd for guest $stage: $!\n" if $status == -1;
 die "Guest $stage failed ("
-  . ( ( $status & 127 ) ? 'signal ' . ( $status & 127 ) : 'exit ' . ( $status >> 8 ) )
+  . (
+    ( $status & 127 )
+    ? 'signal ' . ( $status & 127 )
+    : 'exit ' . ( $status >> 8 )
+  )
   . ")\n"
   if $status != 0;

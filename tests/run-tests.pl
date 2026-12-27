@@ -1,10 +1,10 @@
 #!/usr/bin/perl
 use strict;
 use warnings;
-use Cwd qw(abs_path);
+use Cwd        qw(abs_path);
 use File::Path qw(make_path remove_tree);
 use File::Temp qw(tempdir);
-use FindBin qw($RealBin);
+use FindBin    qw($RealBin);
 use Test::More;
 use JSON::PP;
 use lib "$RealBin/../scripts";
@@ -24,8 +24,12 @@ sub run_command {
 {
     my $exact = "Hunk #1 succeeded at 7.\n";
     ok( PatchResult::is_exact( 1, $exact ), 'exact patch accepted' );
-    ok( PatchResult::is_exact( 1, "|Report failed reads, fuzz and offset.\n$exact" ),
-        'echoed header text does not diagnose drift' );
+    ok(
+        PatchResult::is_exact(
+            1, "|Report failed reads, fuzz and offset.\n$exact"
+        ),
+        'echoed header text does not diagnose drift'
+    );
     ok( !PatchResult::is_exact( 0, $exact ), 'unsuccessful process rejected' );
     for my $diagnostic (
         'Hunk #2 succeeded at 28 (offset -1 lines).',
@@ -37,31 +41,42 @@ sub run_command {
         'Reversed (or previously applied) patch detected!'
       )
     {
-        ok( !PatchResult::is_exact( 1, "$exact$diagnostic\n" ),
-            "reject diagnostic after a clean hunk: $diagnostic" );
+        ok(
+            !PatchResult::is_exact( 1, "$exact$diagnostic\n" ),
+            "reject diagnostic after a clean hunk: $diagnostic"
+        );
     }
 }
 
 {
     my $failed = 0;
-    open my $fh, '<:raw', 'sources/versions.tsv' or die "open versions.tsv: $!\n";
+    open my $fh, '<:raw', 'sources/versions.tsv'
+      or die "open versions.tsv: $!\n";
     my %keys;
     while (<$fh>) {
         chomp;
         my ( $key, $value ) = split /\t/, $_, -1;
-        $failed++ unless defined $value && $key =~ /\A[A-Za-z0-9._-]+\z/ && $value =~ /\A[0-9][0-9A-Za-z._-]*\z/;
+        $failed++
+          unless defined $value
+          && $key   =~ /\A[A-Za-z0-9._-]+\z/
+          && $value =~ /\A[0-9][0-9A-Za-z._-]*\z/;
         $keys{$key} = $value;
     }
     close $fh;
     ok( !$failed, 'versions manifest is well formed' );
-    ok( exists $keys{ghc} && exists $keys{'cabal-install'} && exists $keys{'source-date-epoch'},
-        'versions manifest has required keys' );
+    ok(
+        exists $keys{ghc}
+          && exists $keys{'cabal-install'}
+          && exists $keys{'source-date-epoch'},
+        'versions manifest has required keys'
+    );
 }
 
 {
     my $work = tempdir( CLEANUP => 1 );
     my ( $ok, $out ) = run_command(
-        'perl', 'scripts/prepare-sources.pl', 'bogus', "$work/tree",
+        'perl',        'scripts/prepare-sources.pl',
+        'bogus',       "$work/tree",
         "$work/cache", 'sqlite'
     );
     ok( !$ok, 'prepare-sources rejects an unknown profile' );
@@ -71,39 +86,50 @@ sub run_command {
     my $work = tempdir( CLEANUP => 1 );
     make_path("$work/cache");
     my ( $ok, $out ) = run_command(
-        'env', 'SOURCE_OFFLINE=1', 'perl', 'scripts/prepare-sources.pl',
-        'chat', "$work/tree", "$work/cache", 'sqlite'
+        'env',         'SOURCE_OFFLINE=1',
+        'perl',        'scripts/prepare-sources.pl',
+        'chat',        "$work/tree",
+        "$work/cache", 'sqlite'
     );
     ok( !$ok, 'prepare-sources fails closed with an incomplete offline cache' );
-    ok( !-e "$work/tree", 'prepare-sources removes a partial destination tree' );
+    ok( !-e "$work/tree",
+        'prepare-sources removes a partial destination tree' );
 }
 
 {
     my $work = tempdir( CLEANUP => 1 );
     make_path("$work/cache");
     my ( $ok, $out ) = run_command(
-        'env', 'SOURCE_OFFLINE=1', 'perl', 'scripts/prepare-toolchain.pl',
-        "$work/tree", "$work/cache", 'stable', 'amd64'
+        'env',        'SOURCE_OFFLINE=1',
+        'perl',       'scripts/prepare-toolchain.pl',
+        "$work/tree", "$work/cache",
+        'stable',     'amd64'
     );
-    ok( !$ok, 'prepare-toolchain fails closed with an incomplete offline cache' );
-    ok( !-e "$work/tree", 'prepare-toolchain removes a partial destination tree' );
+    ok( !$ok,
+        'prepare-toolchain fails closed with an incomplete offline cache' );
+    ok( !-e "$work/tree",
+        'prepare-toolchain removes a partial destination tree' );
 }
 
 {
     my $work = tempdir( CLEANUP => 1 );
     my ( $ok, $out ) = run_command(
-        'env', 'GITHUB_ACTIONS=', 'GITHUB_REF_TYPE=branch', 'GITHUB_REF_NAME=main',
-        'perl', 'scripts/publish.pl', '--check-tag'
+        'env',                    'GITHUB_ACTIONS=',
+        'GITHUB_REF_TYPE=branch', 'GITHUB_REF_NAME=main',
+        'perl',                   'scripts/publish.pl',
+        '--check-tag'
     );
     ok( $ok, 'publish --check-tag accepts main with a frozen package date' );
     ( $ok, $out ) = run_command(
-        'env', 'GITHUB_REF_TYPE=tag', 'GITHUB_REF_NAME=v1.2.3',
-        'perl', 'scripts/publish.pl', '--check-tag'
+        'env',                    'GITHUB_REF_TYPE=tag',
+        'GITHUB_REF_NAME=v1.2.3', 'perl',
+        'scripts/publish.pl',     '--check-tag'
     );
     ok( !$ok, 'publish --check-tag rejects tag dispatch' );
     ( $ok, $out ) = run_command(
-        'env', 'GITHUB_REF_TYPE=branch', 'GITHUB_REF_NAME=release',
-        'perl', 'scripts/publish.pl', '--check-tag'
+        'env',                     'GITHUB_REF_TYPE=branch',
+        'GITHUB_REF_NAME=release', 'perl',
+        'scripts/publish.pl',      '--check-tag'
     );
     ok( !$ok, 'publish rejects branches other than main' );
 }
@@ -119,16 +145,20 @@ sub run_command {
     my %inputs = map { $_ => 1 } split /\s+/, ( $paths // '' );
     for my $file (
         qw(bootstrap-toolchain.sh prepare-toolchain.pl PatchResult.pm
-          restore-toolchain.sh)
+        restore-toolchain.sh)
       )
     {
-        ok( $inputs{"scripts/$file"}, "toolchain input inventory includes $file" );
+        ok( $inputs{"scripts/$file"},
+            "toolchain input inventory includes $file" );
     }
 
-    my $mkdir_pos  = index( $script, 'mkdir -p "$TOOLCHAIN_WORKDIR"' );
-    my $mktemp_pos = index( $script, 'mktemp "$TOOLCHAIN_WORKDIR/toolchain-meta' );
-    ok( $mkdir_pos >= 0 && $mktemp_pos > $mkdir_pos,
-        'build-toolchain creates the work directory before its metadata temp file' );
+    my $mkdir_pos = index( $script, 'mkdir -p "$TOOLCHAIN_WORKDIR"' );
+    my $mktemp_pos =
+      index( $script, 'mktemp "$TOOLCHAIN_WORKDIR/toolchain-meta' );
+    ok(
+        $mkdir_pos >= 0 && $mktemp_pos > $mkdir_pos,
+'build-toolchain creates the work directory before its metadata temp file'
+    );
 }
 
 {
@@ -141,32 +171,44 @@ sub run_command {
         '.github/workflows/toolchain.yml',
         '.github/workflows/native-release.yml',
         '.github/actions/build-toolchain/action.yml'
-    ) {
+      )
+    {
         open my $fh, '<:raw', $file or die "open $file: $!\n";
         my $text = do { local $/; <$fh> // '' };
         close $fh or die "close $file: $!\n";
-        like( $text, qr/\brelease:\s*"\Q$stable\E"/,
-            "$file VM release matches sources/versions.tsv openbsd-stable" );
+        like(
+            $text,
+            qr/\brelease:\s*"\Q$stable\E"/,
+            "$file VM release matches sources/versions.tsv openbsd-stable"
+        );
     }
 }
 
 {
-    open my $fh, '<:raw', 'scripts/build-cabal.sh' or die "open build-cabal.sh: $!\n";
+    open my $fh, '<:raw', 'scripts/build-cabal.sh'
+      or die "open build-cabal.sh: $!\n";
     my $source = do { local $/; <$fh> // '' };
     close $fh;
     my $before = index( $source, 'check_ghc_tool' );
-    my $after  = index( $source, 'check_toolchain_tools', index( $source, 'built_cabal' ) );
-    ok( $before >= 0 && $after > $before,
-        'build-cabal validates GHC before compiling and full toolchain after installing cabal' );
+    my $after  = index( $source, 'check_toolchain_tools',
+        index( $source, 'built_cabal' ) );
+    ok(
+        $before >= 0 && $after > $before,
+'build-cabal validates GHC before compiling and full toolchain after installing cabal'
+    );
 }
 
 {
-    my @workflows = sort glob '.github/workflows/*.yml .github/workflows/*.yaml';
-    my @actions   = sort glob '.github/actions/*/action.yml .github/actions/*/action.yaml';
+    my @workflows =
+      sort glob '.github/workflows/*.yml .github/workflows/*.yaml';
+    my @actions =
+      sort glob '.github/actions/*/action.yml .github/actions/*/action.yaml';
     ok( @workflows > 0, 'workflow files are present' );
 
-    my ( $manual_only, $pinned, $commented, $read_only, $no_persist,
-        $timeouts, $concurrency_ok ) = ( 1, 1, 1, 1, 1, 1, 1 );
+    my (
+        $manual_only, $pinned,   $commented, $read_only,
+        $no_persist,  $timeouts, $concurrency_ok
+    ) = ( 1, 1, 1, 1, 1, 1, 1 );
     my @problems;
     my $clean = sub {
         my ($value) = @_;
@@ -182,7 +224,7 @@ sub run_command {
         my @lines = split /\n/, $source;
         if ( $file =~ m{\A\.github/workflows/} ) {
             my @on_lines;
-            my $in_on    = 0;
+            my $in_on     = 0;
             my $on_blocks = 0;
             for my $line (@lines) {
                 if ( $line =~ /^(?:"on"|'on'|on):\s*(?:#.*)?$/ ) {
@@ -191,7 +233,7 @@ sub run_command {
                     next;
                 }
                 if ( $line =~ /^(?:"on"|'on'|on):/ ) {
-                    $in_on = 0;
+                    $in_on       = 0;
                     $manual_only = 0;
                     push @problems, "$file uses an inline trigger declaration";
                     next;
@@ -208,8 +250,9 @@ sub run_command {
             my @event_lines = grep { /^  \S/ } @on_lines;
             unless ( $on_blocks == 1
                 && @event_lines == 1
-                && $event_lines[0]
-                =~ /^  (?:"workflow_dispatch"|'workflow_dispatch'|workflow_dispatch):\s*(?:#.*)?$/ )
+                && $event_lines[0] =~
+/^  (?:"workflow_dispatch"|'workflow_dispatch'|workflow_dispatch):\s*(?:#.*)?$/
+              )
             {
                 $manual_only = 0;
                 push @problems,
@@ -217,8 +260,8 @@ sub run_command {
             }
             for my $line (@on_lines) {
                 next
-                  if $line
-                  =~ /^  (?:"workflow_dispatch"|'workflow_dispatch'|workflow_dispatch):\s*(?:#.*)?$/;
+                  if $line =~
+/^  (?:"workflow_dispatch"|'workflow_dispatch'|workflow_dispatch):\s*(?:#.*)?$/;
                 next if $line =~ /^\s{4,}\S/;
                 if ( $line !~ /^\s*#/ ) {
                     $manual_only = 0;
@@ -236,7 +279,7 @@ sub run_command {
                     next;
                 }
                 if ( $line =~ /^permissions:/ ) {
-                    $in_perms = 0;
+                    $in_perms  = 0;
                     $read_only = 0;
                     push @problems,
                       "$file has an invalid top-level permissions declaration";
@@ -257,11 +300,11 @@ sub run_command {
             {
                 $read_only = 0;
                 push @problems,
-                  "$file must declare exactly top-level permissions: contents: read";
+"$file must declare exactly top-level permissions: contents: read";
             }
 
             my @conc_lines;
-            my $in_conc    = 0;
+            my $in_conc     = 0;
             my $conc_blocks = 0;
             for my $line (@lines) {
                 if ( $line =~ /^concurrency:\s*(?:#.*)?$/ ) {
@@ -270,7 +313,7 @@ sub run_command {
                     next;
                 }
                 if ( $line =~ /^concurrency:/ ) {
-                    $in_conc = 0;
+                    $in_conc        = 0;
                     $concurrency_ok = 0;
                     push @problems,
                       "$file has an invalid concurrency declaration";
@@ -311,17 +354,20 @@ sub run_command {
                     if ( $line =~ /^  (["']?)([A-Za-z0-9_-]+)\1:\s*(?:#.*)?$/ )
                     {
                         $current_job = $2;
-                        $jobs{$current_job} = [] unless exists $jobs{$current_job};
+                        $jobs{$current_job} = []
+                          unless exists $jobs{$current_job};
                         next;
                     }
-                    push @{ $jobs{$current_job} }, $line if defined $current_job;
+                    push @{ $jobs{$current_job} }, $line
+                      if defined $current_job;
                 }
             }
             $timeouts = 0 unless %jobs;
             for my $job ( sort keys %jobs ) {
-                my @job_lines = @{ $jobs{$job} };
+                my @job_lines  = @{ $jobs{$job} };
                 my $job_source = join "\n", @job_lines;
-                unless ( $job_source =~ /^    timeout-minutes:\s*[1-9][0-9]*\s*$/m )
+                unless (
+                    $job_source =~ /^    timeout-minutes:\s*[1-9][0-9]*\s*$/m )
                 {
                     $timeouts = 0;
                     push @problems,
@@ -336,7 +382,7 @@ sub run_command {
                         for my $k ( $i + 1 .. $#job_lines ) {
                             next if $job_lines[$k] =~ /^\s*(?:#.*)?$/;
                             last if $job_lines[$k] =~ /^    \S/;
-                            push @job_perms, $clean->($job_lines[$k]);
+                            push @job_perms, $clean->( $job_lines[$k] );
                         }
                     }
                     elsif ( $jline =~ /^    permissions:/ ) {
@@ -352,14 +398,19 @@ sub run_command {
                     {
                         $read_only = 0;
                         push @problems,
-                          "$file publish job must declare only actions: read and contents: write";
+"$file publish job must declare only actions: read and contents: write";
                     }
                 }
-                elsif ($job =~ /\Abuild(?:-arm64)?\z/ && $file =~ /native-release\.yml$/) {
+                elsif ($job =~ /\Abuild(?:-arm64)?\z/
+                    && $file =~ /native-release\.yml$/ )
+                {
                     my @actual = sort @job_perms;
-                    unless (join(',', @actual) eq 'actions: read,contents: read') {
+                    unless (
+                        join( ',', @actual ) eq 'actions: read,contents: read' )
+                    {
                         $read_only = 0;
-                        push @problems, "$file build must only read contents and artifacts";
+                        push @problems,
+                          "$file build must only read contents and artifacts";
                     }
                 }
                 elsif ($job_perms_declared) {
@@ -376,11 +427,13 @@ sub run_command {
                 next if $ref =~ m{\A\./};
                 if ( $ref !~ /\@[0-9a-f]{40}\z/ ) {
                     $pinned = 0;
-                    push @problems, "$file has an unpinned action reference: $ref";
+                    push @problems,
+                      "$file has an unpinned action reference: $ref";
                 }
                 if ( $rest !~ /\s#\s*v?\d+\.\d+\.\d+/ ) {
                     $commented = 0;
-                    push @problems, "$file lacks a same-line version comment: $ref";
+                    push @problems,
+                      "$file lacks a same-line version comment: $ref";
                 }
             }
             if ( $line =~ /^(\s*)-\s+uses:\s*actions\/checkout\@/ ) {
@@ -411,8 +464,8 @@ sub run_command {
         'external action references have same-line version comments' );
     ok( $read_only,
         'workflows declare minimal top-level and publish-job permissions' );
-    ok( $no_persist, 'checkout steps disable credential persistence' );
-    ok( $timeouts, 'every workflow job defines a positive timeout' );
+    ok( $no_persist,     'checkout steps disable credential persistence' );
+    ok( $timeouts,       'every workflow job defines a positive timeout' );
     ok( $concurrency_ok, 'workflows serialize runs without cancellation' );
     diag($_) for @problems;
 }
@@ -428,32 +481,47 @@ sub run_command {
     open $fh, '<:raw', 'scripts/build.pl' or die "open build.pl: $!\n";
     $source = do { local $/; <$fh> // '' };
     close $fh;
-    like( $source, qr/for my \$tool \(qw\([^)]*\bcurl\b/,
-        'build.pl requires curl before running Cabal' );
-    like( $source, qr/for my \$tool \(qw\([^)]*\bgtar\b/,
-        'build.pl requires gtar for release archives' );
+    like(
+        $source,
+        qr/for my \$tool \(qw\([^)]*\bcurl\b/,
+        'build.pl requires curl before running Cabal'
+    );
+    like(
+        $source,
+        qr/for my \$tool \(qw\([^)]*\bgtar\b/,
+        'build.pl requires gtar for release archives'
+    );
     like( $source, qr/--format=gnu/,
         'build.pl writes GNU-format release archives' );
-    like( $source, qr/normalize_modes/, 'build.pl normalizes archive permissions' );
-    like( $source, qr{url:\s*https://hackage\.haskell\.org/},
-        'build.pl pins the Hackage repository to HTTPS' );
+    like( $source, qr/normalize_modes/,
+        'build.pl normalizes archive permissions' );
+    like(
+        $source,
+        qr{url:\s*https://hackage\.haskell\.org/},
+        'build.pl pins the Hackage repository to HTTPS'
+    );
     like( $source, qr/http-transport:\s*curl\b/,
         'build.pl selects the curl transport for Cabal' );
 }
 
 {
     ok( -f '.github/SECURITY.md', 'security policy is present' );
-    ok( -f '.github/VULNERABILITY_REPORT.yml',
-        'private vulnerability report form is present' );
-    ok( -f '.github/ISSUE_TEMPLATE/config.yml',
-        'issue template configuration is present' );
-    for my $file ( '.github/SECURITY.md', '.github/ISSUE_TEMPLATE/config.yml' ) {
+    ok(
+        -f '.github/VULNERABILITY_REPORT.yml',
+        'private vulnerability report form is present'
+    );
+    ok(
+        -f '.github/ISSUE_TEMPLATE/config.yml',
+        'issue template configuration is present'
+    );
+    for my $file ( '.github/SECURITY.md', '.github/ISSUE_TEMPLATE/config.yml' )
+    {
         open my $fh, '<:raw', $file or die "open $file: $!\n";
         my $source = do { local $/; <$fh> // '' };
         close $fh;
         like(
             $source,
-            qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
+qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
             "$file links to private vulnerability reporting"
         );
     }
@@ -463,14 +531,23 @@ sub run_command {
     close $dep;
     like( $source, qr/^version:\s*2$/m,
         'dependabot configuration uses version 2' );
-    like( $source, qr/package-ecosystem:\s*"github-actions"/,
-        'dependabot monitors GitHub Actions' );
+    like(
+        $source,
+        qr/package-ecosystem:\s*"github-actions"/,
+        'dependabot monitors GitHub Actions'
+    );
     for my $directory ( '"/"', '"/.github/actions/*"' ) {
-        like( $source, qr/^\s*-\s*\Q$directory\E\s*$/m,
-            "dependabot monitors $directory" );
+        like(
+            $source,
+            qr/^\s*-\s*\Q$directory\E\s*$/m,
+            "dependabot monitors $directory"
+        );
     }
-    like( $source, qr/^\s+interval:\s*"weekly"\s*$/m,
-        'dependabot checks for updates weekly' );
+    like(
+        $source,
+        qr/^\s+interval:\s*"weekly"\s*$/m,
+        'dependabot checks for updates weekly'
+    );
     like( $source, qr/^\s+update-types:\s*$/m,
         'dependabot groups update types' );
     unlike( $source, qr/^\s*(?:allow|ignore):/m,
@@ -480,15 +557,18 @@ sub run_command {
       or die "open publish.pl: $!\n";
     my $publish_source = do { local $/; <$publish> // '' };
     close $publish;
-    unlike( $publish_source, qr/simplex-\d+\.\d+\.\d+\.\d+-openbsd/,
-        'publish.pl derives the release version from sources/versions.tsv' );
+    unlike(
+        $publish_source,
+        qr/simplex-\d+\.\d+\.\d+\.\d+-openbsd/,
+        'publish.pl derives the release version from sources/versions.tsv'
+    );
+
     for my $doc ( sort glob 'docs/*.md' ) {
         ( my $name = $doc ) =~ s{\A.*/}{};
         like( $publish_source, qr/\b\Q$name\E\b/,
             "publish.pl allowlists bundled doc $doc" );
     }
 }
-
 
 # Extended regression checks for hardening, SBOM, packaging metadata, and
 # sandbox policy invariants.
@@ -497,54 +577,99 @@ sub run_command {
     open my $lic, '<:raw', 'LICENSE' or die "open LICENSE: $!\n";
     my $license_text = do { local $/; <$lic> // '' };
     close $lic;
-    like( $license_text, qr/Redistributions of source code must retain the above copyright/,
-        'repository license contains the BSD 3-Clause source clause' );
-    like( $license_text, qr/Redistributions in binary form must reproduce/,
-        'repository license contains the BSD 3-Clause binary clause' );
-    like( $license_text, qr/Neither the name of the copyright holder/,
-        'repository license contains the BSD 3-Clause endorsement clause' );
+    like(
+        $license_text,
+        qr/Redistributions of source code must retain the above copyright/,
+        'repository license contains the BSD 3-Clause source clause'
+    );
+    like(
+        $license_text,
+        qr/Redistributions in binary form must reproduce/,
+        'repository license contains the BSD 3-Clause binary clause'
+    );
+    like(
+        $license_text,
+        qr/Neither the name of the copyright holder/,
+        'repository license contains the BSD 3-Clause endorsement clause'
+    );
 }
 
 {
     for my $profile ( 'chat/simplexmq', 'mq/main' ) {
-        open my $fh, '<:raw', "patches/$profile/patch-src_Simplex_FileTransfer_Server_Main_hs"
+        open my $fh, '<:raw',
+          "patches/$profile/patch-src_Simplex_FileTransfer_Server_Main_hs"
           or die "open FileTransfer patch: $!\n";
         my $patch = do { local $/; <$fh> // '' };
         close $fh;
-        like( $patch, qr/#if defined\(dbServerPostgres\)/,
-            "$profile guards PostgreSQL sandbox in XFTP server" );
-        like( $patch, qr/#else\s*\n\+\s*postgresSandboxPaths _ = pure \(\[\], \[\]\)/,
-            "$profile provides SQLite fallback for XFTP sandbox" );
-        open $fh, '<:raw', "patches/$profile/patch-src_Simplex_Messaging_Server_CLI_hs"
+        like(
+            $patch,
+            qr/#if defined\(dbServerPostgres\)/,
+            "$profile guards PostgreSQL sandbox in XFTP server"
+        );
+        like(
+            $patch,
+            qr/#else\s*\n\+\s*postgresSandboxPaths _ = pure \(\[\], \[\]\)/,
+            "$profile provides SQLite fallback for XFTP sandbox"
+        );
+        open $fh, '<:raw',
+          "patches/$profile/patch-src_Simplex_Messaging_Server_CLI_hs"
           or die "open CLI patch: $!\n";
         $patch = do { local $/; <$fh> // '' };
         close $fh;
-        like( $patch, qr/#if defined\(openbsd_HOST_OS\)/,
-            "$profile guards pledge and unveil FFI to OpenBSD" );
-        like( $patch, qr/validPorts = .*all validPort/,
-            "$profile validates PostgreSQL ports before socket unveil" );
-        like( $patch, qr/validSocketHost host =/,
-            "$profile validates PostgreSQL Unix socket hosts" );
-        like( $patch, qr/any isControl host/,
-            "$profile rejects control characters in Unix socket hosts" );
+        like(
+            $patch,
+            qr/#if defined\(openbsd_HOST_OS\)/,
+            "$profile guards pledge and unveil FFI to OpenBSD"
+        );
+        like(
+            $patch,
+            qr/validPorts = .*all validPort/,
+            "$profile validates PostgreSQL ports before socket unveil"
+        );
+        like(
+            $patch,
+            qr/validSocketHost host =/,
+            "$profile validates PostgreSQL Unix socket hosts"
+        );
+        like(
+            $patch,
+            qr/any isControl host/,
+            "$profile rejects control characters in Unix socket hosts"
+        );
         like( $patch, qr/parseUnquoted/,
             "$profile parses libpq unquoted connection escapes" );
-        like( $patch, qr/readCreateProcessWithExitCode/,
-            "$profile checks openssl command exit status" );
-        like( $patch, qr/all \(`elem` \("rwc" :: String\)\)/,
-            "$profile restricts unveil permissions to rwc" );
-        unlike( $patch, qr/all \(`elem` \("rwcx" :: String\)\)/,
-            "$profile rejects execute permission in unveil rules" );
-        like( $patch, qr/import qualified System\.OpenBSD as OpenBSD/,
-            "$profile uses haskell-openbsd typed pledge and unveil bindings" );
-        unlike( $patch, qr/foreign import ccall unsafe "pledge"/,
-            "$profile removed raw pledge FFI declarations" );
+        like(
+            $patch,
+            qr/readCreateProcessWithExitCode/,
+            "$profile checks openssl command exit status"
+        );
+        like(
+            $patch,
+            qr/all \(`elem` \("rwc" :: String\)\)/,
+            "$profile restricts unveil permissions to rwc"
+        );
+        unlike(
+            $patch,
+            qr/all \(`elem` \("rwcx" :: String\)\)/,
+            "$profile rejects execute permission in unveil rules"
+        );
+        like(
+            $patch,
+            qr/import qualified System\.OpenBSD as OpenBSD/,
+            "$profile uses haskell-openbsd typed pledge and unveil bindings"
+        );
+        unlike(
+            $patch,
+            qr/foreign import ccall unsafe "pledge"/,
+            "$profile removed raw pledge FFI declarations"
+        );
         like( $patch, qr/"sendfd"/,
             "$profile allows sendfd for bounded file-worker IPC" );
         like( $patch, qr/"recvfd"/,
             "$profile allows recvfd for bounded file-worker IPC" );
 
-        open $fh, '<:raw', "patches/$profile/patch-src_Simplex_FileTransfer_Server_Main_hs"
+        open $fh, '<:raw',
+          "patches/$profile/patch-src_Simplex_FileTransfer_Server_Main_hs"
           or die "open XFTP Main patch: $!\n";
         my $main_patch = do { local $/; <$fh> // '' };
         close $fh;
@@ -552,34 +677,52 @@ sub run_command {
             "$profile wires opt-in XFTP privilege separation" );
         like( $main_patch, qr/startFileWorker/,
             "$profile starts the pledged file worker before sandboxing" );
-        like( $main_patch, qr/\[\(fileStorePath, "rwc"\) \| not privsep\]/,
-            "$profile withholds the file store from the network process in privsep mode" );
-        like( $main_patch, qr/runFileWorker fd root/,
-            "$profile intercepts the private worker entry point" );
+        like(
+            $main_patch,
+            qr/\[\(fileStorePath, "rwc"\) \| not privsep\]/,
+"$profile withholds the file store from the network process in privsep mode"
+        );
+        like(
+            $main_patch,
+            qr/runFileWorker fd root/,
+            "$profile intercepts the private worker entry point"
+        );
         like( $main_patch, qr/validateStoreIsolation/,
             "$profile rejects file-store overlap with other unveiled paths" );
 
-        open $fh, '<:raw', "patches/$profile/patch-src_Simplex_FileTransfer_Transport_hs"
+        open $fh, '<:raw',
+          "patches/$profile/patch-src_Simplex_FileTransfer_Transport_hs"
           or die "open XFTP Transport patch: $!\n";
         my $transport_patch = do { local $/; <$fh> // '' };
         close $fh;
         like( $transport_patch, qr/Privsep\.withStorageFile/,
             "$profile routes XFTP chunk writes through storage wrapper" );
-        like( $transport_patch, qr/E\.evaluate \(LC\.sha256Hash bytes\)/,
-            "$profile forces chunk digest before closing the handle" );
+        like(
+            $transport_patch,
+            qr/E\.evaluate \(LC\.sha256Hash bytes\)/,
+            "$profile forces chunk digest before closing the handle"
+        );
 
-        open $fh, '<:raw', "patches/$profile/patch-src_Simplex_FileTransfer_Server_hs"
+        open $fh, '<:raw',
+          "patches/$profile/patch-src_Simplex_FileTransfer_Server_hs"
           or die "open XFTP Server patch: $!\n";
         my $server_patch = do { local $/; <$fh> // '' };
         close $fh;
         like( $server_patch, qr/Privsep\.withStorageFile/,
             "$profile streams XFTP files through storage wrapper" );
-        like( $server_patch, qr/Privsep\.storageFileExists/,
-            "$profile checks XFTP storage existence through wrapper" );
-        like( $server_patch, qr/Privsep\.removeStorageFile/,
-            "$profile removes XFTP storage files through wrapper" );
+        like(
+            $server_patch,
+            qr/Privsep\.storageFileExists/,
+            "$profile checks XFTP storage existence through wrapper"
+        );
+        like(
+            $server_patch,
+            qr/Privsep\.removeStorageFile/,
+            "$profile removes XFTP storage files through wrapper"
+        );
 
-        open $fh, '<:raw', "patches/$profile/patch-add_src_Simplex_FileTransfer_Server_Privsep_hs"
+        open $fh, '<:raw',
+"patches/$profile/patch-add_src_Simplex_FileTransfer_Server_Privsep_hs"
           or die "open XFTP Privsep patch: $!\n";
         my $privsep_patch = do { local $/; <$fh> // '' };
         close $fh;
@@ -587,37 +730,67 @@ sub run_command {
             "$profile provides explicit experimental privsep opt-in" );
         like( $privsep_patch, qr/privsepEnabled,/,
             "$profile exports the privsep opt-in helper" );
-        for my $file (qw(patch-src_Simplex_Messaging_Server_CLI_hs patch-src_Simplex_FileTransfer_Server_Main_hs)) {
-            open my $h, '<:raw', "patches/$profile/$file" or die "open $file: $!";
+
+        for my $file (
+            qw(patch-src_Simplex_Messaging_Server_CLI_hs patch-src_Simplex_FileTransfer_Server_Main_hs)
+          )
+        {
+            open my $h, '<:raw', "patches/$profile/$file"
+              or die "open $file: $!";
             my $patch = do { local $/; <$h> };
-            unlike( $patch, qr/^\+.*\\$/m, "no CPP line continuations in $file" );
+            unlike( $patch, qr/^\+.*\\$/m,
+                "no CPP line continuations in $file" );
         }
-        like( $privsep_patch, qr/handshake `onException` cleanupAfterSpawn/,
-            'worker handshake preserves cleanup on failure' );
+        like(
+            $privsep_patch,
+            qr/handshake `onException` cleanupAfterSpawn/,
+            'worker handshake preserves cleanup on failure'
+        );
         for my $func (qw(storageFileExists removeStorageFile)) {
-            like( $privsep_patch, qr/\Q$func\E :: MonadIO m => FilePath -> m /,
-                "$func supports both IO and server ReaderT callers" );
+            like(
+                $privsep_patch,
+                qr/\Q$func\E :: MonadIO m => FilePath -> m /,
+                "$func supports both IO and server ReaderT callers"
+            );
         }
-        like( $privsep_patch, qr/kind == frameHello/,
-            "$profile matches worker handshake frame by value" );
-        like( $privsep_patch, qr/kind == frameOpenWrite/,
-            "$profile matches worker open frame by value" );
+        like(
+            $privsep_patch,
+            qr/kind == frameHello/,
+            "$profile matches worker handshake frame by value"
+        );
+        like(
+            $privsep_patch,
+            qr/kind == frameOpenWrite/,
+            "$profile matches worker open frame by value"
+        );
         like( $privsep_patch, qr/Ipc\.unlinkAt/,
             "$profile removes worker entries relative to opened parent" );
         like( $privsep_patch, qr/Ipc\.spawnPledged/,
             "$profile spawns the worker with native per-child exec promises" );
         like( $privsep_patch, qr/OpenBSD\.unveilAndLock/,
             "$profile locks worker unveil rules" );
-        like( $privsep_patch, qr/workerFinalPromises =/,
-            "$profile defines worker final promise set" );
-        unlike( $privsep_patch, qr/workerFinalPromises[^\n]*\b(?:Exec|Error)\b/,
-            "$profile omits exec and error promises from the worker" );
-        like( $privsep_patch, qr/nofollow = True/,
-            "$profile opens worker descriptors with O_NOFOLLOW" );
+        like(
+            $privsep_patch,
+            qr/workerFinalPromises =/,
+            "$profile defines worker final promise set"
+        );
+        unlike(
+            $privsep_patch,
+            qr/workerFinalPromises[^\n]*\b(?:Exec|Error)\b/,
+            "$profile omits exec and error promises from the worker"
+        );
+        like(
+            $privsep_patch,
+            qr/nofollow = True/,
+            "$profile opens worker descriptors with O_NOFOLLOW"
+        );
         like( $privsep_patch, qr/openFdAt/,
             "$profile resolves worker files relative to the root descriptor" );
-        like( $privsep_patch, qr/\{-# LANGUAGE NamedFieldPuns #-\}/,
-            "$profile declares NamedFieldPuns for worker records" );
+        like(
+            $privsep_patch,
+            qr/\{-# LANGUAGE NamedFieldPuns #-\}/,
+            "$profile declares NamedFieldPuns for worker records"
+        );
     }
 }
 
@@ -630,8 +803,8 @@ sub run_command {
         ok( -d $base, "$profile haskell-openbsd patch group exists" );
         for my $name (
             qw(patch-add_cbits_ipc_c patch-add_src_System_OpenBSD_Ipc_hs
-               patch-internal_initgroups_header patch-openbsd_cabal
-               patch-system_openbsd_hs)
+            patch-internal_initgroups_header patch-openbsd_cabal
+            patch-system_openbsd_hs)
           )
         {
             ok( -f "$base/$name", "$profile includes $name" );
@@ -644,8 +817,11 @@ sub run_command {
             "$profile IPC sendmsg suppresses SIGPIPE without SO_NOSIGPIPE" );
         like( $c_patch, qr/hs_ipc_spawn_pledged/,
             "$profile provides native pledge-constrained fork/exec helper" );
-        like( $c_patch, qr/pledge\(NULL, exec_promises\)/,
-            "$profile applies explicit per-child exec promises" );
+        like(
+            $c_patch,
+            qr/pledge\(NULL, exec_promises\)/,
+            "$profile applies explicit per-child exec promises"
+        );
         like( $c_patch, qr/SCM_RIGHTS/,
             "$profile passes descriptors with SCM_RIGHTS" );
         like( $c_patch, qr/closefrom/,
@@ -670,14 +846,20 @@ sub run_command {
         close $fh;
         like( $cabal_patch, qr/System\.OpenBSD\.Ipc/,
             "$profile exposes IPC module in openbsd.cabal" );
-        like( $cabal_patch, qr/GHC == 9\.14/,
-            "$profile records GHC 9.14 compatibility target" );
+        like(
+            $cabal_patch,
+            qr/GHC == 9\.14/,
+            "$profile records GHC 9.14 compatibility target"
+        );
         open $fh, '<:raw', "$base/patch-internal_initgroups_header"
           or die "open $base/patch-internal_initgroups_header: $!\n";
         my $header_patch = do { local $/; <$fh> // '' };
         close $fh;
-        like( $header_patch, qr/"unistd\.h initgroups"/,
-            "$profile fixes initgroups FFI header annotation" );
+        like(
+            $header_patch,
+            qr/"unistd\.h initgroups"/,
+            "$profile fixes initgroups FFI header annotation"
+        );
     }
 }
 
@@ -685,90 +867,138 @@ sub run_command {
     open my $fh, '<:raw', 'scripts/build.pl' or die "open build.pl: $!\n";
     my $build_source = do { local $/; <$fh> // '' };
     close $fh;
-    like( $build_source, qr/Haskell OpenBSD commit/,
-        'build.pl records the haskell-openbsd commit pin in build metadata' );
+    like(
+        $build_source,
+        qr/Haskell OpenBSD commit/,
+        'build.pl records the haskell-openbsd commit pin in build metadata'
+    );
     like( $build_source, qr/mq\/haskell-openbsd/,
         'build.pl ships the haskell-openbsd runtime license notice' );
     like( $build_source, qr/SIMPLEX_SOURCE_CACHE/,
         'build.pl supports an offline source-archive cache' );
-    like( $build_source, qr/SQLite variant must link SQLCipher/,
-        'build.pl requires SQLCipher linkage for SQLite Chat' );
-    like( $build_source, qr/must link SQLCipher/,
-        'build.pl requires SQLCipher linkage for server variants' );
+    like(
+        $build_source,
+        qr/SQLite variant must link SQLCipher/,
+        'build.pl requires SQLCipher linkage for SQLite Chat'
+    );
+    like(
+        $build_source,
+        qr/must link SQLCipher/,
+        'build.pl requires SQLCipher linkage for server variants'
+    );
     open $fh, '<:raw', 'scripts/publish.pl' or die "open publish.pl: $!\n";
     my $publish_source = do { local $/; <$fh> // '' };
     close $fh;
-    like( $publish_source, qr/Haskell OpenBSD commit/,
-        'publish.pl verifies the haskell-openbsd commit pin' );
+    like(
+        $publish_source,
+        qr/Haskell OpenBSD commit/,
+        'publish.pl verifies the haskell-openbsd commit pin'
+    );
     like( $publish_source, qr/haskell-openbsd/,
         'publish.pl allowlists the haskell-openbsd runtime license' );
     like( $publish_source, qr/license_copies/,
         'publish.pl verifies runtime license contents against source' );
-    like( $publish_source, qr/does not link SQLCipher/,
-        'publish.pl requires SQLCipher linkage where expected' );
+    like(
+        $publish_source,
+        qr/does not link SQLCipher/,
+        'publish.pl requires SQLCipher linkage where expected'
+    );
     open $fh, '<:raw', 'scripts/validate-toolchain.sh'
       or die "open validate-toolchain.sh: $!\n";
     my $validate_source = do { local $/; <$fh> // '' };
     close $fh;
-    like( $validate_source, qr/default-language: GHC2024/,
-        'toolchain smoke test exercises GHC2024' );
-    like( $validate_source, qr/-std=c23/, 'toolchain smoke test exercises C23' );
+    like(
+        $validate_source,
+        qr/default-language: GHC2024/,
+        'toolchain smoke test exercises GHC2024'
+    );
+    like( $validate_source, qr/-std=c23/,
+        'toolchain smoke test exercises C23' );
     open $fh, '<:raw', 'scripts/run-native-tests.sh'
       or die "open run-native-tests.sh: $!\n";
     my $native_source = do { local $/; <$fh> // '' };
     close $fh;
-    like( $native_source, qr/--privsep-file-worker 0/,
-        'native smoke test exercises the private worker dispatch' );
-    like( $native_source, qr/124\|137\|143/,
-        'native smoke test distinguishes timeout from worker rejection' );
+    like(
+        $native_source,
+        qr/--privsep-file-worker 0/,
+        'native smoke test exercises the private worker dispatch'
+    );
+    like(
+        $native_source,
+        qr/^\h*124\h*\|\h*137\h*\|\h*143\h*\)\s*die "xftp-server timed out/m,
+        'native smoke test distinguishes timeout from worker rejection'
+    );
     open $fh, '<:raw', 'docs/privilege-separation.md'
       or die "open privilege-separation.md: $!\n";
     my $privsep_doc = do { local $/; <$fh> // '' };
     close $fh;
-    like( $privsep_doc, qr/d081b2444b95a6536bc894b39dd61083e94bf340/,
-        'privilege-separation doc records the pinned haskell-openbsd commit' );
+    like(
+        $privsep_doc,
+        qr/d081b2444b95a6536bc894b39dd61083e94bf340/,
+        'privilege-separation doc records the pinned haskell-openbsd commit'
+    );
     like( $privsep_doc, qr/SIMPLEX_PRIVSEP/,
         'privilege-separation doc documents the experimental opt-in' );
-    unlike( $privsep_doc, qr/not added to the pinned source set/,
-        'privilege-separation doc no longer claims haskell-openbsd is absent' );
+    unlike(
+        $privsep_doc,
+        qr/not added to the pinned source set/,
+        'privilege-separation doc no longer claims haskell-openbsd is absent'
+    );
 }
 
 {
-    my $work = tempdir( CLEANUP => 1 );
+    my $work      = tempdir( CLEANUP => 1 );
     my $chat_plan = "$work/chat.json";
     my $mq_plan   = "$work/mq.json";
     for my $spec ( [ $chat_plan, 'simplex-chat' ], [ $mq_plan, 'simplexmq' ] ) {
         open my $fh, '>:raw', $spec->[0] or die "open $spec->[0]: $!\n";
-        print {$fh} '{"install-plan":[{"pkg-name":"' . $spec->[1]
+        print {$fh} '{"install-plan":[{"pkg-name":"'
+          . $spec->[1]
           . '","pkg-version":"7.2.0.0"}]}';
         close $fh;
     }
     my $out = "$work/sbom.cdx.json";
     my ( $ok, $stdout ) = run_command(
-        'env', 'SOURCE_DATE_EPOCH=1797292800', 'perl', 'scripts/build-sbom.pl',
-        $out, 'sqlite', 'simplex-7.2.0.0-openbsd-8.0-stable-amd64-sqlite',
-        $chat_plan, $mq_plan
+        'env',
+        'SOURCE_DATE_EPOCH=1797292800',
+        'perl',
+        'scripts/build-sbom.pl',
+        $out,
+        'sqlite',
+        'simplex-7.2.0.0-openbsd-8.0-stable-amd64-sqlite',
+        $chat_plan,
+        $mq_plan
     );
-    ok( $ok, 'build-sbom generates an SBOM from resolved plans' );
+    ok( $ok,     'build-sbom generates an SBOM from resolved plans' );
     ok( -f $out, 'build-sbom writes the requested output file' );
     if ( -f $out ) {
         my @sbom_stat = stat $out;
-        is( $sbom_stat[2] & oct(7777), oct(644),
-            'build-sbom writes metadata with readable permissions' );
+        is( $sbom_stat[2] & oct(7777),
+            oct(644), 'build-sbom writes metadata with readable permissions' );
         open my $fh, '<:raw', $out or die "open $out: $!\n";
         my $content = do { local $/; <$fh> // '' };
         close $fh;
         my $doc = JSON::PP->new->decode($content);
         is( $doc->{bomFormat}, 'CycloneDX', 'SBOM declares CycloneDX format' );
-        is( $doc->{specVersion}, '1.4', 'SBOM uses CycloneDX 1.4' );
-        ok( ( ref $doc->{components} eq 'ARRAY' && @{ $doc->{components} } > 0 ),
-            'SBOM records components' );
-        ok( ( grep { ( $_->{name} // '' ) eq 'simplex-chat' } @{ $doc->{components} || [] } ),
-            'SBOM includes a resolved plan component' );
+        is( $doc->{specVersion}, '1.4',     'SBOM uses CycloneDX 1.4' );
+        ok(
+            (
+                ref $doc->{components} eq 'ARRAY'
+                  && @{ $doc->{components} } > 0
+            ),
+            'SBOM records components'
+        );
+        ok(
+            (
+                grep { ( $_->{name} // '' ) eq 'simplex-chat' }
+                  @{ $doc->{components} || [] }
+            ),
+            'SBOM includes a resolved plan component'
+        );
         my %props = map { ( $_->{name} // '' ) => ( $_->{value} // '' ) }
           @{ $doc->{metadata}{component}{properties} || [] };
-        is( $props{'simplex:storage-backend'}, 'sqlite',
-            'SBOM records the selected storage backend' );
+        is( $props{'simplex:storage-backend'},
+            'sqlite', 'SBOM records the selected storage backend' );
     }
 }
 
@@ -776,12 +1006,19 @@ sub run_command {
     open my $fh, '<:raw', 'scripts/build.pl' or die "open build.pl: $!\n";
     my $source = do { local $/; <$fh> // '' };
     close $fh;
-    like( $source, qr/SIMPLEX_CABAL_CACHE/, 'build.pl supports a prepopulated offline Cabal cache' );
-    like( $source, qr/\$ENV\{SOURCE_OFFLINE\}\s*=\s*\$offline_build/,
-        'build.pl propagates SIMPLEX_OFFLINE to source preparation' );
-    like( $source, qr/assert_backend_linkage/, 'build.pl checks backend linkage invariants' );
-    like( $source, qr/build-sbom\.pl/, 'build.pl generates an SBOM for each variant' );
-    like( $source, qr/normalize_mtimes/, 'build.pl normalizes archive timestamps' );
+    like( $source, qr/SIMPLEX_CABAL_CACHE/,
+        'build.pl supports a prepopulated offline Cabal cache' );
+    like(
+        $source,
+        qr/\$ENV\{SOURCE_OFFLINE\}\s*=\s*\$offline_build/,
+        'build.pl propagates SIMPLEX_OFFLINE to source preparation'
+    );
+    like( $source, qr/assert_backend_linkage/,
+        'build.pl checks backend linkage invariants' );
+    like( $source, qr/build-sbom\.pl/,
+        'build.pl generates an SBOM for each variant' );
+    like( $source, qr/normalize_mtimes/,
+        'build.pl normalizes archive timestamps' );
 }
 
 {
@@ -789,10 +1026,14 @@ sub run_command {
     my $source = do { local $/; <$fh> // '' };
     close $fh;
     like( $source, qr/sbom\.cdx\.json/, 'publish.pl validates the SBOM copy' );
-    like( $source, qr/has_sqlcipher/, 'publish.pl checks SQLCipher linkage invariants' );
-    like( $source, qr/expected_downloads/, 'publish.pl validates the source download cache' );
-    like( $source, qr/build-sbom\.pl/, 'publish.pl allows build-sbom.pl in source bundles' );
-    like( $source, qr/package-openbsd\.sh/, 'publish.pl allows package-openbsd.sh in source bundles' );
+    like( $source, qr/has_sqlcipher/,
+        'publish.pl checks SQLCipher linkage invariants' );
+    like( $source, qr/expected_downloads/,
+        'publish.pl validates the source download cache' );
+    like( $source, qr/build-sbom\.pl/,
+        'publish.pl allows build-sbom.pl in source bundles' );
+    like( $source, qr/package-openbsd\.sh/,
+        'publish.pl allows package-openbsd.sh in source bundles' );
 }
 
 {
@@ -800,49 +1041,95 @@ sub run_command {
       or die "open native-release.yml: $!\n";
     my $source = do { local $/; <$fh> // '' };
     close $fh;
-    like( $source, qr/channel:.*fromJSON\(inputs\.channel == 'both' && '\["stable","current"\]'/,
-        'native release workflow covers both OpenBSD channels' );
-    like( $source, qr/backend:.*fromJSON\(inputs\.backend == 'both' && '\["sqlite","postgresql"\]'/,
-        'native release workflow covers both storage backends' );
+    like(
+        $source,
+qr/channel:.*fromJSON\(inputs\.channel == 'both' && '\["stable","current"\]'/,
+        'native release workflow covers both OpenBSD channels'
+    );
+    like(
+        $source,
+qr/backend:.*fromJSON\(inputs\.backend == 'both' && '\["sqlite","postgresql"\]'/,
+        'native release workflow covers both storage backends'
+    );
     my ($signer) = $source =~ /^  sign:\n(.*?)^  test-signed:/ms;
-    like($signer, qr/environment: package-signing/, 'signing uses a dedicated environment');
-    unlike($signer, qr/openbsd-vm|github\.token/, 'signer has no VM or explicit GitHub token');
-    like($signer, qr/--check-candidate.*secrets\.SIGNIFY_PACKAGE_KEY.*sign-package\.sh/s,
-        'candidate validation precedes signing');
-    is(scalar(() = $source =~ /secrets\.SIGNIFY_PACKAGE_KEY/g), 1, 'secret used once');
-    like($source, qr/^  prepare-toolchain-arm64:\n.*?needs: validate-amd64/ms,
-        'arm64 toolchain requires amd64 validation');
+    like(
+        $signer,
+        qr/environment: package-signing/,
+        'signing uses a dedicated environment'
+    );
+    unlike( $signer, qr/openbsd-vm|github\.token/,
+        'signer has no VM or explicit GitHub token' );
+    like(
+        $signer,
+        qr/--check-candidate.*secrets\.SIGNIFY_PACKAGE_KEY.*sign-package\.sh/s,
+        'candidate validation precedes signing'
+    );
+    is( scalar( () = $source =~ /secrets\.SIGNIFY_PACKAGE_KEY/g ),
+        1, 'secret used once' );
+    like(
+        $source,
+        qr/^  prepare-toolchain-arm64:\n.*?needs: validate-amd64/ms,
+        'arm64 toolchain requires amd64 validation'
+    );
+
     for my $arch (qw(amd64 arm64)) {
         my $suffix = $arch eq 'amd64' ? '' : '-arm64';
-        like($source, qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$suffix, test-signed$suffix, upstream$suffix\]/ms,
-            "$arch requires all build and test jobs");
+        like(
+            $source,
+qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$suffix, test-signed$suffix, upstream$suffix\]/ms,
+            "$arch requires all build and test jobs"
+        );
     }
-    like($source, qr/^  publish:\n.*?needs: \[validate-amd64, validate-arm64\]/ms, 'publication requires both native validation gates');
+    like(
+        $source,
+        qr/^  publish:\n.*?needs: \[validate-amd64, validate-arm64\]/ms,
+        'publication requires both native validation gates'
+    );
 }
 
 {
-    open my $fh, '<:raw', 'scripts/check-static.sh' or die "open check-static.sh: $!\n";
+    open my $fh, '<:raw', 'scripts/check-static.sh'
+      or die "open check-static.sh: $!\n";
     my $source = do { local $/; <$fh> // '' };
     close $fh;
     like( $source, qr/scripts\/\*\.pm/, 'static checks compile Perl modules' );
-    like( $source, qr/rc\.d\/\*/, 'static checks cover rc.d scripts' );
-    like( $source, qr/mandoc -T lint/, 'static checks lint manual pages with mandoc' );
+    like( $source, qr/rc\.d\/\*/,       'static checks cover rc.d scripts' );
+    like(
+        $source,
+        qr/mandoc -T lint/,
+        'static checks lint manual pages with mandoc'
+    );
 }
 
 {
-    for my $man ( 'man/simplex-chat.1', 'man/smp-server.1', 'man/xftp-server.1' ) {
+    for
+      my $man ( 'man/simplex-chat.1', 'man/smp-server.1', 'man/xftp-server.1' )
+    {
         ok( -f $man, "manual page exists: $man" );
     }
-    open my $fh, '<:raw', 'man/simplex-chat.1' or die "open simplex-chat.1: $!\n";
+    open my $fh, '<:raw', 'man/simplex-chat.1'
+      or die "open simplex-chat.1: $!\n";
     my $chat_man = do { local $/; <$fh> // '' };
     close $fh;
-    like( $chat_man, qr/Fl -create-schema/, 'Chat manual documents --create-schema' );
-    like( $chat_man, qr/Fl y \| Fl -yes-migrate/, 'Chat manual documents --yes-migrate' );
+    like(
+        $chat_man,
+        qr/Fl -create-schema/,
+        'Chat manual documents --create-schema'
+    );
+    like(
+        $chat_man,
+        qr/Fl y \| Fl -yes-migrate/,
+        'Chat manual documents --yes-migrate'
+    );
     for my $man ( 'man/smp-server.1', 'man/xftp-server.1' ) {
         open $fh, '<:raw', $man or die "open $man: $!\n";
         my $text = do { local $/; <$fh> // '' };
         close $fh;
-        like( $text, qr/Fl -confirm-migrations/, "$man documents --confirm-migrations" );
+        like(
+            $text,
+            qr/Fl -confirm-migrations/,
+            "$man documents --confirm-migrations"
+        );
     }
 }
 
@@ -856,22 +1143,26 @@ sub run_command {
     open my $file, '>:raw', "$work/src/bin/hello" or die "open hello: $!\n";
     print {$file} "payload\n";
     close $file;
-    symlink 'hello', "$work/src/bin/hello-link" or die "symlink hello-link: $!\n";
+    symlink 'hello', "$work/src/bin/hello-link"
+      or die "symlink hello-link: $!\n";
     my $archive = "$work/artifact/toolchain-openbsd-test.tar.gz";
-    my $tar_ok  = system( 'tar', '-czf', $archive, '-C', "$work/src", '.' ) == 0;
+    my $tar_ok = system( 'tar', '-czf', $archive, '-C', "$work/src", '.' ) == 0;
     ok( $tar_ok, 'test creates a safe synthetic toolchain archive' );
+
     if ($tar_ok) {
         open my $manifest, '>:raw', "$archive.sha256"
           or die "open synthetic manifest: $!\n";
         print {$manifest} "SHA256 (toolchain-openbsd-test.tar.gz) = test\n";
         close $manifest;
         my $prefix = "$work/prefix";
-        my ( $ok, $stdout ) = run_command(
-            'env', "PATH=$work/bin:$ENV{PATH}",
-            'sh', 'scripts/restore-toolchain.sh', "$work/artifact", $prefix
-        );
-        ok( $ok, 'restore-toolchain accepts a safe archive with a valid manifest' );
-        ok( -f "$prefix/bin/hello", 'restore-toolchain installs extracted files' );
+        my ( $ok, $stdout ) =
+          run_command( 'env', "PATH=$work/bin:$ENV{PATH}",
+            'sh',             'scripts/restore-toolchain.sh',
+            "$work/artifact", $prefix );
+        ok( $ok,
+            'restore-toolchain accepts a safe archive with a valid manifest' );
+        ok( -f "$prefix/bin/hello",
+            'restore-toolchain installs extracted files' );
     }
 }
 
@@ -888,31 +1179,32 @@ sub run_command {
     close $file;
     chmod 0777, $file_path or die "chmod $file_path: $!\n";
     my $archive = "$work/artifact/toolchain-openbsd-test.tar.gz";
-    my $tar_ok  = system( 'tar', '-czf', $archive, '-C', "$work/src", '.' ) == 0;
+    my $tar_ok = system( 'tar', '-czf', $archive, '-C', "$work/src", '.' ) == 0;
+
     if ($tar_ok) {
         open my $manifest, '>:raw', "$archive.sha256"
           or die "open synthetic manifest: $!\n";
         print {$manifest} "SHA256 (toolchain-openbsd-test.tar.gz) = test\n";
         close $manifest;
         my ( $ok, $stdout ) = run_command(
-            'env', "PATH=$work/bin:$ENV{PATH}",
-            'sh', 'scripts/restore-toolchain.sh', "$work/artifact", "$work/prefix"
+            'env',            "PATH=$work/bin:$ENV{PATH}",
+            'sh',             'scripts/restore-toolchain.sh',
+            "$work/artifact", "$work/prefix"
         );
         ok( !$ok, 'restore-toolchain rejects a world-writable archive member' );
-        ok( !-e "$work/prefix", 'restore-toolchain leaves no prefix after rejection' );
+        ok( !-e "$work/prefix",
+            'restore-toolchain leaves no prefix after rejection' );
     }
 }
 
-
 {
     my $valid = tempdir( CLEANUP => 1 );
-    my ( $copy_ok ) = run_command( 'cp', '-R', $project, "$valid/repo" );
+    my ($copy_ok) = run_command( 'cp', '-R', $project, "$valid/repo" );
     ok( $copy_ok, 'test copies repository for manifest regression checks' );
     if ($copy_ok) {
         remove_tree("$valid/repo/.git");
-        my ( $ok, $out ) = run_command(
-            'perl', "$valid/repo/scripts/check-manifests.pl"
-        );
+        my ( $ok, $out ) =
+          run_command( 'perl', "$valid/repo/scripts/check-manifests.pl" );
         ok( $ok, 'check-manifests accepts an unmodified repository copy' );
 
         my $bootstrap_path = "$valid/repo/sources/bootstrap.tsv";
@@ -928,9 +1220,8 @@ sub run_command {
         print {$bootstrap_out} $broken
           or die "write $bootstrap_path: $!\n";
         close $bootstrap_out or die "close $bootstrap_path: $!\n";
-        ( $ok, $out ) = run_command(
-            'perl', "$valid/repo/scripts/check-manifests.pl"
-        );
+        ( $ok, $out ) =
+          run_command( 'perl', "$valid/repo/scripts/check-manifests.pl" );
         ok( !$ok, 'check-manifests rejects unpaired bootstrap records' );
         open $bootstrap_out, '>:raw', $bootstrap_path
           or die "open $bootstrap_path: $!\n";
@@ -942,32 +1233,32 @@ sub run_command {
           or die "append chat.packages: $!\n";
         print {$fh} "postgresql-libpq/postgresql-libpq.cabal\n";
         close $fh;
-        ( $ok, $out ) = run_command(
-            'perl', "$valid/repo/scripts/check-manifests.pl"
-        );
-        ok( !$ok, 'check-manifests rejects a PostgreSQL package in a SQLite list' );
+        ( $ok, $out ) =
+          run_command( 'perl', "$valid/repo/scripts/check-manifests.pl" );
+        ok( !$ok,
+            'check-manifests rejects a PostgreSQL package in a SQLite list' );
     }
 }
 
 {
     my $work = tempdir( CLEANUP => 1 );
-    my ( $copy_ok ) = run_command( 'cp', '-R', $project, "$work/repo" );
+    my ($copy_ok) = run_command( 'cp', '-R', $project, "$work/repo" );
     if ($copy_ok) {
         remove_tree("$work/repo/.git");
-        open my $fh, '>>:raw', "$work/repo/patches/chat/simplexmq/patch-simplexmq_cabal"
+        open my $fh, '>>:raw',
+          "$work/repo/patches/chat/simplexmq/patch-simplexmq_cabal"
           or die "append patch: $!\n";
         print {$fh} "\n# unexpected content drift\n";
         close $fh;
-        my ( $ok, $out ) = run_command(
-            'perl', "$work/repo/scripts/check-manifests.pl"
-        );
+        my ( $ok, $out ) =
+          run_command( 'perl', "$work/repo/scripts/check-manifests.pl" );
         ok( !$ok, 'check-manifests rejects patch-series content drift' );
     }
 }
 
 {
     my $work = tempdir( CLEANUP => 1 );
-    my ( $copy_ok ) = run_command( 'cp', '-R', $project, "$work/repo" );
+    my ($copy_ok) = run_command( 'cp', '-R', $project, "$work/repo" );
     if ($copy_ok) {
         remove_tree("$work/repo/.git");
         my $versions_path = "$work/repo/sources/versions.tsv";
@@ -975,36 +1266,34 @@ sub run_command {
           or die "open $versions_path: $!\n";
         my $versions = do { local $/; <$in> // '' };
         close $in or die "close $versions_path: $!\n";
-        $versions =~ s/^source-date-epoch\t[0-9]+$/source-date-epoch\t9999999999/m
+        $versions =~
+          s/^source-date-epoch\t[0-9]+$/source-date-epoch\t9999999999/m
           or die "source-date-epoch record not found\n";
         open my $out, '>:raw', $versions_path
           or die "open $versions_path: $!\n";
         print {$out} $versions or die "write $versions_path: $!\n";
-        close $out or die "close $versions_path: $!\n";
-        my ( $ok, $log ) = run_command(
-            'perl', "$work/repo/scripts/check-manifests.pl"
-        );
-        ok( !$ok,
-            'check-manifests rejects an out-of-range source-date-epoch' );
+        close $out             or die "close $versions_path: $!\n";
+        my ( $ok, $log ) =
+          run_command( 'perl', "$work/repo/scripts/check-manifests.pl" );
+        ok( !$ok, 'check-manifests rejects an out-of-range source-date-epoch' );
     }
 }
 
 {
     my $work = tempdir( CLEANUP => 1 );
-    my ( $copy_ok ) = run_command( 'cp', '-R', $project, "$work/repo" );
+    my ($copy_ok) = run_command( 'cp', '-R', $project, "$work/repo" );
     if ($copy_ok) {
         remove_tree("$work/repo/.git");
         open my $fh, '>>:raw', "$work/repo/sources/chat.tsv"
           or die "append chat.tsv: $!\n";
-        print {$fh} "aeson\t953476e998402e4f00d73edcdd2b1f38fda7a11aa2c1d1a26d56f5d86e2638d9\thttps://codeload.github.com/simplex-chat/aeson/tar.gz/ffd6c0d89ab02b06991d8157724ba95885a72b34\n";
+        print {$fh}
+"aeson\t953476e998402e4f00d73edcdd2b1f38fda7a11aa2c1d1a26d56f5d86e2638d9\thttps://codeload.github.com/simplex-chat/aeson/tar.gz/ffd6c0d89ab02b06991d8157724ba95885a72b34\n";
         close $fh;
-        my ( $ok, $out ) = run_command(
-            'perl', "$work/repo/scripts/check-manifests.pl"
-        );
+        my ( $ok, $out ) =
+          run_command( 'perl', "$work/repo/scripts/check-manifests.pl" );
         ok( !$ok, 'check-manifests rejects duplicate manifest destinations' );
     }
 }
-
 
 {
     open my $fh, '<:raw', 'scripts/publish.pl' or die "open publish.pl: $!\n";
@@ -1012,15 +1301,20 @@ sub run_command {
     close $fh;
     if ( $source =~ /my \@documentation = qw\((.*?)\);/s ) {
         my @docs = grep { length } split /\s+/, $1;
-        ok( @docs > 0, 'publish.pl defines the bundled documentation allowlist' );
+        ok( @docs > 0,
+            'publish.pl defines the bundled documentation allowlist' );
         for my $doc (@docs) {
-            ok( -f "docs/$doc", "documented allowlist entry exists: docs/$doc" );
+            ok( -f "docs/$doc",
+                "documented allowlist entry exists: docs/$doc" );
         }
     }
     else {
         fail('publish.pl documentation allowlist is parseable');
     }
-    ok( -f 'scripts/package-openbsd.sh', 'OpenBSD pkg_create helper is present' );
+    ok(
+        -f 'scripts/package-openbsd.sh',
+        'OpenBSD pkg_create helper is present'
+    );
     open my $pkg_fh, '<:raw', 'scripts/package-openbsd.sh'
       or die "open package-openbsd.sh: $!\n";
     my $pkg_source = do { local $/; <$pkg_fh> // '' };
@@ -1034,34 +1328,38 @@ sub run_command {
     ok( -f 'scripts/build-sbom.pl', 'SBOM generator is present' );
 }
 
-
 {
     my $work = tempdir( CLEANUP => 1 );
-    my $log = "$work/build.log";
-    my ( $ok, $out ) = run_command(
-        'sh', '-c',
+    my $log  = "$work/build.log";
+    my ( $ok, $out ) =
+      run_command( 'sh', '-c',
         'SIMPLEX_OFFLINE=1 perl scripts/build.pl stable "$1" >"$2" 2>&1',
-        'sh', "$work/out", $log
-    );
+        'sh', "$work/out", $log );
     ok( !$ok, 'build.pl rejects offline mode without a Cabal cache' );
-    my $message = -f $log ? do {
+    my $message = -f $log
+      ? do {
         open my $fh, '<:raw', $log or die "open $log: $!\n";
         local $/;
         <$fh> // '';
-    } : '';
+      }
+      : '';
     like( $message, qr/SIMPLEX_CABAL_CACHE/,
         'build.pl offline failure explains SIMPLEX_CABAL_CACHE' );
 }
 
 {
-    my $work = tempdir( CLEANUP => 1 );
+    my $work        = tempdir( CLEANUP => 1 );
     my $cabal_cache = "$work/cabal-cache";
     mkdir $cabal_cache or die "mkdir $cabal_cache: $!\n";
     my $log = "$work/build.log";
     my ( $ok, $out ) = run_command(
-        'sh', '-c',
-        'SIMPLEX_OFFLINE=1 SIMPLEX_CABAL_CACHE="$1" perl scripts/build.pl stable "$2" >"$3" 2>&1',
-        'sh', $cabal_cache, "$work/out", $log
+        'sh',
+        '-c',
+'SIMPLEX_OFFLINE=1 SIMPLEX_CABAL_CACHE="$1" perl scripts/build.pl stable "$2" >"$3" 2>&1',
+        'sh',
+        $cabal_cache,
+        "$work/out",
+        $log
     );
     ok( !$ok, 'build.pl offline mode requires a source archive cache' );
     open my $fh, '<:raw', $log or die "open $log: $!\n";

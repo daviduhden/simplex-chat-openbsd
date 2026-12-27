@@ -5,7 +5,7 @@ use Digest::SHA;
 use File::Basename qw(dirname);
 use File::Spec;
 use File::Temp qw(tempfile);
-use FindBin qw($RealBin);
+use FindBin    qw($RealBin);
 use JSON::PP;
 use POSIX qw(strftime);
 
@@ -43,7 +43,7 @@ for my $line ( split /\n/, read_all('sources/versions.tsv') ) {
     die "Invalid sources/versions.tsv record\n"
       unless !@extra
       && defined $value
-      && $key =~ /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
+      && $key   =~ /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
       && $value =~ /\A[0-9][A-Za-z0-9._-]*\z/;
     die "Duplicate sources/versions.tsv key: $key\n" if exists $versions{$key};
     $versions{$key} = $value;
@@ -62,8 +62,8 @@ my %bom_refs;
 sub parse_version_from_target {
     my ($target) = @_;
     my $base = $target;
-    $base =~ s{.*/}{};
-    $base =~ s/\.(?:tar\.gz|tar\.xz|cabal)\z//;
+    $base              =~ s{.*/}{};
+    $base              =~ s/\.(?:tar\.gz|tar\.xz|cabal)\z//;
     return $1 if $base =~ /-([0-9]+(?:\.[0-9]+)+[A-Za-z0-9._-]*)\z/;
     return '';
 }
@@ -89,16 +89,16 @@ for my $manifest (
           && $target !~ m{(?:^|/)\.{1,2}(?:/|$)|//|/$}
           && defined $digest
           && $digest =~ /\A[0-9a-f]{64}\z/;
-        my $ref = "source:$manifest:" . $n++;
-        my $version = parse_version_from_target($target);
+        my $ref       = "source:$manifest:" . $n++;
+        my $version   = parse_version_from_target($target);
         my %component = (
-            type      => 'file',
-            'bom-ref' => $ref,
-            name      => $target,
-            hashes    => [ { alg => 'SHA-256', content => $digest } ],
+            type               => 'file',
+            'bom-ref'          => $ref,
+            name               => $target,
+            hashes             => [ { alg  => 'SHA-256', content => $digest } ],
             externalReferences => [ { type => 'distribution', url => $url } ],
-            properties => [
-                { name => 'simplex:manifest', value => $manifest },
+            properties         => [
+                { name => 'simplex:manifest',    value => $manifest },
                 { name => 'simplex:destination', value => $target },
             ],
         );
@@ -117,15 +117,16 @@ for my $spec ( [ 'chat', $chat_plan ], [ 'mq', $mq_plan ] ) {
     $walk = sub {
         my ($node) = @_;
         if ( ref $node eq 'HASH' ) {
-            if ( defined $node->{'pkg-name'} && defined $node->{'pkg-version'} ) {
+            if ( defined $node->{'pkg-name'} && defined $node->{'pkg-version'} )
+            {
                 my $name = $node->{'pkg-name'};
                 my $ver  = $node->{'pkg-version'};
                 die "Invalid package entry in $path\n"
                   unless $name =~ /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
                   && $ver =~ /\A[0-9][A-Za-z0-9._-]*\z/;
                 my $key = "$name\0$ver";
-                $plan_packages{$key}{name} = $name;
-                $plan_packages{$key}{version} = $ver;
+                $plan_packages{$key}{name}               = $name;
+                $plan_packages{$key}{version}            = $ver;
                 $plan_packages{$key}{profiles}{$profile} = 1;
             }
             $walk->($_) for values %$node;
@@ -139,21 +140,21 @@ for my $spec ( [ 'chat', $chat_plan ], [ 'mq', $mq_plan ] ) {
 
 for my $key ( sort keys %plan_packages ) {
     my $entry = $plan_packages{$key};
-    my $ref = 'plan:' . $entry->{name} . '-' . $entry->{version};
+    my $ref   = 'plan:' . $entry->{name} . '-' . $entry->{version};
     next if $bom_refs{$ref}++;
     my @profiles = sort keys %{ $entry->{profiles} };
-    push @components, {
-        type      => 'library',
-        'bom-ref' => $ref,
-        name      => $entry->{name},
-        version   => $entry->{version},
-        properties => [
-            { name => 'simplex:profiles', value => join( ',', @profiles ) },
-        ],
-    };
+    push @components,
+      {
+        type       => 'library',
+        'bom-ref'  => $ref,
+        name       => $entry->{name},
+        version    => $entry->{version},
+        properties =>
+          [ { name => 'simplex:profiles', value => join( ',', @profiles ) }, ],
+      };
 }
 
-my $json = JSON::PP->new->canonical(1)->pretty(1)->utf8(1);
+my $json     = JSON::PP->new->canonical(1)->pretty(1)->utf8(1);
 my $document = {
     bomFormat   => 'CycloneDX',
     specVersion => '1.4',
@@ -168,15 +169,18 @@ my $document = {
             }
         ],
         component => {
-            type        => 'application',
-            'bom-ref'   => "variant:$label",
-            name        => 'simplex-chat-openbsd',
-            version     => $versions{package},
-            properties  => [
+            type       => 'application',
+            'bom-ref'  => "variant:$label",
+            name       => 'simplex-chat-openbsd',
+            version    => $versions{package},
+            properties => [
                 { name => 'simplex:storage-backend', value => $backend },
-                { name => 'simplex:artifact', value => $label },
-                { name => 'simplex:toolchain-ghc', value => $versions{ghc} },
-                { name => 'simplex:toolchain-cabal-install', value => $versions{'cabal-install'} },
+                { name => 'simplex:artifact',        value => $label },
+                { name => 'simplex:toolchain-ghc',   value => $versions{ghc} },
+                {
+                    name  => 'simplex:toolchain-cabal-install',
+                    value => $versions{'cabal-install'}
+                },
             ],
         },
     },
@@ -186,7 +190,7 @@ my $document = {
 my ( $fh, $tmp ) = tempfile( '.sbom.XXXXXXXX', DIR => dirname($output) );
 chmod 0644, $tmp or die "chmod $tmp: $!\n";
 print {$fh} $json->encode($document) or die "write $tmp: $!\n";
-close $fh or die "close $tmp: $!\n";
+close $fh                            or die "close $tmp: $!\n";
 rename $tmp, $output or do {
     unlink $tmp;
     die "rename $tmp to $output: $!\n";
