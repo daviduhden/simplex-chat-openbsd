@@ -1,170 +1,174 @@
-# Privilege separation and sandboxing
+# Service privileges and XFTP worker isolation
 
-OpenBSD service accounts, `rc.d`, `pledge(2)`, `unveil(2)`, and the pinned
-`haskell-openbsd` bindings provide the security boundary in this repository.
-The provided service definitions
-run each server directly as its service account. Each `start` process
-applies its own sandbox after parsing configuration. An optional experimental
-XFTP file-worker process adds a separately confined role for the file store.
+The supplied `rc.d` scripts start SMP and XFTP under separate service
+accounts. Each server applies its own OpenBSD policy during `start`.
+**The default XFTP service accesses the file store directly.** The
+optional worker adds a second process under the same XFTP account.
 
-## Current privilege model
+This page describes the implemented policy and the tests required to
+verify it. See [release evidence](audit.md) for what actually ran and
+[service setup](services.md) for accounts, ownership and configuration.
 
-- The `smp_server` and `xftp_server` services run as `_simplexsmp` and
-  `_simplexxftp` respectively. They bind unprivileged ports and never start as
-  root through the supplied `rc.d` scripts.
-- Configuration and state directories are owned by the corresponding service
-  account and use mode `0700`. Services create files under
-  `umask 077`.
-- Administrative commands (`init`, `cert`, `delete`, and `database`) run with
-  the caller's privileges because they generate keys, invoke the base-system
-  `openssl(1)`, or perform database import/export steps. Run them as the
-  service account using the restricted procedures in
-  [services.md](services.md).
-- The Chat CLI is not sandboxed. It must access user-selected profiles, export
-  and download directories, SQLCipher or PostgreSQL files and sockets,
-  proxies, transfers, and terminal devices. A policy based on native traces remains pending.
-- `scripts/build.pl` and the build scripts run as an unprivileged builder on a
-  disposable guest. They clear compiler, linker, loader, proxy, and XDG
-  overrides before using the private toolchain.
+## Process and privilege matrix
 
-## Pinned `haskell-openbsd` bindings
+The service identity below names both the user and primary group.
+Interactive and administrative commands inherit the caller's groups.
+The policies in these tables describe static review of the current code.
+The [2026-12-27 checks](audit.md#what-the-jobs-exercised) exercised Chat,
+SMP, direct XFTP and an experimental split download on amd64. Exact
+promise sets for this revision still require native validation.
 
-The server sandbox reuses
-[haskell-openbsd](https://github.com/daviduhden/haskell-openbsd) at commit
-`d081b2444b95a6536bc894b39dd61083e94bf340` (codeload archive SHA-256
-`853ca94211f9b16c01ebebbcffc5d0415ef6440782a215fbc3ffd99190a34cfb`,
-BSD-3-Clause). The archive is pinned in `sources/chat.tsv` and
-`sources/mq.tsv`. The file `haskell-openbsd/openbsd.cabal` is listed in all four
-package manifests. `sources/common.project` enables the package's
-`openbsd80` flag, which exposes the typed 8.0 promise inventory (without the
-legacy `exec` and `error` promises) and `getexecpath(3)`.
+| Process | Identity | Authority and limits |
+| --- | --- | --- |
+| `simplex-chat` | Interactive user | Runs outside the server sandbox. It needs profile files, terminal devices, network connections, downloads, exports and the selected database. |
+| `smp_server` service | `_simplexsmp` | One unprivileged process handles listeners, queue and message stores, proxying and optional name resolution. |
+| `xftp_server` service | `_simplexxftp` | One unprivileged process handles listeners, metadata and stored files by default. |
+| XFTP parent with `SIMPLEX_PRIVSEP=1` | `_simplexxftp` | Handles network traffic and metadata. Requests file operations through a private socket and streams data through returned descriptors. |
+| XFTP file worker | `_simplexxftp` | Opens, checks and removes entries under the configured store. It has no Internet socket or DNS promise. |
+| Server administration | Caller | `init`, `cert`, `delete` and database commands run outside the serving policy. Use the service account with `umask 077` for setup, renewal and database operations. Certificate operations invoke the base system's `/usr/bin/openssl`. |
 
-Both profiles apply the same maintained patch group
-`patches/{chat,mq}/haskell-openbsd` during source preparation.
+**Avoid the top-level `delete` command on the packaged service paths.**
+The service account can erase its configuration files but cannot remove
+the configuration directory from the root-owned `/etc/simplex` parent.
+Deletion can therefore stop after destroying credentials and before
+removing state under `/var/simplex`. Keep the parent directories protected.
+Follow the [package removal procedure](packaging.md#replace-or-remove)
+and review retained data separately.
 
-- `patch-openbsd_cabal` exposes `System.OpenBSD.Ipc` and `cbits/ipc.c` and
-  records GHC 9.14 alongside the upstream GHC 9.10 compatibility target.
-- `patch-add_cbits_ipc_c` adds bounded Unix-domain framing, single-descriptor
-  `SCM_RIGHTS` passing with strict descriptor-count/truncation/`MSG_CMSG_CLOEXEC`
-  and aligned control-buffer checks, `MSG_NOSIGNAL`, `unlinkat`-based relative
-  removal, and a native `pledge`-constrained fork/exec helper used for
-  independently confined roles.
-- `patch-add_src_System_OpenBSD_Ipc_hs` wraps that framing, descriptor passing,
-  relative `unlinkat`, and native per-child spawn with typed `Promise` values
-  and bounded payloads.
-- `patch-internal_initgroups_header` fixes the upstream `initgroups(3)` FFI
-  header annotation to `unistd.h`.
-- `patch-system_openbsd_hs` re-exports the IPC module from `System.OpenBSD`.
-
-The shared SimpleXMQ series uses `System.OpenBSD.pledge`, `unveil`,
-`lockUnveil`, and typed `Promise`/`Permission` values instead of local raw
-`pledge`/`unveil` FFI declarations. The SimpleX policy layer handles
-path validation, canonicalization, duplicate/covered-path merging, the
-`rwc`-only permission restriction, PostgreSQL URI/keyword parsing, port and
-Unix-socket host validation, service-file rejection, and fail-closed errors. The XFTP worker uses `System.OpenBSD.Ipc` and `unveilAndLock`.
-
-The pinned toolchain uses GHC 9.14.2. Check the build log and native
-lifecycle results for the exact commit, OpenBSD build, architecture and
-storage variant before relying on any of these policies.
+Configure unprivileged listener ports before starting either service.
+Use mode `0700` for service directories and `0600` for private keys.
+The supplied services set `umask 077` and permit forward database
+migrations on startup. Back up state before upgrading. Keep the CA
+private key offline because the server can read its configuration
+directory. Service privileges are separate from the [build, test and
+signing roles](security.md#permissions-and-sensitive-data).
 
 ## Server sandbox matrix
 
-`patch-src_Simplex_Messaging_Server_CLI_hs` adds the implementation and
-`patch-src_Simplex_Messaging_Server_Main_hs` and
-`patch-src_Simplex_FileTransfer_Server_Main_hs` apply it in the `start` path.
-Both MQ and Chat use the same patches. The `System.OpenBSD` integration
-is guarded by `#if defined(openbsd_HOST_OS)`
-and fails closed if invoked on another platform. The XFTP PostgreSQL sandbox
-import and helper are guarded by `#if defined(dbServerPostgres)`.
+The setup column shows the initial promise set. Each network process
+locks its path list before reducing its promises. For a PostgreSQL Unix
+socket, add `unix` to both columns for SMP or direct XFTP. The split XFTP
+parent already needs `unix` for IPC.
 
-| Executable | Phase | Pledge promises | Unveiled paths and permissions | Justification and limits |
-| --- | --- | --- | --- | --- |
-| `smp-server start` | Before sandbox | none (ordinary process startup) | none | Reads and validates INI options, computes path allowlist, creates missing state/static directories. |
-| `smp-server start` | Setup | `stdio rpath wpath cpath inet dns unveil` (and `unix` for a PostgreSQL Unix socket) | Config directory `r`, state directory `rwc`, `/dev/random` and `/dev/urandom` `r`, `/etc/resolv.conf`, `/etc/hosts`, `/etc/services`, `/etc/protocols`, `/etc/localtime` `r`, configured web static path `rwc`, web cert/key `r`, `/etc/ssl/cert.pem` and `SYSTEM_CERTIFICATE_PATH` `r` when `[NAMES]` is enabled, PostgreSQL socket `w`, TLS/passfile paths `r`, `sslkeylogfile` `rwc`, and CA paths when database mode is active | `unveil` is locked immediately after the allowlist. PostgreSQL connection strings are parsed before this phase. Service files and malformed ports or socket hosts reject startup. |
-| `smp-server start` | Serving | `stdio rpath wpath cpath inet dns` plus `unix` for a PostgreSQL Unix socket | Locked allowlist above | No `exec`, `error`, `proc`, `prot_exec`, `id`, `chown`, or `flock`. Configuration directory is revealed as a directory, so keep offline CA keys out of it unless needed for a documented reload procedure. |
-| `xftp-server start` (default) | Before sandbox | none (ordinary process startup) | none | Reads and validates INI options and creates missing state, storage, and static directories. |
-| `xftp-server start` (default) | Setup | `stdio rpath wpath cpath inet dns unveil` (and `unix` for a PostgreSQL Unix socket) | Config directory `r`, state directory `rwc`, configured file store `rwc`, entropy, resolver, and timezone files `r`, configured web static `rwc`, web cert/key `r`, PostgreSQL socket `w` and configured TLS/passfile paths when database mode is active | The configured file store is revealed as a directory. Keep it dedicated and stable across restarts. No unlisted file store paths are readable. |
-| `xftp-server start` (default) | Serving | `stdio rpath wpath cpath inet dns` plus `unix` for a PostgreSQL Unix socket | Locked allowlist above | No `exec`, `error`, `proc`, `prot_exec`, `id`, `chown`, or `flock`. A denied path lookup can fail without a pledge violation. |
-| XFTP parent with `SIMPLEX_PRIVSEP=1` | Setup | `stdio rpath wpath cpath inet dns unix sendfd recvfd unveil` | Default server paths excluding the store | Rejects overlaps with the store before spawning the worker. |
-| XFTP parent with `SIMPLEX_PRIVSEP=1` | Serving | `stdio rpath wpath cpath inet dns unix sendfd recvfd` | Locks the reduced server path list | Streams file data through descriptors received from the worker. |
-| XFTP worker | After native spawn and before confinement | `stdio rpath wpath cpath unix sendfd recvfd unveil prot_exec` | Opens the canonical store directory | The dynamic loader needs the temporary `prot_exec` promise. |
-| XFTP worker | Serving | `stdio rpath wpath cpath unix sendfd recvfd` | Canonical store root only, `rwc` | Same UID as the parent. Relative operations use a directory descriptor and refuse symlink traversal. |
-| `simplex-chat` | All | Not applicable | Not sandboxed | Needs dynamic user-chosen paths, terminal ioctls, proxies, transfers, optional process launching, and database drivers. Separate native tracing is planned. |
-| Administrative server commands | All | Not sandboxed | Caller-selected paths | `init`/`cert` invoke base `openssl(1)`. The `delete` and database commands may modify files or databases. Run them as the service account with `umask 077`. |
+| Role | Setup promises | Serving promises |
+| --- | --- | --- |
+| SMP | `stdio rpath wpath cpath inet dns unveil` | `stdio rpath wpath cpath inet dns` |
+| XFTP, direct | `stdio rpath wpath cpath inet dns unveil` | `stdio rpath wpath cpath inet dns` |
+| XFTP, split parent | `stdio rpath wpath cpath inet dns unix sendfd recvfd unveil` | `stdio rpath wpath cpath inet dns unix sendfd recvfd` |
+| XFTP worker | `stdio rpath wpath cpath unix sendfd recvfd unveil prot_exec` | `stdio rpath wpath cpath unix sendfd recvfd` |
 
-Allowed unveil permission letters are limited to `r`, `w`, and `c`. The letter `x` is
-rejected because no `exec` promise is requested. Empty paths, control
-characters, root rules, and invalid permission strings reject startup instead
-of widening the sandbox. PostgreSQL ports must be decimal integers from 1 to
-65535, and Unix socket host paths must be absolute paths without control
-characters or `.`/`..` components. Service files are rejected in the sandboxed
-start path.
+No confined role requests `exec` or `error`. The freshly executed worker
+uses `prot_exec` temporarily for dynamic loading and drops it before
+serving. `pledge(2)` restricts operations. `unveil(2)` limits pathname
+access. Neither mechanism revokes previously opened file descriptors.
 
-On `start`, each server resolves all server and database rules before
-creating the state, static site or direct file-store directories. Path
-resolution errors abort startup. Database file rules never trigger
-directory creation. The server resolves the rules again before applying
-the sandbox. Keep parent directories under trusted ownership throughout
-startup because these checks and directory creation are separate operations.
+### Paths and permissions
+
+The path policy accepts only read (`r`), write (`w`) and create or remove
+(`c`) permissions. A directory rule covers its contents. Keep writable
+state and static sites separate from keys and configuration. Identical
+rules merge their permissions, so overlapping paths can grant more access
+than either feature requires alone.
+
+| Role or feature | Read-only paths | Writable paths |
+| --- | --- | --- |
+| Both network servers | Configuration directory, `/dev/random`, `/dev/urandom`, `/etc/resolv.conf`, `/etc/hosts`, `/etc/services`, `/etc/protocols`, `/etc/localtime` | State directory (`rwc`) |
+| Optional web service | Configured certificate and key | Configured static directory (`rwc`) |
+| SMP with `[NAMES]` enabled | `/etc/ssl/cert.pem` and nonempty `SYSTEM_CERTIFICATE_PATH` | No extra rule |
+| XFTP direct process or separate worker | No extra read-only rule | `[FILES] path` (`rwc`). The worker has only this rule. The split parent omits it. |
+| PostgreSQL storage | Configured certificate, key, root CA, revocation files or directory, and password file | Exact Unix socket (`w`) when selected. Explicit `sslkeylogfile` (`rwc`) if configured. |
+
+Before confinement the server reads its INI file and resolves the rules.
+It rejects empty paths, control characters, filesystem root rules and
+invalid permission strings. It checks server and database rules before
+creating server directories, then resolves the rules again before
+applying them. Canonicalization failures abort startup. Database file
+rules never cause directory creation. Use trusted parent directories
+throughout startup because checking a path and creating it are separate
+operations.
+
+### PostgreSQL
+
+The `dbServerPostgres` build guard enables the database policy. SMP
+activates it for database-backed queues or messages. XFTP activates it
+for database-backed file metadata. The CLI parses URI and keyword forms
+of `db_connection` and selected libpq environment variables. Service
+file references are rejected. Port numbers must be decimal integers
+from 1 through 65535. A Unix socket host must be an absolute directory
+without control characters or `.` and `..` components.
+
+A socket rule targets `.s.PGSQL.PORT` under the selected directory.
+The rule does not grant access to the whole directory or the database
+cluster. TCP uses the existing network promises. With
+`sslrootcert=system`, the policy includes `/etc/ssl/cert.pem` and
+configured `SSL_CERT_FILE` or `SSL_CERT_DIR` paths. Avoid TLS key
+logging in production. Review the effective environment together with
+the INI file and use separate least-privilege roles.
 
 ## Experimental XFTP file-store separation
 
-`SIMPLEX_PRIVSEP=1` enables an opt-in, experimental split for `xftp-server`. The
-default services use direct file access. An unset, empty or `0` value selects
-direct access. Other values reject startup. Keep the split experimental
-until the checks in [native-validation.md](native-validation.md) have run.
+`SIMPLEX_PRIVSEP=1` enables the worker. An unset, empty or `0` value
+selects direct storage. Other values reject startup. Keep the default
+service definition unchanged when testing the split separately.
 
-- Before the parent applies its own sandbox, it requires the configured
-  normalized `[FILES] path` to be absolute and canonical. It rejects the
-  filesystem root, parent components, symlink traversal and overlap with
-  every other unveiled path in the parent list. It checks for overlap
-  before and after creating server directories and checks the store root
-  before and after creating it. It creates a CLOEXEC Unix `socketpair(2)`
-  and uses the native `spawnPledged` helper to fork/exec the same
-  `xftp-server` executable with `--privsep-file-worker FD ROOT`. The C
-  helper validates arguments and closes every descriptor except standard
-  streams and the IPC descriptor. The child exits with status 126 if
-  clearing `FD_CLOEXEC` on the IPC descriptor or applying
-  `pledge(NULL, execpromises)` fails before `execve(3)`. No Haskell code
-  runs in the post-fork child. Each role starts its own threaded RTS.
-  There is no persistent privileged supervisor.
-- The fresh worker starts with `stdio rpath wpath cpath unix sendfd recvfd
-  unveil prot_exec` (the transient `prot_exec` lets the dynamic loader map
-  shared-library text), canonicalizes and validates the root, opens it with
-  `O_DIRECTORY | O_NOFOLLOW`, locks `unveil` to that root with `rwc`, and
-  reduces to `stdio rpath wpath cpath unix sendfd recvfd` before serving. Its
-  serving state never receives `exec`, `error`, `proc`, `prot_exec`, or
-  arbitrary filesystem promises.
-- The parent withholds the file-store roots from `unveil`, so the
-  network-facing process has no direct pathname access to stored files. It
-  adds `unix sendfd recvfd` to its promises for the IPC channel. Stored
-  content travels through file descriptors. Requests travel as
-  versioned 8-bit-kind frames with a 12-byte header and a maximum 64 KiB
-  payload over a socket with 30-second parent request timeouts and a
-  30-second worker send timeout. The worker's blocking receive waits for the
-  next request or EOF. The worker returns one file descriptor with
-  `SCM_RIGHTS`. The parent streams reads/writes through that descriptor.
-- Path requests are relative to the canonical root, reject NUL/control
-  characters, empty/`.`/`..` components, and overlong paths, and refuse
-  intermediate symlink components or non-regular open targets. Intermediate
-  directories and the final component are opened with `O_NOFOLLOW`, using
-  `openat(2)` relative to the root descriptor. Removal walks to the opened
-  parent directory with `O_NOFOLLOW | O_DIRECTORY` and uses `unlinkat(2)`
-  relative to that descriptor without following a final symbolic link.
-  A rejected path returns an error on the current channel. A malformed
-  frame, unexpected descriptor, oversized payload or disconnected peer
-  ends the worker session. The parent records IPC failure and rejects
-  subsequent operations on that worker.
-- Both roles share one UID. Their separate pledge and unveil policies
-  restrict operations and paths within that account.
-  Store-log paths recorded under a different non-canonical prefix fail closed
-  under the worker and must be migrated or rewritten before enabling it.
+1. **Validate the store.** The normalized path must be absolute and
+   canonical. Reject the filesystem root, parent components, symlink
+   traversal and overlap with any other parent rule. Check overlap before
+   and after creating server directories and check the store root before
+   and after creating it. Existing store logs must use the same path.
+2. **Start a new process.** The parent creates a close-on-exec Unix
+   socket pair. The native `spawnPledged` helper forks and closes all
+   child descriptors except the standard streams and IPC endpoint. The
+   child exits with status 126 if clearing `FD_CLOEXEC` on that endpoint
+   or applying `pledge(NULL, execpromises)` fails. It executes the same
+   `xftp-server` binary with `--privsep-file-worker FD ROOT`. No Haskell
+   code runs between the fork and execution of the new process image.
+3. **Confine the worker.** The worker opens the canonical directory
+   with `O_DIRECTORY | O_NOFOLLOW`, locks its single unveil rule and
+   reduces its promises. A successful handshake selects the worker for
+   file operations. The parent then applies its own serving policy.
+4. **Serve requests.** Paths are relative to the pre-opened directory.
+   The worker rejects empty and dot components, parent traversal,
+   control characters and paths longer than 4,096 bytes on the wire.
+   It opens components with `openat(2)` and `O_NOFOLLOW` and requires
+   regular files before passing a descriptor. Removal uses `unlinkat(2)`
+   relative to the opened parent directory, without following a final
+   symbolic link.
 
-The SMP server's queue/message stores, listeners, and resolver remain in one
-process. Splitting state stores into independently confined workers would
-require a much larger protocol change. The
-shared typed sandbox and native spawn/IPC helpers are reusable for a future
-reviewed split.
+IPC uses a 12-byte header, versioned message kinds and a maximum payload
+of 64 KiB. A successful open returns one descriptor via `SCM_RIGHTS`.
+The binding checks the received descriptor count and truncation flags
+and requests `MSG_CMSG_CLOEXEC`. The parent has 30-second socket send
+and receive timeouts. The worker has a 30-second send timeout and waits
+for the next request or EOF. A transfer can span many socket operations
+and exceed 30 seconds.
+
+A rejected path returns an operation error. An oversized frame,
+unexpected incoming descriptor or broken connection ends the worker
+session. After a transport failure the parent marks the worker unavailable
+and refuses subsequent requests through it. The split restricts direct
+pathname access. A compromised parent could still request legitimate
+store operations and use descriptors it already holds. It shares the
+worker's UID and can read the credentials needed for serving.
+
+## Implementation references
+
+Both `sources/chat.tsv` and `sources/mq.tsv` pin
+[haskell-openbsd](https://github.com/daviduhden/haskell-openbsd/tree/d081b2444b95a6536bc894b39dd61083e94bf340)
+at `d081b2444b95a6536bc894b39dd61083e94bf340`, archive SHA-256
+`853ca94211f9b16c01ebebbcffc5d0415ef6440782a215fbc3ffd99190a34cfb`.
+The shared Cabal project enables `+openbsd80`.
+
+| Source in the prepared tree | Responsibility |
+| --- | --- |
+| `Simplex.Messaging.Server.CLI` | Shared rule validation, PostgreSQL parsing, typed pledge and unveil operations under `openbsd_HOST_OS` |
+| `Simplex.Messaging.Server.Main` and `Simplex.FileTransfer.Server.Main` | Server-specific paths and startup order |
+| `Simplex.FileTransfer.Server.Privsep` | Store validation, spawn handshake, request handling and worker lifecycle |
+| `System.OpenBSD.Ipc` and `cbits/ipc.c` | Typed wrappers, native spawn, message framing, descriptor passing and relative removal |
+
+Both profiles apply identical `haskell-openbsd` patches, including the
+`initgroups(3)` header correction and case-count output in the native
+suite. See the [patch review](openbsd-patches.md) for the other changes.
 
 ## Native regression matrix
 
@@ -181,5 +185,5 @@ Only a successful run on the exact candidate provides native evidence.
 | XFTP split during transfer | A real server spawns one direct worker child. Both roles keep the expected UID, routing domain, exact promises and locked unveil before and after download. Compare received bytes with the pre-restart upload and require shutdown of both roles. | Test uploads through the worker, quota, expiry, failure recovery and both RTS capability counts separately. |
 
 The default services remain independent of the experimental worker.
-See [native-validation.md](native-validation.md) for additional manual tests,
-including the standalone `haskell-openbsd` suite.
+See the [native runbook](native-validation.md) for additional manual tests
+and the [test inventory](test-inventory.md) for the separate binding suite.

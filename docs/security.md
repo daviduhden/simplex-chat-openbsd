@@ -1,314 +1,138 @@
-# Security operations and repository hardening
+# Security operations
 
-This guide documents maintainer procedures and the GitHub security features
-used by `daviduhden/simplex-chat-openbsd`. The public reporting policy is in
-[.github/SECURITY.md](../.github/SECURITY.md).
+Use the [private reporting policy](https://github.com/daviduhden/simplex-chat-openbsd/security/policy)
+for suspected vulnerabilities. This guide is for maintainers reviewing a
+change or responding to an incident. Operators should start with
+[package verification](packaging.md) and [service setup](services.md).
 
-## Source and build scope
+## Trust boundaries and threats
 
-The repository builds SimpleX Chat and SimpleXMQ from pinned upstream
-snapshots plus OpenBSD patches and a private GHC/cabal-install toolchain.
-Downloaded sources and bootstrap inputs are pinned by SHA-256 in `sources/*.tsv`
-and verified before extraction. Patch replay requires zero fuzz and zero
-offsets. Release validation checks checksums, archive members, modes,
-symlinks, build metadata, commit pins, Cabal plans, license inventories, and
-cross-variant manifests before publishing.
+The distribution trusts the reviewed repository commit, upstream inputs
+selected by the maintainers, build infrastructure, OpenBSD base system,
+package repositories and signing environment. A compromised trusted input
+can produce a harmful package with internally consistent metadata.
 
-The supported version and scope are defined in `.github/SECURITY.md`. When a
-fix changes a pin or patch, update the manifests, replay every affected
-profile, rerun `sh scripts/check-static.sh`, and update the README or any
-future changelog so advisory affected/fixed versions remain consistent.
+| Threat | Control to inspect | Remaining exposure |
+| --- | --- | --- |
+| A moving branch or substituted archive changes a build | Compare both full upstream commits, the separate vendored MQ pin, archive hashes and Cabal revisions. Require fresh extraction and exact patch replay. | A digest authenticates bytes against the chosen manifest. Review changes to the manifest and source together. |
+| A dependency runs code during compilation | Build as `simplexbuild` with a private toolchain in a disposable guest. Separate compiler, product, suite and installation jobs from the signer. | Setup scripts, Template Haskell, native code and guest images are trusted inputs. The guest has network access during provisioning. |
+| A malicious candidate reaches the signer | Review the dispatched commit and the candidate verification logic. Check package metadata and compare payload hashes against the runtime tree before signing. | A compromised builder could change binaries and matching reports together. Independent rebuild comparison remains valuable. |
+| Someone substitutes a key, package or release asset | Authenticate the key independently, verify the embedded package signature and compare digests with trusted manifests. Check the tagged commit and release URL. | Installing the key grants system-wide package trust. A valid signature alone cannot establish release status, freshness or compatibility. |
+| A network peer compromises a service | Separate SMP and XFTP accounts, lock path rules and reduce promises before serving. Keep offline CA keys outside the host. | Each process can still use its allowed files, descriptors and network operations. Chat and administrative commands run with caller privileges. |
+| A transfer exhausts disk, descriptors or memory | Configure quotas and login class limits. Monitor capacity, open files, queues, logs and incomplete transfers. Exercise recovery in an isolated guest. | Process confinement does not reserve resources. Leave capacity for database recovery, migrations and log rotation. |
 
-## Private vulnerability reports and GitHub Security Advisories
+See the [privilege matrix](privilege-separation.md) for precise serving
+permissions, worker capabilities and database paths. Back up identities,
+configuration and state separately. The PostgreSQL variant requires its
+own access, transport and at-rest protection policies.
 
-1. Private vulnerability reporting is enabled for this repository. Reports
-   arrive under **Security and quality -> Advisories** as a draft advisory in
-   `Triage`. Do not copy report details into public issues, pull requests,
-   discussions, or CI logs.
-2. Review reproducibility and impact. Use confidential advisory comments for
-   maintainer-only notes, or accept the report and open it as a draft advisory.
-3. Prepare and test the fix privately using a temporary private fork when
-   appropriate. Keep secrets out of commits and test logs; do not weaken or
-   silence security checks to make a test pass.
-4. Coordinate disclosure timing with the reporter. Credit accepted reporters
-   in the advisory.
-5. When warranted, request a CVE identifier through GitHub's advisory workflow.
-   Do not request a CVE or publish an advisory without maintainer approval.
-6. Publish the advisory after corrected source pins or release artifacts are
-   ready. Link the corrected commit, version, or release and update the
-   repository version records and release notes if applicable.
+## Executables and the Haskell runtime
 
-Published advisories are listed at
-https://github.com/daviduhden/simplex-chat-openbsd/security/advisories.
-This repository has no separate changelog file; if one is introduced, keep it
-consistent with advisories, tags, and `sources/versions.tsv`.
+Review the [toolchain patches](toolchain.md) for each target. Inspect the
+installed executables and shared objects for position-independent code,
+PIE executables, writable executable segments and W^X exceptions. Check
+address space layout randomization (ASLR) on the running system separately.
+An executable header alone cannot demonstrate runtime randomization.
+Keep the system protections enabled during diagnosis.
 
-## Dependency management
+The GHC runtime manages threads, signals and open descriptors. Inspect the
+event manager and foreign calls when a change moves initialization across
+a pledge boundary. The worker's temporary `prot_exec` promise is limited to
+startup. Confirm the final promises and descriptor ownership on a running
+guest. Review [certificate generation](services.md#certificates) with base
+LibreSSL separately from the TLS libraries linked into each executable.
 
-### Pinned sources and Haskell/Cabal inputs
+## Reviewing the pipeline
 
-GitHub's dependency graph and Dependabot do not natively parse the pinned
-Haskell archives and numbered Cabal revisions in `sources/*.tsv`. Do not add
-synthetic manifests to make the graph appear complete. Update upstream inputs
-by reviewing upstream advisories and release notes, updating the affected
-`sources/*.tsv` records and SHA-256 digests, refreshing patches where needed,
-and replaying the source preparation for every affected profile and backend.
+### Source changes
 
-A committed freeze/index lock for Cabal resolution remains future work.
-Artifact source bundles record the downloaded Hackage tarballs and
-per-profile `SHA256SUMS` manifests, and `scripts/publish.pl` validates them
-along with the digest-addressed download cache and a generated CycloneDX 1.4
-SBOM. The `haskell-openbsd` binding package is pinned by full commit and
-SHA-256 in both profiles, patched identically in both profiles, and shipped
-with its BSD-3-Clause notice in the runtime license metadata. Offline builds
-require operator-supplied prepopulated Cabal and source-archive caches via
-`SIMPLEX_CABAL_CACHE` and `SIMPLEX_SOURCE_CACHE`; see
-[reproducibility.md](reproducibility.md) and [release.md](release.md).
+Review the [snapshot procedure](release.md) and [architecture](architecture.md)
+before accepting a source refresh. Compare each upstream change against
+the local patches, native interfaces, test fixtures and migration history.
+Review Haskell dependency revisions and npm fixtures separately from action
+updates. The repository's Dependabot configuration covers GitHub Actions
+in workflows and composite actions. Check the publisher and exact commit
+of each external action, including changes suggested by Dependabot.
 
-### Dependabot
+Check the Cabal index state and resolved plans for both profiles. The
+CycloneDX inventory and Hackage checksums document selected inputs.
+They cannot independently attest to binary provenance, license compliance
+or byte-for-byte reproducibility. Follow the [rebuild guide](reproducibility.md)
+to determine what an offline reconstruction needs.
 
-The repository uses three distinct Dependabot features:
+### Permissions and sensitive data
 
-- **Dependabot alerts** are enabled remotely and scan supported manifests on
-  the default branch.
-- **Dependabot security updates** are enabled remotely and open pull requests
-  for vulnerable dependencies when a supported manifest is present.
-- **Dependabot version updates** are enabled locally by
-  `.github/dependabot.yml`. The only supported ecosystem present is
-  `github-actions`, covering `.github/workflows` and composite actions under
-  `.github/actions`.
+| Context | Required boundary |
+| --- | --- |
+| Manual dispatch | Work from reviewed `main`. Keep repository workflows on `workflow_dispatch` only. External actions use immutable commits. Checkout credentials must not persist. |
+| Guest provisioning | Root upgrades the disposable OS and installs prerequisites. Builds and packaging run under the builder account. Only the dedicated kernel probes use the root test harness. Package lifecycle administration also needs root. |
+| Test fixtures | Keep production data and secrets out of the guest. The Hspec database harness can create and drop roles and databases. It uses trust authentication on isolated loopback. Package tests use a separate socket-only cluster with peer authentication. |
+| Signing | The `sign` and `sign-arm64` jobs use the `package-signing` environment and read-only repository access. Restrict that environment to reviewed `main` runs. Supply `SIGNIFY_PACKAGE_KEY` only to the signing step. |
+| Publication | Only `publish` requests `contents: write`. It also needs `actions: read` to inspect the run. The job consumes signed packages and validation summaries without the private signing key. |
 
-The configuration checks weekly, groups minor and patch action updates, leaves
-major updates separate, and limits open pull requests to avoid volume. It does
-not ignore any dependency or hide security updates. GitHub Actions are pinned
-to full commit SHAs; Dependabot refreshes the same-line version comment along
-with the SHA. Dependabot alerts for GitHub Actions are limited to semantic
-version references, so SHA-pinned actions rely on version-update pull requests
-and manual review of the GitHub Advisory Database.
+**A dispatch with `publish=false` can still sign packages.** The signing
+step runs on a separate Ubuntu runner after candidate checks, before
+the fresh-guest lifecycle tests. Review changes to signing scripts,
+checkout inputs, artifact parsers and workflow actions before dispatch.
+Treat signed candidates from unfinished or failed runs as unreleased.
 
-When reviewing Dependabot pull requests, verify the upstream repository,
-release notes, commit SHA, version comment, and workflow diff, then run the
-static validation. Keep the SHA pinning policy; do not switch back to mutable
-tags.
+`scripts/sign-package.sh` disables shell tracing, sets `umask 077`, stages
+the secret in a private temporary directory and removes it on normal
+exit or handled signals. It embeds a signify signature in the native
+package, verifies it against the pinned public key and updates the package
+digest. A forced runner termination can bypass cleanup. Never reuse this
+runner as a build host or store its temporary directory in an artifact.
 
-### Dependency graph, SBOM, and dependency review
+Only the native package carries this signature. Obtain the checksum
+manifests, reports and other release assets through a trusted channel.
+A signature failure, unexplained key change, missing report or package
+digest mismatch blocks promotion. The [audit record](audit.md) describes
+how to trace a candidate through the checks.
 
-The dependency graph for this repository recognizes GitHub Actions references
-in workflows. It does not represent the Haskell/Cabal dependencies, so an
-exported SPDX SBOM from the graph would be incomplete and must not be treated
-as a full software bill of materials. Each native variant now includes a
-generated CycloneDX 1.4 JSON inventory (`share/simplex/sbom.cdx.json`) derived
-from the pinned manifests for its backend and the resolved Cabal plans;
-`scripts/publish.pl` verifies its content and copies. This generated inventory
-is provenance evidence, not a legal review or independent build attestation,
-and Hackage resolution still needs a committed freeze/index lock for complete
-reproducibility.
+### Repository controls
 
-Dependency review applies to pull requests that change supported manifests and
-the dependency-review action is designed to run on `pull_request` events.
-Repository-authored workflows are restricted to `workflow_dispatch` only, and
-Haskell/Cabal inputs have no native manifest support. No dependency-review
-workflow is added under the current policy. Revisit this decision if a
-supported manifest ecosystem is introduced or the workflow trigger policy
-changes.
-
-## Code scanning and static analysis
-
-GitHub CodeQL default setup is managed in repository settings rather than in a
-repository-authored workflow file. Do not add `.github/workflows/codeql.yml`
-while default setup is active; choose one CodeQL configuration mechanism. As
-of this audit, default setup is configured remotely for GitHub Actions
-workflows. It is a GitHub-managed automatic workflow that runs on pushes and
-pull requests targeting the default branch and on a weekly schedule, so it is
-not covered by the `workflow_dispatch`-only rule for files in
-`.github/workflows`. Because `AGENTS.md` requires manual-only repository
-workflows, the maintainer must explicitly decide whether to keep default setup
-as a GitHub-managed exception or disable it administratively; disabling it
-removes automatic CodeQL Actions analysis unless the policy changes. Perl and
-shell are not supported by CodeQL, and there is no buildable C/C++ target in
-this repository; the C content is limited to small configuration headers and
-patches.
-
-`scripts/check-static.sh` is the local preflight for Perl syntax, shell syntax,
-manifest consistency, script regression tests, workflow linting with
-`actionlint`, YAML syntax validation when Ruby is available, shell analysis
-with `shellcheck`, and whitespace checks. `STRICT_TOOLS=1` requires
-`actionlint` and `shellcheck`. No custom SARIF
-workflow is added because the repository has no maintained native SARIF
-security analyzer for Perl or shell, actionlint diagnostics would duplicate
-CodeQL's GitHub Actions coverage, and repository-authored workflows are kept
-read-only except for the manual release job. Revisit SARIF integration if a
-supported analyzer with maintained SARIF output is adopted.
-
-## Secrets and secret scanning
-
-No credentials, tokens, private keys, environment files, or certificate
-private keys are committed. GitHub secret scanning and push protection are
-enabled remotely. Secret scanning alerts are reviewed under **Security and
-quality -> Secret scanning**; rotate exposed credentials first, then remove
-them from the working tree and follow the provider's guidance. Do not rewrite
-Git history or delete security alerts as part of routine cleanup. No secret
-scanning alerts were reported at the December 2026 check.
-
-`.gitignore` excludes local environment files, common private key/certificate
-stores, and logs. If a future workflow requires credentials, store them in
-GitHub Actions secrets or protected environment secrets, pass them through
-environment variables rather than command lines, and never expose them to
-untrusted pull-request code. Custom secret scanning patterns and generic
-non-provider patterns are not available for this user-owned public repository
-under the current plan; they require an eligible organization-owned repository
-with GitHub Secret Protection. Validity checks apply only to some provider
-patterns on eligible plans and are not supported for generic patterns. Do not
-add fake placeholder secrets to test the scanner.
-
-## GitHub Actions hardening
-
-All repository-authored workflows are manually triggered with
-`workflow_dispatch` only. Keep this property: do not add `push`,
-`pull_request`, `pull_request_target`, `schedule`, `workflow_run`, or other
-automatic triggers. The workflows must keep:
-
-- explicit least-privilege permissions: repository default `contents: read`,
-  and only the manual `publish` job in `native-release.yml` has
-  `contents: write` plus `actions: read`;
-- external actions pinned to full commit SHAs with a same-line `# vX.Y.Z`
-  comment so Dependabot can update both the SHA and comment;
-- `actions/checkout` with `persist-credentials: false`;
-- job-level `timeout-minutes` and per-ref concurrency without cancelling a
-  release build;
-- untrusted inputs passed through environment variables, not interpolated into
-  shell or Perl source;
-- no secrets exposed to fork code or untrusted inputs, and no use of
-  `pull_request_target` or `workflow_run`;
-- runtime/source artifact allowlists, checksums, SBOMs, source download
-  caches, version reports, and backend linkage invariants validated before
-  publication; and
-- signal-safe cleanup, atomic metadata writes, and private staging/lock
-  handling in the build and packaging scripts.
-
-`tests/run-tests.pl` enforces the manual-only trigger, SHA pinning, same-line
-version comments, minimal top-level and publish-job permissions, disabled
-checkout credential persistence, positive job timeouts, and non-cancelling
-concurrency during static validation.
-
-## Supply chain and release integrity
-
-Release artifacts already carry SHA-256 manifests and are validated before
-publication. Build provenance attestations are not currently generated because
-changing release signing and OIDC permissions requires explicit maintainer
-authorization. If approved, add `id-token: write` and `attestations: write` only
-to the manual `publish` job, pin `actions/attest` to a full commit SHA, attest
-the validated tarballs and checksum manifests, and document verification with
-`gh attestation verify`. Do not add external accounts, paid services, or
-unnecessary signing dependencies.
-
-## Administrative security settings
-
-The following settings are not stored in versioned files and require repository
-administration. Read them with:
+Keep administrative settings separate from versioned workflow policy.
+Use these read-only queries with appropriate repository access when
+reviewing private reporting, repository protection and token defaults.
 
 ```sh
-gh api repos/daviduhden/simplex-chat-openbsd \
-  --jq '.security_and_analysis'
-gh api repos/daviduhden/simplex-chat-openbsd/private-vulnerability-reporting
-gh api repos/daviduhden/simplex-chat-openbsd/actions/permissions
-gh api repos/daviduhden/simplex-chat-openbsd/actions/permissions/workflow
-gh api repos/daviduhden/simplex-chat-openbsd/rulesets
+repo=repos/daviduhden/simplex-chat-openbsd
+gh api "$repo" --jq '.security_and_analysis'
+gh api "$repo/private-vulnerability-reporting"
+gh api "$repo/actions/permissions"
+gh api "$repo/actions/permissions/workflow"
+gh api "$repo/rulesets"
+gh api "$repo/environments/package-signing"
 ```
 
-Recommended administrative actions, in priority order:
+Verify branch and tag protection, allowed deployments, minimal token
+permissions, dependency alerts, secret scanning and push protection.
+Check separately for provider-managed scanning such as CodeQL. A denied
+or incomplete API response leaves the setting unverified. Keep private
+keys, database dumps, diagnostic logs and environment files outside Git,
+support tickets and public workflow output.
 
-1. Keep private vulnerability reporting, secret scanning, push protection,
-   Dependabot alerts, and Dependabot security updates enabled. Review whether
-   GitHub-managed CodeQL default setup is an intentional exception to the
-   manual-only workflow policy; if kept, do not add an advanced CodeQL
-   workflow alongside it. Require SHA pinning for GitHub Actions after
-   verifying the existing pins:
+## Incident response
 
-   ```sh
-   gh api --method PUT \
-     repos/daviduhden/simplex-chat-openbsd/actions/permissions \
-     --input - <<'JSON'
-   {
-     "enabled": true,
-     "allowed_actions": "all",
-     "sha_pinning_required": true
-   }
-   JSON
-   ```
-
-   `allowed_actions` remains `all` because the build uses the verified
-   third-party `vmactions/openbsd-vm` action in addition to GitHub-maintained
-   actions; all references are already pinned to full commit SHAs.
-
-2. Add rulesets that block deletion and force-pushes or history rewrites of
-   `main` (normal fast-forward pushes remain allowed) and block deletion or
-   update of release tags, without requiring an external reviewer that would
-   prevent a single maintainer from working. For example:
-
-   ```sh
-   gh api --method POST \
-     repos/daviduhden/simplex-chat-openbsd/rulesets \
-     --input - <<'JSON'
-   {
-     "name": "protect-main",
-     "target": "branch",
-     "enforcement": "active",
-     "conditions": {
-       "ref_name": {
-         "include": ["~DEFAULT_BRANCH"],
-         "exclude": []
-       }
-     },
-     "rules": [
-       {"type": "deletion"},
-       {"type": "non_fast_forward"}
-     ]
-   }
-   JSON
-
-   gh api --method POST \
-     repos/daviduhden/simplex-chat-openbsd/rulesets \
-     --input - <<'JSON'
-   {
-     "name": "protect-release-tags",
-     "target": "tag",
-     "enforcement": "active",
-     "conditions": {
-       "ref_name": {
-         "include": ["refs/tags/*"],
-         "exclude": []
-       }
-     },
-     "rules": [
-       {"type": "deletion"},
-       {
-         "type": "update",
-         "parameters": {"update_allows_fetch_and_merge": false}
-       }
-     ]
-   }
-   JSON
-   ```
-
-   If the maintainer needs to rewrite history or retag a release during an
-   emergency, update the ruleset deliberately rather than weakening it
-   permanently. Code scanning and dependency review are not added as required
-   branch checks: CodeQL default setup is GitHub-managed rather than a
-   repository-authored pull-request workflow, and dependency review has no
-   supported manifest here and no pull-request workflow trigger policy.
-
-3. Create a protected `release` environment for the manual publish job and
-   restrict its deployment branches/tags to tags. Add `environment: release` to
-   the `publish` job only after the environment exists and its protection rules
-   are reviewed; avoid required reviewers that the sole maintainer cannot
-   satisfy.
-
-4. Do not attempt to enable generic secret scanning non-provider patterns or
-   custom patterns here: they require an eligible organization-owned repository
-   with GitHub Secret Protection. Validity checks are not supported for generic
-   patterns and apply only to some provider patterns on eligible plans. Enable
-   CodeQL C/C++ only if a real buildable C/C++ target is added.
-
-Do not modify these remote settings or create security advisories, CVEs, or
-releases without explicit maintainer authorization.
+1. **Contain.** Pause signing and publication if an input, credential or
+   release may be compromised. Restrict access to affected environments.
+   Revoke exposed tokens and rotate credentials. If the package signing
+   key may have leaked, stop trusting it and alert operators through an
+   independently authenticated channel.
+2. **Preserve evidence.** Record the release URL, tag object and target,
+   full workflow SHA and run ID, filenames, hashes and affected targets.
+   Preserve redacted verification output privately. Avoid executing
+   suspect binaries or importing a replacement key from the same source.
+3. **Determine impact.** Compare the release against the reviewed checkout,
+   candidate and signed package reports. Identify the first affected
+   build and which artifacts or accounts were exposed. Coordinate upstream
+   issues privately with the appropriate maintainers.
+4. **Recover.** For key rotation, distribute and confirm the new public
+   key fingerprint independently and update the verifier, documentation
+   and signing environment together. Rebuild fixed inputs in fresh guests,
+   run the complete matrix and publish a new dated revision. Preserve
+   existing tags and do not replace files under an old release identity.
+5. **Disclose.** Coordinate timing, credit and any CVE request with the
+   maintainer and reporter. Publish the affected and corrected tags,
+   commits and packages, operator actions and any remaining limitations
+   in a [security advisory](https://github.com/daviduhden/simplex-chat-openbsd/security/advisories).
