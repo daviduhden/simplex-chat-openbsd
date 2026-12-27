@@ -1,141 +1,141 @@
-# Native validation runbook
+# Native validation on OpenBSD
 
-Native validation is intentionally separate from the static checks that run on
-the Linux development host. A static check, patch replay, or successful
-compilation is not evidence that runtime behavior, PostgreSQL migrations, or
-the OpenBSD sandbox works.
+Use this guide to assess a candidate, reproduce a failure or plan an
+additional test. The [release evidence](audit.md) records completed
+checks for a particular tag. The [suite inventory](test-inventory.md)
+describes the coverage and exclusions of the current code.
 
-## Current status
+## Select the right evidence
 
-[Diagnostic run 52033587778](https://github.com/daviduhden/simplex-chat-openbsd/actions/runs/52033587778)
-exercised both storage backends on OpenBSD 8.0-stable amd64 at
-`f0a829a5cfd8cd54f26153b2f746f7da2c325284`. It passed native installation,
-service startup and restart, local messaging, upload and download across
-restart, worker process and promise checks, and removal. PostgreSQL used
-a fresh socket-only cluster with peer authentication. The SQLite test
-checked that encrypted databases did not have plaintext SQLite headers.
-This evidence applies only to that revision and environment.
+| Question | Where to look |
+| --- | --- |
+| Did the private compiler survive relocation? | Toolchain build, restore and validation logs for the same channel and CPU |
+| Did the product build against the intended libraries? | `BUILDINFO`, `plans/*.json`, `*.ldd` and `*.version` under the runtime metadata directory |
+| Which upstream examples ran? | Chat, MQ and openbsd suite logs and JSON counts |
+| Was this exact package installed and exercised? | Lifecycle report, signed package name and SHA-256 |
+| Did both architectures pass? | `validation-amd64.json` and `validation-arm64.json` from the same run and commit |
 
-Check the workflow linked in each release for its own matrix. The tests
-use isolated routing tables and do not establish production readiness,
-bit-for-bit reproducibility, remote SCRAM/TLS behavior, compatibility with
-all historical schemas, or arm64 support. Keep the experimental file
-worker disabled by default.
+The standalone [toolchain workflow](../.github/workflows/toolchain.yml)
+can isolate compiler problems on amd64. A full
+[native dispatch](release.md#build-and-validate) builds its own toolchains.
+Do not substitute results from a different run. Package tests are
+destructive. Use a disposable guest with no real accounts, databases,
+service configuration or signing keys.
 
-## Hosted amd64 workflow
+## Inspect workflow artifacts
 
-1. Dispatch `.github/workflows/toolchain.yml` on main and wait for
-   stable/current builds and fresh-guest validation to pass.
-2. Dispatch `.github/workflows/native-release.yml` with `publish=false`.
-3. Download all four artifacts (`simplex-openbsd-stable-sqlite`,
-   `simplex-openbsd-stable-postgresql`, `simplex-openbsd-current-sqlite`,
-   `simplex-openbsd-current-postgresql`) and verify each `.sha256` manifest with
-   OpenBSD `sha256 -C` before extracting.
-4. Inspect `share/simplex/build-info.txt`, `licenses.txt`, `sbom.cdx.json`,
-   `plans/*.json`, `.ldd`, `.version`, and the source archive before using the
-   artifacts. Confirm the backend/linkage expectations in the audit.
-5. Never treat an amd64 run as arm64 validation.
+For one target, download the matching package directory and suite
+reports. Set `run` to the Actions run ID. Run these commands as an
+ordinary user from a clean checkout with GitHub CLI access.
 
-## Disposable OpenBSD guest checks
-
-Run all commands as an unprivileged test account except `rcctl`, account
-creation, and package installation. Use disposable configuration, state, and
-database instances; do not point tests at live relays or databases.
-
-### Toolchain and binaries
-
-```ksh
-sh scripts/restore-toolchain.sh /path/to/toolchain-artifact "$HOME/simplex-toolchain"
-TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" sh scripts/validate-toolchain.sh
-SIMPLEX_BIN_DIR=/path/to/extracted/bin \
-    TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" sh scripts/run-native-tests.sh
+```sh
+(
+    set -eu
+    : "${run:?Set the workflow run ID}"
+    target=amd64-stable-sqlite
+    gh run view "$run" --json headSha,conclusion,jobs
+    gh run download "$run" --name "simplex-openbsd-$target" --dir "$run/package"
+    gh run download "$run" --pattern "report-$target-*" --dir "$run/reports"
+)
 ```
 
-Verify `ldd` output for all three binaries and both storage variants:
-`simplex-chat` SQLite links SQLCipher and not libpq; PostgreSQL Chat links libpq
-and not SQLCipher; SQLite servers do not link libpq; PostgreSQL servers link
-libpq and retain the upstream SQLCipher agent dependency. Check the
-`share/simplex/*.ldd` reports and `build-info.txt`.
+On OpenBSD, enter the new package directory and run
+`sha256 -C` on each manifest before extracting archives. Verify the
+[package signature](packaging.md#signed-packages) independently. Inspect
+the reports before accepting an artifact. Signing can finish before the
+upstream suites. A successful upload alone does not establish a pass.
 
-### Server sandbox and services
+Check that each `result.json` names the expected commit, run, kernel,
+architecture, variant and suite. Inspect the original `native.log` for
+unexpected skips, crashes or timeouts. JUnit represents a suite invocation
+as a single case. Use the JSON and raw logs for example counts.
+The [validator](../.github/ci/report.py) enforces minimum counts of 100
+for each Hspec suite, 50 for openbsd and one for the lifecycle. It
+compares counts across channels within an architecture. Review changes
+against previous baselines as well. A count above the minimum can still
+hide a lost test.
 
-For each server and variant, with configuration, state, web, and XFTP file
-paths created by the service account and mode `0700`:
+## Reproduce a toolchain or linkage problem
 
-1. Initialize with base-system `/usr/bin/openssl` (`ED25519` default) as the
-   service account; keep the CA key offline after initialization.
-2. Start through `rcctl` or directly with `--confirm-migrations up` only after
-   taking a database backup when PostgreSQL is used.
-3. Exercise IPv4 and IPv6 listeners, TLS certificate reload with `cert` while
-   serving, web static regeneration, SMP proxy forwarding, name resolution,
-   XFTP upload/download/delete/expiry, control ports, log rotation, full disks,
-   abrupt termination, signals, and shutdown.
-4. Check `ps -o pid,user,pledge,command` and `lastcomm` during each phase for
-   unexpected promises or unlisted file accesses. Required final promises are
-   `stdio rpath wpath cpath inet dns`, plus `unix` only for PostgreSQL database
-   mode, plus `unix sendfd recvfd` for the experimental XFTP file-worker mode;
-   `exec` and `error` must never appear. Confirm the worker command is
-   `xftp-server: file-worker`, that only the worker holds the file-store
-   unveil rule, and that the serving state of `xftp-server: file-worker` has
-   dropped the transient `prot_exec` startup promise.
-5. Confirm that changing a PostgreSQL port or Unix socket host to malformed or
-   traversal input rejects startup, service files are rejected, and the
-   configured XFTP storage path remains stable across restart.
-6. Validate both XFTP modes: the default direct path and `SIMPLEX_PRIVSEP=1`
-   with an absolute canonical `[FILES] path` outside every other unveiled
-   directory. Exercise upload, download,
-   delete, expiry, quota accounting, web static serving, SQLite and PostgreSQL
-   storage, and restart with an existing file store. Verify that malformed
-   `SIMPLEX_PRIVSEP` values, relative/root paths, symlinked targets, outside
-   paths, and IPC errors fail closed; check for worker death without leaking
-   descriptors or falling back to direct file access. Repeat the worker check
-   with the server started with both `-N1` and `-N2` RTS options and verify
-   the fresh process image starts under its inherited exec promises.
-7. Run the `haskell-openbsd` package's native tests (`openbsd-tests`) with the
-   private GHC 9.14.2 toolchain and flag `+openbsd80`, and review patch replay
-   and compile warnings for the new `System.OpenBSD.Ipc` C/Haskell code.
-
-### PostgreSQL
-
-Install `postgresql-server`, `postgresql-client`, and `postgresql-contrib` from
-the package repository matching the channel. Initialize a disposable cluster
-with `scram-sha-256`; create least-privilege roles, databases, schemas, and the
-`pgcrypto` extension where the pinned schemas require it. Test local Unix
-socket, TCP, and remote TLS connections with explicit `sslrootcert`, `sslcert`,
-`sslkey`, and `passfile` paths; do not use the `postgres` superuser for SimpleX
-roles. Verify first-run schema creation, forward migration, downgrade refusal,
-`db_store_log` behavior, `import`/`export`/`delete` commands, backup with
-`pg_dump`, restore, and rollback. Test both SQLite-only and PostgreSQL variants
-for accidental dependency or configuration leakage.
-
-### Functional and resource checks
-
-Use two disposable local identities, private loopback relays, and temporary
-profiles. Verify invitation/connection, messages in both directions, file
-upload/download, reconnect after relay restart, interrupted transfer recovery,
-and shutdown without leaked threads, sockets, or SQLite handles. Repeat on a
-1 vCPU/1 GB guest and a larger guest, monitor RSS, descriptors, heap/GC
-behavior, and temporary files, and record RTS options and login-class limits in
-the validation report. Do not use public relays, real accounts, or live data.
-
-## arm64 operator procedure
-
-On an operator-provided OpenBSD arm64 host with the selected channel already
-patched/updated and `TOOLCHAIN_ARCH=arm64`, run the same unprivileged scripts:
+Use a fresh host with matching base system and packages. As an
+unprivileged builder, set `artifact` to the toolchain artifact
+directory and `runtime` to the extracted runtime root.
 
 ```ksh
-export TOOLCHAIN_ARCH=arm64
-export TOOLCHAIN_CHANNEL=stable # or current
-sh scripts/build-toolchain.sh
-sh scripts/validate-toolchain.sh
-sh scripts/package-toolchain.sh
-SIMPLEX_CABAL_CACHE="$HOME/simplex-cabal-cache" \
-    TOOLCHAIN_PREFIX="$HOME/simplex-toolchain" \
-    perl scripts/build.pl stable out all
+(
+    set -eu
+    : "${artifact:?Set artifact}" "${runtime:?Set runtime}"
+    export TOOLCHAIN_PREFIX="$HOME/simplex-toolchain"
+    sh scripts/restore-toolchain.sh "$artifact" "$TOOLCHAIN_PREFIX"
+    SIMPLEX_BIN_DIR="$runtime/bin" sh scripts/run-native-tests.sh
+)
 ```
 
-Validate the resulting archives on a fresh arm64 guest with
-`scripts/restore-toolchain.sh`, `scripts/validate-toolchain.sh`, and
-`scripts/run-native-tests.sh` with `SIMPLEX_BIN_DIR`. Record the host, kernel,
-package versions, plans, and command output; report arm64 separately from
-amd64.
+The smoke script validates the compiler, checks each program's version,
+help and dynamic linkage, and rejects an invalid XFTP worker descriptor.
+Check these library boundaries separately with `ldd`.
+
+| Package | Chat | SMP and XFTP |
+| --- | --- | --- |
+| SQLite | SQLCipher, no libpq | No libpq |
+| PostgreSQL | libpq, no SQLCipher | libpq and the SQLCipher agent dependency |
+
+Inspect the [toolchain prerequisites](toolchain.md), C ABI, shared
+libraries and private package database if the loader fails. Verify
+Template Haskell, hsc2hs, threaded RTS, FFI and linker behavior on the
+target architecture. Never substitute an amd64 toolchain on arm64.
+
+## Understand the package test
+
+The [lifecycle harness](../scripts/test-packages.sh) needs root in a
+fresh guest. It checks version ordering, installation, service ownership,
+permissions and package removal. It creates a private routing domain
+with loopback, initializes both relays and uses disposable Chat profiles.
+The [client driver](../scripts/test-chat.pl) checks messages, persistence
+and file contents across a restart. The harness also exercises the XFTP
+worker separately from normal service operation.
+
+For PostgreSQL the package harness creates a socket-only cluster with
+peer authentication. The upstream Hspec jobs create separate clusters
+inside isolated routing domains. Their test roles can drop databases.
+Never reuse production credentials or a shared database for either path.
+See [database prerequisites](test-inventory.md#database-prerequisites).
+
+## Additional acceptance checks
+
+These checks extend the automated matrix. Record each result separately.
+Do not infer success from the lifecycle summary.
+
+- **Confinement.** Compare `ps -axww -o pid,ppid,uid,stat,pledge,rtable,comm`
+  with the [privilege matrix](privilege-separation.md) before and after
+  restart. Check positive and negative path access from the confined
+  process. Process flags alone cannot establish the unveil allowlist.
+  Test worker loss, inherited descriptors, malformed frames, symlink
+  replacement and resource exhaustion. Check for direct-access fallback
+  or zombie processes. Compare single- and multi-capability RTS runs
+  where the binary permits RTS options.
+- **Network and storage.** Exercise local IPv4 and IPv6, TLS certificate
+  replacement, proxy forwarding, web assets, control ports and graceful
+  shutdown. Test quota enforcement, expiration, interrupted transfers,
+  full disks, log rotation and recovery after abrupt termination.
+  Use a separate isolated network for multi-host tests.
+- **Database recovery.** Use disposable copies of older schemas. Exercise
+  migration, downgrade refusal, import and export where supported,
+  concurrent writes, `pg_dump`, restore and rollback. Test SCRAM and TLS
+  with dedicated certificates and explicit trust paths separately from
+  local peer authentication. Check SQLCipher with a fresh key and a
+  wrong-key negative case.
+- **Resources.** Compare constrained and larger guests. Record CPU count,
+  memory, login class, descriptor limits, RTS options, GC activity,
+  resident memory and temporary storage. Distinguish application errors
+  from host or workflow timeouts.
+
+## Additional ARM hardware checks
+
+After complete amd64 validation, an OpenBSD arm64 host can provide
+hardware evidence beyond the hosted QEMU results. Record the machine,
+kernel, package set, accelerator if any and full distribution SHA.
+Follow the [arm64 checklist](toolchain.md#native-acceptance-checks)
+for both channels. Build and restore target-specific toolchains and
+repeat the suite and package checks. A separate hardware run cannot
+replace the report set required by the release workflow.

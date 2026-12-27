@@ -1,7 +1,7 @@
 # Native test inventory
 
 This inventory describes source coverage and integration requirements.
-The new test paths await native execution. Require complete, matching
+The presence of a suite does not establish a passing result. Require complete, matching
 reports on stable and current with both backends on amd64 before starting
 arm64. Require the same four results on arm64 at the same main SHA before
 publishing. Record any emulation explicitly. A successful package lifecycle
@@ -24,7 +24,7 @@ Chat vendors the same MQ snapshot in this revision. Check the two pins
 independently after every update. Reconcile each Cabal file, test entry
 point, fixture directory, workflow and local `patch-tests_*` series.
 Record changes in flags, external programs and pending cases. Keep test
-selection explicit. Upstream's `scripts/ci/run-tests.sh` can select only
+selection explicit. The upstream test selection script can select only
 some examples, retry failures or return success without running examples
 in reduced mode.
 
@@ -43,7 +43,7 @@ in reduced mode.
 
 ## Preparing an isolated test run
 
-Compile only on authorized OpenBSD infrastructure through a manual job.
+Use a disposable OpenBSD build host or the manual workflow.
 Use the private GHC 9.14.2 and cabal-install 3.16.1.0 environment from
 [build.pl](../scripts/build.pl). Start with an unprivileged user, a fresh
 home, a private Cabal directory per profile and backend, and separate
@@ -61,7 +61,9 @@ for the package under test in its disposable Cabal project. Keep
 starts SMP and XFTP in process. **Switch its vendored MQ to
 `-client_library` in the test copy** to expose the server modules. Keep
 `-server_postgres` there and match Chat's agent store. The shipping Chat
-build retains `+client_library`. Do not reuse the test plan for packages.
+build retains `+client_library`. For standalone MQ tests, add
+`+slow_servers` to the `simplexmq` flags in both variants, matching
+`scripts/build-tests.sh`. Do not reuse the test plan for packages.
 
 Both Hspec suites require Hspec 2.11, QuickCheck 2.14 and generic-random
 1.5. MQ also requires hspec-core 2.11, HUnit 1.6 and main-tester 0.2.
@@ -100,7 +102,7 @@ reproducibility.
 On a disposable OpenBSD guest, the manual test job uses
 `ksh scripts/test-upstream.ksh CHANNEL ARCH BACKEND SUITE`. The suite is
 `chat`, `mq` or `openbsd`. [build-tests.sh](../scripts/build-tests.sh)
-prepares a separate component build. Run the Chat web fixture step as
+prepares a separate component build. The Chat build invokes
 `sh scripts/test-chat-web.sh /absolute/path/to/tree/main` before Hspec.
 It uses Node 22 or later, installs the upstream npm lock with lifecycle
 scripts disabled, runs the badge web tests and builds the site in a
@@ -108,10 +110,16 @@ temporary sibling directory. Only the resulting `dist` is moved into the
 test tree. For offline use prefill the npm cache and set
 `npm_config_cache` and `SIMPLEX_OFFLINE=1` for that step.
 
+The job first validates the restored toolchain in the guest. The
+openbsd suite uses a separate project under `haskell-openbsd/` with
+`+openbsd80` and tests enabled. The MQ web fixture uses
+`sources/xftp-web.lock.json` and a separate Node dependency tree.
+
 ## Diagnostic commands
 
 These examples assume the preceding setup and a populated offline cache.
-Run each block from the matching prepared `main/` directory. They illustrate
+Start each block in its prepared `main/` directory. Put the private
+`TOOLCHAIN_PREFIX/bin` first in PATH and set the matching CABAL_DIR. They illustrate
 component selection. A filtered result covers only the named examples.
 
 ```sh
@@ -130,18 +138,31 @@ suite=$(cabal list-bin "$target")
 timeout -k 30s 1200s "$suite" --no-color --fail-on=empty --jobs=1 --match 'Core tests'
 ```
 
-For full validation remove the match and budget for the longer run.
+For full validation use the workflow runner and its fixture policy.
 Never use a filtered diagnostic as a release result. Capture Hspec's
 example, failure and pending counts and the process exit status. Preserve
 the selected paths, seed, `CI` value and timeout. Treat missing summaries,
 empty selections, pending mandatory examples and timeouts as incomplete.
 
+For the openbsd suite, start in the MQ test tree's `main/` directory.
+Create a separate project in a fresh copy. The package defaults to
+`-openbsd80` without the explicit flag.
+
 ```sh
 set -eu
+cd ../haskell-openbsd
+test ! -e cabal.project
+test ! -e cabal.project.local
+cat >cabal.project <<'EOF'
+packages: .
+index-state: 2026-11-28T00:00:00Z
+package openbsd
+  flags: +openbsd80
+  tests: True
+EOF
 target=openbsd:test:openbsd-tests
 cabal v2-build --offline "$target"
 suite=$(cabal list-bin "$target")
-cd ../haskell-openbsd
 timeout -k 30s 600s "$suite"
 ```
 
