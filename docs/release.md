@@ -46,6 +46,24 @@ Never run them on a deployed system. Compare results with
 `gh run view RUN_ID --log-failed` and the complete job logs. Commit fixes
 to main and dispatch again. Never mix revisions or infer arm64 results.
 
+## Package signing
+
+Restrict the GitHub environment `package-signing` to the main branch.
+Store the unencrypted signify secret key as its `SIGNIFY_PACKAGE_KEY`
+secret. Use standard input for provisioning and never print the key.
+Keep an offline backup. Review changes to the signing workflow and
+scripts before pushing to main. Changing the key also requires updating
+the pinned public key, its fingerprint and the installation instructions.
+
+Every non-diagnostic dispatch signs the native packages, even with
+`publish=false`. A separate runner checks the candidate archives,
+embeds a signify gzip signature, verifies it against the pinned key and
+updates the package digest. Only that step receives the secret. Fresh
+OpenBSD guests verify and install the signed packages before the service
+tests. Never distribute the intermediate `candidate-*` artifacts.
+The public key accompanies the release. The signature covers each
+native package, not the separate tarballs or aggregate checksum files.
+
 ## Publish
 
 Use the explicit `publish=true` input for a release build. It repeats

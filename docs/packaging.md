@@ -2,8 +2,9 @@
 
 A distribution contains one native package for each tested combination of
 OpenBSD release, channel, architecture, and storage backend. For example,
-`simplex-openbsd-20261226-obsd80-stable-amd64-sqlite.tgz` names a possible
-first build for that date. The first additional revision uses `20261226p1`.
+`simplex-openbsd-20261227-obsd80-stable-amd64-sqlite.tgz` is the SQLite
+package for 8.0-stable on amd64 from the first release. A second release
+on that date would use `20261227p1`.
 Use the date and filenames in the actual release notes. The numeric version
 belongs to this distribution. Chat and the standalone servers keep their
 own upstream versions.
@@ -17,27 +18,82 @@ on OpenBSD-current.
 
 ## Verify and install
 
-Download the package and matching checksums from the same
-[release](https://github.com/daviduhden/simplex-chat-openbsd/releases/latest).
-Use a new directory. The following example assumes exactly one package.
-Checksums detect file changes. These packages have no signify signature.
-Only install files from a source you trust. Inspect the package metadata
-and resolve dependencies with the official packages for your system before
-allowing the unsigned local package.
+### Signed packages
+
+Use a private directory with one package, the `SHA256` and `SHA512`
+manifests, and the `simplex-openbsd-pkg.pub` public key from the same
+[signed release](https://github.com/daviduhden/simplex-chat-openbsd/releases).
+Confirm the key file's SHA-256 digest independently before trusting it.
+A checksum downloaded alongside a replacement key cannot establish who
+published that key. The expected SHA-256 is
+`a1d13b203c61bbbaefcd1d3831a10c93a4f72b5cc9b80183807aa982e0355a37`.
+
+On OpenBSD, [signify(1)](https://man.openbsd.org/signify.1) verifies the
+embedded signature against the specified key. The verified archive stream
+goes to `/dev/null`, leaving the downloaded package intact. The signature
+covers the native package. Authenticate the manifests separately before
+using them to verify other assets.
 
 ```ksh
 set -- ./simplex-openbsd-*.tgz
 pkg=${1#./}
-sha256 -C "$pkg.sha256" "$pkg"
-pkg_info -D unsigned -f "./$pkg"
-doas env PKG_PATH="$PWD" pkg_add -D unsigned "./$pkg"
-pkg_info -L simplex-openbsd
+key=simplex-openbsd-pkg.pub
+(
+    set -e
+    test "$#" -eq 1 && test -f "$pkg" || exit 1
+    test "$(sha256 -q "$key")" = a1d13b203c61bbbaefcd1d3831a10c93a4f72b5cc9b80183807aa982e0355a37
+    sha256 -C SHA256 "$pkg"
+    sha512 -C SHA512 "$pkg"
+    signify -Vz -p "$key" < "$pkg" > /dev/null
+)
 ```
 
-The local package path keeps the unsigned exception confined to local
-files. If a library is missing, install its provider with the usual signed
-`pkg_add` command, then retry the local install. See
-[service configuration](services.md) for user and group creation, private
+Stop on any error. Never bypass a failed verification with `-D unsigned`
+or `TRUSTED_PKG_PATH`. Installing the key under `/etc/signify` allows
+[pkg_add(1)](https://man.openbsd.org/pkg_add.1) to trust **any package**
+signed by this project, including packages with other names. Proceed only
+if you accept this system-wide trust. Check an existing key for equality
+before reuse. Investigate any change through an independent channel.
+
+```ksh
+(
+    set -e
+    if test -e "/etc/signify/$key"; then
+        cmp "$key" "/etc/signify/$key"
+    else
+        doas install -o root -g wheel -m 644 "$key" /etc/signify/
+    fi
+    pkg_info -f "./$pkg"
+    doas pkg_add "./$pkg"
+    pkg_info -L simplex-openbsd
+)
+```
+
+### Unsigned release of 2026-12-27
+
+The original [2026-12-27 packages](https://github.com/daviduhden/simplex-chat-openbsd/releases/tag/2026-12-27)
+have no package signatures. Use this procedure only for those historical
+files. Obtain their checksums through a trusted channel and install
+dependencies from the official signed repositories first. Use a private
+directory with one historical package and its two checksum manifests.
+The local `PKG_PATH` confines the unsigned exception to that directory.
+
+```ksh
+(
+    set -e
+    set -- ./simplex-openbsd-20261227-*.tgz
+    pkg=${1#./}
+    test "$#" -eq 1 && test -f "$pkg" || exit 1
+    sha256 -C SHA256 "$pkg"
+    sha512 -C SHA512 "$pkg"
+    doas env PKG_PATH="$PWD" pkg_add -D unsigned "./$pkg"
+    pkg_info -L simplex-openbsd
+)
+```
+
+### Configure services
+
+See [service configuration](services.md) for user and group creation, private
 state directories, generated configuration examples, PostgreSQL setup,
 certificate initialization, and `rcctl`. Skip manual binary and rc.d file
 installation when using the package. Service accounts and persistent data
@@ -48,9 +104,9 @@ configuration.
 
 Stop enabled services and back up your profiles, configuration, keys,
 databases, message logs, and file store before any upgrade. Consult upstream
-migration notes and check the new package as above. With the new filename
-in `pkg`, replace the same variant using
-`doas env PKG_PATH="$PWD" pkg_add -r -D unsigned "./$pkg"`.
+migration notes and verify the new signed package and key as above, even
+when upgrading from the unsigned release. Replace the installation command
+with `doas pkg_add -r "./$pkg"` for the same variant.
 Restart only the configured services. Changing the storage backend requires
 a separate migration plan.
 

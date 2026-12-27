@@ -35,24 +35,45 @@ See [architecture.md](docs/architecture.md),
 
 ## Install or upgrade
 
-Download one matching .tgz package and the SHA256 and SHA512 manifests.
-Compare the snapshot and library versions carefully on current. Packages
-are unsigned. Authenticate the checksums separately before allowing an
-unsigned local installation. Replace PACKAGE.tgz with the downloaded name.
+The [2026-12-27 release](https://github.com/daviduhden/simplex-chat-openbsd/releases/tag/2026-12-27)
+is **unsigned**. See the [legacy installation instructions](docs/packaging.md#unsigned-release-of-2026-12-27)
+for that release only.
+
+For a **signed release**, download one matching `.tgz` package, `SHA256`,
+`SHA512`, and `simplex-openbsd-pkg.pub` into a private directory. On current,
+compare the snapshot and library versions carefully. Confirm the public key's
+SHA-256 through an independent trusted channel. The expected digest is
+`a1d13b203c61bbbaefcd1d3831a10c93a4f72b5cc9b80183807aa982e0355a37`.
+
+Replace `PACKAGE.tgz` with the original filename. The following commands
+verify the package and add the project key to OpenBSD's system-wide package
+trust store. Review [the scope of that trust](docs/packaging.md#signed-packages)
+first. Stop on any failure.
 
 ```ksh
-sha256 -C SHA256 PACKAGE.tgz
-sha512 -C SHA512 PACKAGE.tgz
-doas pkg_add -D unsigned ./PACKAGE.tgz
-pkg_info simplex-openbsd
+(
+    set -e
+    key=simplex-openbsd-pkg.pub
+    test "$(sha256 -q "$key")" = a1d13b203c61bbbaefcd1d3831a10c93a4f72b5cc9b80183807aa982e0355a37
+    sha256 -C SHA256 PACKAGE.tgz
+    sha512 -C SHA512 PACKAGE.tgz
+    signify -Vz -p "$key" < PACKAGE.tgz > /dev/null
+    if test -e "/etc/signify/$key"; then
+        cmp "$key" "/etc/signify/$key"
+    else
+        doas install -o root -g wheel -m 644 "$key" /etc/signify/
+    fi
+    doas pkg_add ./PACKAGE.tgz
+    pkg_info simplex-openbsd
+)
 ```
 
 Follow [service setup](docs/services.md) to create the service accounts,
 initialize the servers and configure ports and storage. Enable each configured
 service with `doas rcctl enable smp_server` or `doas rcctl enable xftp_server`,
 then use `rcctl start` with the same name. Stop services and back up your
-databases, state, files and keys before upgrading with
-`doas pkg_add -r -D unsigned ./PACKAGE.tgz`. Restart each configured service
+databases, state, files and keys before upgrading. Repeat the checks above
+and use `doas pkg_add -r ./PACKAGE.tgz` for replacement. Restart each configured service
 and check its logs. Disable and stop services before
 `doas pkg_delete simplex-openbsd`. Preserve the data directories separately.
 
