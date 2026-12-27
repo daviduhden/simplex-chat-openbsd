@@ -59,8 +59,8 @@ else
     signify -Vz -p "$key" -x "$1" >/dev/null
     (
         case "$pkg" in
-        *-current-amd64-*) set -- -Dsnap -U ;;
-        *-stable-amd64-*) set -- ;;
+        *-current-"$(machine)"-*) set -- -Dsnap -U ;;
+        *-stable-"$(machine)"-*) set -- ;;
         *) exit 2 ;;
         esac
         set -- "$@" gmp libffi libiconv sqlcipher zstd
@@ -193,20 +193,142 @@ SQL
     grep -q '^db_connection = host=' "$smp_ini"
     grep -q '^db_connection = host=' "$xftp_ini"
 fi
+# Each probe must fail at the intended guard. A signal, an early
+# configuration error, or a timeout is a test failure.
+reject_start() {
+    status=0
+    timeout -k 2s 20s route -T99 exec su -s /bin/ksh "_simplex$1" -c \
+        "umask 077; export $2; exec /usr/local/bin/$1-server start --confirm-migrations up" \
+        </dev/null >"$private/rejection" 2>&1 || status=$?
+    if [ "$status" != 1 ] || ! grep -Fq "$3" "$private/rejection"; then
+        echo "$1-server failed rejection test for $2 (status $status)" >&2
+        exit 1
+    fi
+}
+reject_start xftp SIMPLEX_PRIVSEP=invalid 'SIMPLEX_PRIVSEP must be 0 or 1'
+probe=/var/simplex/rejected-config
+install -d -m 755 "$probe"
+ln -s /var/simplex/xftp-files "$probe/link"
+probe_ini() {
+    sed "$2" "$1" >"$private/rejected.ini"
+    install -o root -g "_simplex$3" -m 440 "$private/rejected.ini" "$probe/${1##*/}"
+}
+probe_ini "$xftp_ini" 's|^path = .*|path = /var/simplex/xftp-server|' xftp
+reject_start xftp "SIMPLEX_PRIVSEP=1 XFTP_SERVER_CFG_PATH=$probe" \
+    'SIMPLEX_PRIVSEP requires the [FILES] path to be separate'
+probe_ini "$xftp_ini" "s|^path = .*|path = $probe/link|" xftp
+reject_start xftp "SIMPLEX_PRIVSEP=1 XFTP_SERVER_CFG_PATH=$probe" \
+    'file-store path must be canonical and must not traverse symlinks'
+if [ "$backend" = postgresql ]; then
+    for relay in smp xftp; do
+        reject_start "$relay" PGSERVICE=invalid 'PostgreSQL service files are not supported'
+        for port in 0 65536 invalid; do
+            reject_start "$relay" "PGPORT=$port" 'Invalid PostgreSQL port in connection settings'
+        done
+        case "$relay" in
+        smp) ini=$smp_ini override=SMP_SERVER_CFG_PATH ;;
+        xftp) ini=$xftp_ini override=XFTP_SERVER_CFG_PATH ;;
+        esac
+        probe_ini "$ini" "s|host=$pg |host=/var/simplex/../pg |" "$relay"
+        reject_start "$relay" "$override=$probe" 'Invalid PostgreSQL Unix socket host'
+    done
+fi
+rm -rf "$probe"
+
+# Drive the installed worker over its private socket protocol. Keep
+# the fixture and all IPC endpoints under the XFTP account.
+route -T99 exec su -s /bin/ksh _simplexxftp -c 'umask 077; exec perl -' <<'PERL'
+use strict;
+use warnings;
+use Socket qw(AF_UNIX SOCK_STREAM);
+use Fcntl qw(F_SETFD);
+use File::Temp qw(tempdir);
+alarm 30;
+my $dir = tempdir('/tmp/simplex-worker.XXXXXXXX', CLEANUP => 1);
+my $root = "$dir/store";
+mkdir $root or die $!;
+mkdir "$root/nested" or die $!;
+for my $file ("$dir/outside", "$root/nested/file") {
+    open my $fh, '>', $file or die $!;
+    print {$fh} "sentinel\n" or die $!;
+    close $fh or die $!;
+}
+symlink 'nested/file', "$root/link" or die $!;
+symlink 'nested', "$root/alias" or die $!;
+socketpair(my $parent, my $child, AF_UNIX, SOCK_STREAM, 0) or die $!;
+my $pid = fork // die $!;
+if (!$pid) {
+    close $parent;
+    fcntl($child, F_SETFD, 0) or die $!;
+    exec '/usr/local/bin/xftp-server', '--privsep-file-worker', fileno($child), $root;
+    die $!;
+}
+close $child;
+sub read_exact {
+    my ($length) = @_;
+    my $buf = '';
+    while (length($buf) < $length) {
+        sysread($parent, $buf, $length - length($buf), length($buf))
+            or die "Short IPC reply\n";
+    }
+    return $buf;
+}
+sub exchange {
+    my ($kind, $payload, $expected, $value) = @_;
+    my $frame = pack('a4C4N', 'SXPI', 1, $kind, 0, 0, length $payload) . $payload;
+    syswrite($parent, $frame) == length($frame) or die "Short IPC write\n";
+    my ($magic, $version, $reply, $flags, $reserved, $size) =
+        unpack('a4C4N', read_exact(12));
+    die "Invalid IPC reply for request $kind\n" unless $magic eq 'SXPI' &&
+        $version == 1 && $reply == $expected && !$flags && !$reserved && $size <= 512;
+    my $body = read_exact($size);
+    die "Invalid IPC body\n" if defined($value) && $body ne $value;
+}
+exchange(1, 'SXFTW1', 2, 'SXFTW1');
+exchange(13, 'nested/file', 14, "\x01");
+for my $path ('../outside', "$dir/outside", 'nested//file', './link',
+              "bad\0name", 'link', 'alias/file', 'nested') {
+    exchange(10, $path, 255);
+}
+exchange(15, '../outside', 255);
+exchange(15, 'link', 16, '');
+die "Unsafe unlink\n" if -l "$root/link" || !-f "$dir/outside" || !-f "$root/nested/file";
+exchange(15, 'nested/file', 16, '');
+exchange(13, 'nested/file', 14, "\x00");
+# A payload above the binding limit must close the channel immediately.
+syswrite($parent, pack('a4C4N', 'SXPI', 1, 13, 0, 0, 65537)) == 12 or die $!;
+my $end = sysread($parent, my $byte, 1);
+die "Expected IPC shutdown\n" unless defined($end) && $end == 0;
+waitpid($pid, 0) == $pid && $? == 0 or die "Worker failed to exit cleanly\n";
+print "XFTP worker IPC checks passed\n";
+PERL
+
 check_sandbox() {
-    ps -axww -o uid=,stat=,pledge=,rtable=,comm= |
-        awk -v uid="$(id -u "_simplex$1")" -v program="$1-server" -v count="$2" '
-        $1 == uid && $NF == program {
+    ps -axww -o pid=,ppid=,uid=,stat=,pledge=,rtable=,comm= |
+        awk -v uid="$(id -u "_simplex$1")" -v program="$1-server" \
+            -v count="$2" -v backend="$backend" '
+        function exact(actual, expected,    i, words, n) {
+            n = split(expected, words, ",")
+            for (i = 1; i <= n; i++)
+                if (!index("," actual ",", "," words[i] ",")) return 0
+            return split(actual, words, ",") == n
+        }
+        BEGIN {
+            base = "stdio,rpath,wpath,cpath"
+            server = base ",inet,dns"
+            if (backend == "postgresql" || count == 2) server = server ",unix"
+            if (count == 2) server = server ",sendfd,recvfd"
+            worker = base ",unix,sendfd,recvfd"
+        }
+        $NF == program {
             print
-            if ($4 != 99 || $2 !~ /U/ || $3 !~ /(^|,)stdio(,|$)/ ||
-                $3 ~ /(^|,)(error|exec|prot_exec|unveil)(,|$)/) exit 1
-            if ($3 !~ /(^|,)inet(,|$)/) {
-                if ($3 !~ /(^|,)sendfd(,|$)/ || $3 !~ /(^|,)recvfd(,|$)/) exit 1
-                workers++
-            }
+            if (NF != 7 || $3 != uid || $6 != 99 || $4 !~ /p/ || $4 !~ /U/) exit 1
+            if (exact($5, server)) parent = $1
+            else if (count == 2 && exact($5, worker)) child_of = $2
+            else exit 1
             n++
         }
-        END {if (n != count || workers != count - 1) exit 1}'
+        END {if (n != count || !parent || (count == 2 && child_of != parent)) exit 1}'
 }
 ready() {
     for _ in $(jot 60); do
@@ -255,6 +377,8 @@ worker_session=$!
 ready 8443
 check_sandbox xftp 2
 route -T99 exec su -l simplextest -c "test \"\$(id -R)\" = 99 && perl test-chat.pl $backend receive"
+check_sandbox smp 1
+check_sandbox xftp 2
 kill -TERM "$worker_session"
 for _ in $(jot 15); do
     pgrep -T 99 -u _simplexxftp -x xftp-server >/dev/null || break

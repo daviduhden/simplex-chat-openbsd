@@ -38,7 +38,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
  import Simplex.FileTransfer.Description (FileSize (..))
  import Simplex.FileTransfer.Server (runXFTPServer)
  import Simplex.FileTransfer.Server.Env (XFTPServerConfig (..), XFTPStoreConfig, defFileExpirationHours, defaultFileExpiration, defaultInactiveClientExpiration, readFileStoreType, runWithStoreConfig, checkFileStoreMode, importToDatabase, exportFromDatabase)
-+import Simplex.FileTransfer.Server.Privsep (privsepEnabled, runFileWorker, startFileWorker, workerArg)
++import Simplex.FileTransfer.Server.Privsep (privsepEnabled, runFileWorker, startFileWorker, validateWorkerRoot, workerArg)
  import Simplex.FileTransfer.Transport (alpnSupportedXFTPhandshakes, supportedFileServerVRange)
  import Simplex.Messaging.Crypto.Entitlement (entitlementIssuerKeys)
  import Simplex.Messaging.Encoding.String
@@ -50,22 +50,20 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
  import Simplex.Messaging.Server.CLI
  import Simplex.Messaging.Server.Expiration
  import Simplex.Messaging.Server.Information (ServerPublicInfo (..))
-@@ -48,9 +53,12 @@ import Simplex.Messaging.Transport.Clien
+@@ -48,8 +53,10 @@ import Simplex.Messaging.Transport.Clien
  import Simplex.Messaging.Transport.HTTP2 (httpALPN)
  import Simplex.Messaging.Transport.Server (ServerCredentials (..), TransportServerConfig (..), acceptCredential, defaultCredentialCheckInterval, mkTransportServerConfig)
  import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8, tshow)
 -import System.Directory (createDirectoryIfMissing, doesFileExist)
 -import System.FilePath (combine)
-+import System.Directory (canonicalizePath, createDirectoryIfMissing, doesFileExist, makeAbsolute)
++import System.Directory (canonicalizePath, createDirectoryIfMissing, doesFileExist)
 +import System.Environment (getArgs)
 +import System.Exit (exitSuccess)
 +import System.FilePath (combine, normalise)
  import System.IO (BufferMode (..), hSetBuffering, stderr, stdout)
-+import System.IO.Error (tryIOError)
  import Text.Read (readMaybe)
 
- xftpServerCLI :: FilePath -> FilePath -> IO ()
-@@ -63,6 +71,16 @@ xftpServerCLI_ ::
+@@ -63,6 +70,16 @@ xftpServerCLI_ ::
    FilePath ->
    IO ()
  xftpServerCLI_ generateSite serveStaticFiles cfgPath logPath = do
@@ -82,7 +80,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
    getCliCommand' (cliCommandP cfgPath logPath iniFile) serverVersion >>= \case
      Init opts ->
        doesFileExist iniFile >>= \case
-@@ -74,7 +92,23 @@ xftpServerCLI_ generateSite serveStaticF
+@@ -74,7 +91,25 @@ xftpServerCLI_ generateSite serveStaticF
          _ -> exitError $ "Error: server is not initialized (" <> iniFile <> " does not exist).\nRun `" <> executableName <> " init`."
      Start opts ->
        doesFileExist iniFile >>= \case
@@ -93,6 +91,8 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
 +            privsep <- privsepEnabled
 +            serverPaths <- serverSandboxPaths ini privsep
 +            let configuredStore = T.unpack $ strictIni "FILES" "path" ini
++            when privsep $ validateStoreIsolation configuredStore (serverPaths <> dbPaths)
++            prepareServerDirectories serverPaths dbPaths
 +            fileStorePath <-
 +              if privsep
 +                then do
@@ -107,22 +107,17 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
          _ -> exitError $ "Error: server is not initialized (" <> iniFile <> " does not exist).\nRun `" <> executableName <> " init`."
      Database cmd ->
        doesFileExist iniFile >>= \case
-@@ -90,6 +124,69 @@ xftpServerCLI_ generateSite serveStaticF
+@@ -90,6 +125,61 @@ xftpServerCLI_ generateSite serveStaticF
    where
      iniFile = combine cfgPath "file-server.ini"
      serverVersion = "SimpleX XFTP server v" <> simplexmqVersionCommit
 +    validateStoreIsolation :: FilePath -> [(FilePath, String)] -> IO ()
 +    validateStoreIsolation store paths = do
-+      storeAbs <- makeAbsolute store
-+      storeCanonical <- canonicalizePath storeAbs
-+      others <- mapM (canonicalOrAbsolute . fst) paths
++      storeCanonical <- validateWorkerRoot store
++      others <- mapM (canonicalizePath . fst) paths
 +      when (any (pathsOverlap (normalise storeCanonical) . normalise) others) $
 +        exitError "Error: SIMPLEX_PRIVSEP requires the [FILES] path to be separate from every other unveiled path."
 +      where
-+        canonicalOrAbsolute path = do
-+          absPath <- makeAbsolute path
-+          resolved <- tryIOError (canonicalizePath absPath)
-+          pure (either (const absPath) id resolved)
 +        pathsOverlap left right =
 +          left == right
 +            || isPrefixOf (withSlash left) right
@@ -137,9 +132,6 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
 +            maybe [] (\p -> [(T.unpack p, perms)]) $ eitherToMaybe $ lookupValue section key ini
 +          staticPaths = textPath "WEB" "static_path" "rwc"
 +          fileStorePath = T.unpack $ strictIni "FILES" "path" ini
-+      createDirectoryIfMissing True logPath
-+      createDirectoryIfMissing True fileStorePath
-+      forM_ staticPaths $ \(path, _) -> createDirectoryIfMissing True path
 +      pure $
 +        [ (cfgPath, "r"),
 +          (logPath, "rwc")
@@ -177,7 +169,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
      defaultServerPort = "443"
      executableName = "file-server"
      storeLogFilePath = combine logPath "file-server-store.log"
-@@ -124,95 +221,95 @@ xftpServerCLI_ generateSite serveStaticF
+@@ -124,95 +214,95 @@ xftpServerCLI_ generateSite serveStaticF
        printServiceInfo serverVersion srv
        where
          iniFileContent host =
@@ -353,7 +345,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
        hSetBuffering stdout LineBuffering
        hSetBuffering stderr LineBuffering
        fp <- checkSavedFingerprint cfgPath defaultX509Config
-@@ -289,7 +386,7 @@ xftpServerCLI_ generateSite serveStaticF
+@@ -289,7 +379,7 @@ xftpServerCLI_ generateSite serveStaticF
                fileIdSize = 16,
                serverStoreCfg,
                storeLogFile = enableStoreLog $> storeLogFilePath,
@@ -362,7 +354,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
                fileSizeQuota = either error unFileSize <$> strDecodeIni "FILES" "storage_quota" ini,
                allowedChunkSizes = serverChunkSizes,
                allowNewFiles = fromMaybe True $ iniOnOff "AUTH" "new_files" ini,
-@@ -390,7 +487,7 @@ cliCommandP cfgPath logPath iniFile =
+@@ -390,7 +480,7 @@ cliCommandP cfgPath logPath iniFile =
            ( long "sign-algorithm"
                <> short 'a'
                <> help "Signature algorithm used for TLS certificates: ED25519, ED448"

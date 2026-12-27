@@ -5,7 +5,7 @@ length, descriptor-count, truncation, and CLOEXEC checks.
 Index: cbits/ipc.c
 --- /dev/null
 +++ cbits/ipc.c
-@@ -0,0 +1,429 @@
+@@ -0,0 +1,430 @@
 +/*
 + * Bounded Unix-domain IPC framing and descriptor passing for haskell-openbsd.
 + *
@@ -411,7 +411,8 @@ Index: cbits/ipc.c
 +		for (fd = 3; fd < keep_fd; fd++)
 +			(void)close(fd);
 +		(void)closefrom(keep_fd + 1);
-+		(void)fcntl(keep_fd, F_SETFD, 0);
++		if (fcntl(keep_fd, F_SETFD, 0) == -1)
++			_exit(126);
 +		if (pledge(NULL, exec_promises) == -1)
 +			_exit(126);
 +		execve(path, argv, environ);

@@ -15,12 +15,13 @@ Index: src/Simplex/Messaging/Server/CLI.hs
  {-# LANGUAGE DataKinds #-}
  {-# LANGUAGE DuplicateRecordFields #-}
  {-# LANGUAGE FlexibleContexts #-}
-@@ -51,15 +52,25 @@ module Simplex.Messaging.Server.CLI
+@@ -51,15 +52,26 @@ module Simplex.Messaging.Server.CLI
      printServiceInfo,
      clearDirIfExists,
      getEnvPath,
 +    sandboxServer,
 +    sandboxServerWith,
++    prepareServerDirectories,
 +#if defined(dbServerPostgres)
 +    postgresSandbox,
 +#endif
@@ -42,14 +43,14 @@ Index: src/Simplex/Messaging/Server/CLI.hs
  import Data.Text (Text)
  import qualified Data.Text as T
  import Data.Text.Encoding (encodeUtf8)
-@@ -78,15 +89,22 @@ import Simplex.Messaging.Server.QueueSto
+@@ -78,15 +90,21 @@ import Simplex.Messaging.Server.QueueSto
  import Simplex.Messaging.Transport (ASrvTransport, ATransport (..), TLS, Transport (..), simplexMQVersion)
  import Simplex.Messaging.Transport.Server (AddHTTP, loadFileFingerprint)
  import Simplex.Messaging.Transport.WebSockets (WS)
 -import Simplex.Messaging.Util (eitherToMaybe, whenM)
 -import System.Directory (doesDirectoryExist, listDirectory, removeDirectoryRecursive, removePathForcibly)
 +import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8, whenM)
-+import System.Directory (canonicalizePath, doesDirectoryExist, listDirectory, makeAbsolute, removeDirectoryRecursive, removePathForcibly)
++import System.Directory (canonicalizePath, createDirectoryIfMissing, doesDirectoryExist, listDirectory, makeAbsolute, removeDirectoryRecursive, removePathForcibly)
  import System.Environment (lookupEnv)
 -import System.Exit (exitFailure)
 -import System.FilePath (combine)
@@ -57,7 +58,6 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +import System.FilePath (combine, normalise)
  import System.IO (IOMode (..), hFlush, hGetLine, stdout, withFile)
 -import System.Process (readCreateProcess, shell)
-+import System.IO.Error (tryIOError)
 +import System.Info (os)
 +import System.Process (proc, readCreateProcessWithExitCode)
  import Text.Read (readMaybe)
@@ -213,10 +213,41 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 
  printSMPServerConfig :: [(ServiceName, ASrvTransport, AddHTTP)] -> ServerStoreCfg s -> IO ()
  printSMPServerConfig transports st = case dbStoreCfg st of
-@@ -475,3 +516,339 @@ clearDirIfExists path = whenM (doesDirec
+@@ -475,3 +516,351 @@ clearDirIfExists path = whenM (doesDirec
 
  getEnvPath :: String -> FilePath -> IO FilePath
  getEnvPath name def = maybe def (\case "" -> def; f -> f) <$> lookupEnv name
++
++-- Validate every rule before creating any server directories.
++-- Database rules can name writable files, so never mkdir those.
++prepareServerDirectories :: [(FilePath, String)] -> [(FilePath, String)] -> IO ()
++#if defined(openbsd_HOST_OS)
++prepareServerDirectories serverPaths dbPaths = do
++  mapM_ resolveSandboxPath (serverPaths <> dbPaths)
++  forM_ serverPaths $ \(path, perms) ->
++    when (perms == "rwc") $ createDirectoryIfMissing True path
++
++resolveSandboxPath :: (FilePath, String) -> IO [(FilePath, String)]
++resolveSandboxPath (path, perms) = do
++  when (null path) $ ioError $ userError "Empty sandbox path"
++  when (null perms) $ ioError $ userError "Empty sandbox permissions"
++  when (any isControl path) $
++    ioError $ userError "Control character in sandbox path"
++  when ('\0' `elem` perms) $ ioError $ userError "NUL byte in sandbox permissions"
++  unless (all (`elem` ("rwc" :: String)) perms) $
++    ioError $ userError "Invalid sandbox permissions"
++  when (normalise path == "/") $ ioError $ userError "Refusing root sandbox path"
++  absPath <- makeAbsolute path
++  canonical <- canonicalizePath absPath
++  let resolved = if canonical == absPath then [absPath] else [absPath, canonical]
++      rules = [(normalise p, perms) | p <- resolved]
++  when (any ((== "/") . fst) rules) $
++    ioError $ userError "Refusing root sandbox path"
++  pure rules
++#else
++prepareServerDirectories _ _ =
++  ioError $ userError "OpenBSD sandbox is only available on OpenBSD"
++#endif
 +
 +-- | Restrict a running server on OpenBSD using pledge(2) and unveil(2).
 +--
@@ -245,7 +276,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +  let basePromises = [Stdio, Rpath, Wpath, Cpath, Inet, Dns]
 +      finalPromises = basePromises <> extra
 +      initialPromises = finalPromises <> [Unveil]
-+  merged <- mergeRules . concat =<< mapM resolve paths
++  merged <- mergeRules . concat =<< mapM resolveSandboxPath paths
 +  let rules = sortOn (negate . length . fst) $ filter (notCovered merged) merged
 +  OpenBSD.pledge initialPromises
 +  mapM_ (uncurry unveilPath) rules
@@ -258,25 +289,6 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +      "sendfd" -> pure Sendfd
 +      "recvfd" -> pure Recvfd
 +      _ -> ioError $ userError "Invalid sandbox promise"
-+    resolve :: (FilePath, String) -> IO [(FilePath, String)]
-+    resolve (path, perms) = do
-+      when (null path) $ ioError $ userError "Empty sandbox path"
-+      when (null perms) $ ioError $ userError "Empty sandbox permissions"
-+      when (any isControl path) $
-+        ioError $ userError "Control character in sandbox path"
-+      when ('\0' `elem` perms) $ ioError $ userError "NUL byte in sandbox permissions"
-+      unless (all (`elem` ("rwc" :: String)) perms) $
-+        ioError $ userError "Invalid sandbox permissions"
-+      when (normalise path == "/") $ ioError $ userError "Refusing root sandbox path"
-+      absPath <- makeAbsolute path
-+      canonical <- tryIOError $ canonicalizePath absPath
-+      let resolved = case canonical of
-+            Right p | p /= absPath -> [absPath, p]
-+            _ -> [absPath]
-+          rules = [(normalise p, perms) | p <- resolved]
-+      when (any ((== "/") . fst) rules) $
-+        ioError $ userError "Refusing root sandbox path"
-+      pure rules
 +    -- Merge identical paths and drop paths already covered by a directory rule
 +    -- with at least the same permissions. unveil(2) does not allow increasing
 +    -- permissions by calling it again for the same path.

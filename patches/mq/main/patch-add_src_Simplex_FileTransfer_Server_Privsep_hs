@@ -9,7 +9,7 @@ tracked and reaped. The default server path is unchanged.
 Index: src/Simplex/FileTransfer/Server/Privsep.hs
 --- /dev/null
 +++ src/Simplex/FileTransfer/Server/Privsep.hs
-@@ -0,0 +1,563 @@
+@@ -0,0 +1,574 @@
 +{-# LANGUAGE CPP #-}
 +{-# LANGUAGE LambdaCase #-}
 +{-# LANGUAGE NamedFieldPuns #-}
@@ -31,6 +31,7 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +module Simplex.FileTransfer.Server.Privsep
 +  ( privsepEnabled,
 +    startFileWorker,
++    validateWorkerRoot,
 +    stopFileWorker,
 +    withStorageFile,
 +    storageFileExists,
@@ -100,6 +101,20 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +  validateRootInput root
 +  when (root == "/" || normalise root /= root) $
 +    ioError (userError "file worker: file-store path is not canonical")
++
++-- Check the existing prefix before mkdir, then resolve the result again.
++validateWorkerRoot :: FilePath -> IO FilePath
++validateWorkerRoot rootInput = do
++  validateRootInput rootInput
++  when (".." `elem` splitComponents rootInput) $
++    ioError (userError "file worker: refusing parent path components")
++  let normalizedInput = dropTrailingPathSeparator (normalise rootInput)
++  validateRootInput normalizedInput
++  root <- canonicalizePath normalizedInput
++  validateCanonicalRoot root
++  unless (root == normalizedInput) $
++    ioError (userError "file worker: file-store path must be canonical and must not traverse symlinks")
++  pure root
 +
 +validRelativePath :: FilePath -> Bool
 +validRelativePath path =
@@ -181,13 +196,9 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +  case existing of
 +    Just _ -> ioError (userError "file worker is already active")
 +    Nothing -> pure ()
-+  let normalizedInput = dropTrailingPathSeparator (normalise rootInput)
-+  validateRootInput normalizedInput
-+  createDirectoryIfMissing True normalizedInput
-+  root <- canonicalizePath normalizedInput
-+  validateCanonicalRoot root
-+  unless (root == normalizedInput) $
-+    ioError (userError "file worker: file-store path must be canonical and must not traverse symlinks")
++  checked <- validateWorkerRoot rootInput
++  createDirectoryIfMissing True checked
++  root <- validateWorkerRoot checked
 +  (parentFd, childFd) <- Ipc.createSocketPair
 +  let cleanupSockets = tryCloseFd parentFd >> tryCloseFd childFd
 +  exe <-

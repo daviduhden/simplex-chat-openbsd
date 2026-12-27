@@ -15,7 +15,7 @@ Index: src/Simplex/Messaging/Server/Main.hs
  import System.Exit (exitFailure)
  import System.FilePath (combine)
  import System.IO (BufferMode (..), hSetBuffering, stderr, stdout)
-@@ -127,7 +128,12 @@ smpServerCLI_ generateSite serveStaticFi
+@@ -127,7 +128,13 @@ smpServerCLI_ generateSite serveStaticFi
          True -> exitError $ "Error: server is already initialized (" <> iniFile <> " exists).\nRun `" <> executableName <> " start`."
          _ -> initializeServer opts
      OnlineCert certOpts -> withIniFile $ \_ -> genOnline cfgPath certOpts
@@ -24,12 +24,13 @@ Index: src/Simplex/Messaging/Server/Main.hs
 +      withIniFile $ \ini -> do
 +        (dbPromises, dbPaths) <- postgresSandboxPaths ini
 +        serverPaths <- serverSandboxPaths ini
++        prepareServerDirectories serverPaths dbPaths
 +        sandboxServerWith dbPromises (serverPaths <> dbPaths)
 +        runServer opts ini
      Delete -> do
        confirmOrExit
          "WARNING: deleting the server will make all queues inaccessible, because the server identity (certificate fingerprint) will change.\nTHIS CANNOT BE UNDONE!"
-@@ -271,6 +277,48 @@ smpServerCLI_ generateSite serveStaticFi
+@@ -271,6 +278,46 @@ smpServerCLI_ generateSite serveStaticFi
        doesFileExist iniFile >>= \case
          True -> readIniFile iniFile >>= either exitError a
          _ -> exitError $ "Error: server is not initialized (" <> iniFile <> " does not exist).\nRun `" <> executableName <> " init`."
@@ -44,8 +45,6 @@ Index: src/Simplex/Messaging/Server/Main.hs
 +            if namesEnabled
 +              then ("/etc/ssl/cert.pem", "r") : maybe [] (\p -> if null p then [] else [(p, "r")]) certOverride
 +              else []
-+      createDirectoryIfMissing True logPath
-+      forM_ staticPaths $ \(path, _) -> createDirectoryIfMissing True path
 +      pure $
 +        [ (cfgPath, "r"),
 +          (logPath, "rwc"),
