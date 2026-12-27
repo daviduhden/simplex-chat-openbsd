@@ -55,8 +55,9 @@ if (@ARGV == 1 && $ARGV[0] eq '--check-tag') {
     check_date() if $ENV{GITHUB_ACTIONS};
     exit;
 }
-die "Usage: $0 [--check-tag]\n" if @ARGV;
-check_date();
+my $verify_only = @ARGV == 1 && $ARGV[0] eq '--verify-only';
+die "Usage: $0 [--check-tag|--verify-only]\n" if @ARGV && !$verify_only;
+check_date() unless $verify_only;
 my $repo            = $ENV{GITHUB_REPOSITORY} // die "Missing repository\n";
 my $sha_at_dispatch = $ENV{GITHUB_SHA}        // die "Missing dispatch SHA\n";
 die "Invalid repository name\n"
@@ -375,7 +376,7 @@ sub repo_static_files {
 # Validate the selected artifact directories produced by the build matrix:
 # one per channel and backend. Any missing or unrelated entry (including
 # symlinks) fails before per-variant checks.
-my ( @assets, %manifests );
+my ( @assets, %manifests, %inventories );
 my $json = JSON::PP->new->canonical;
 sub select_targets {
     my ($key, @targets) = @_;
@@ -793,6 +794,8 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
         my $digest = Digest::SHA->new(256)->addfile(open_file("$dir/$pkg"))->hexdigest;
         die "Bad package checksum for $label\n"
           unless read_all(open_file("$dir/$pkg.sha256")) eq "SHA256 ($pkg) = $digest\n";
+        $inventories{"$name.BUILDINFO"} = $build_info;
+        $inventories{"$name.cdx.json"} = $runtime->{'share/simplex/sbom.cdx.json'};
         push @assets, map { "$dir/$_" } $pkg, "$pkg.sha256", $sums, @archives;
     }
 }
@@ -805,6 +808,7 @@ sub write_asset {
     close $fh or die "$path: $!\n";
     push @assets, $path;
 }
+write_asset($_, $inventories{$_}) for sort keys %inventories;
 my %pins;
 my $sources = '';
 for my $profile (qw(chat mq postgresql ghc cabal-install bootstrap)) {
@@ -871,12 +875,32 @@ for my $bits (256,512) {
 }
 write_asset($_, $checks{$_}) for sort keys %checks;
 
+if ($verify_only) {
+    print "Verified all selected artifacts for $sha_at_dispatch.\n";
+    exit;
+}
 sub api { return $json->decode(capture('gh','api',"repos/$repo/".shift, @_)) }
 my $run = api("actions/runs/$ENV{GITHUB_RUN_ID}");
 die "Unexpected workflow revision\n"
   unless $run->{event} eq 'workflow_dispatch' && $run->{head_branch} eq 'main'
     && $run->{head_sha} eq $sha_at_dispatch
     && capture('git','rev-parse','HEAD') eq "$sha_at_dispatch\n";
+my $jobs = api("actions/runs/$ENV{GITHUB_RUN_ID}/jobs?per_page=100");
+my %passed = map { $_->{name} => $_ }
+  grep { ($_->{conclusion} // '') eq 'success' && $_->{head_sha} eq $sha_at_dispatch }
+  @{$jobs->{jobs}};
+for my $channel (@channels) {
+    die "Missing compiler validation for $channel\n"
+      unless grep { $_->{name} eq 'Build and package private toolchain in OpenBSD'
+                   && $_->{conclusion} eq 'success' }
+          @{$passed{"Build private toolchain on OpenBSD $channel"}{steps} // []};
+    for my $backend (@backends) {
+        die "Missing native validation for $channel/$backend\n"
+          unless grep { $_->{name} eq 'Test installation, services and loopback clients'
+                       && $_->{conclusion} eq 'success' }
+              @{$passed{"Build on OpenBSD $channel ($backend)"}{steps} // []};
+    }
+}
 my $releases = capture('gh','api','--paginate',"repos/$repo/releases",'--jq','.[].tag_name');
 die "Release already exists\n" if grep { $_ eq $tag } split /\n/, $releases;
 unless (($ENV{DIST_REBUILD} // '') eq 'true') {
