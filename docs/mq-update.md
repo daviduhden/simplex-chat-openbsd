@@ -39,6 +39,24 @@ review](chat-update.md) for its project flags.
   the asynchronous API. XFTP tests use upstream's storage filename
   helper.
 
+## Validate a refreshed MQ tree
+
+Compare `sources/mq.tsv` entries below `main/cbits/` with the upstream
+Git links and their `simplexmq/cbits/` counterparts in `sources/chat.tsv`.
+The GitHub source archives omit submodule contents. A change to a Git
+link requires a new archive hash and a review of its build flags.
+
+After [clean replay](building.md#check-the-inputs-without-compiling),
+inspect the generated `GitCommit.hs` in each tree and the server
+`--version` reports from the authorized build. Compare the standalone
+`cabal.project.local` with `mq.project` or `mq.postgresql.project`.
+The production profile disables `client_library` to include both servers.
+The separate MQ test build enables `slow_servers` for delayed XFTP
+responses and uses `sources/xftp-web.lock.json` for the web build.
+SMP and XFTP CLI startup tests use fresh processes so the servers'
+irreversible confinement cannot restrict the Hspec runner. The batching
+tests include both six and 200 subscriptions.
+
 ## Native validation requirements
 
 The standalone SQLite profile disables both PostgreSQL flags. The
@@ -46,8 +64,8 @@ PostgreSQL profile enables `server_postgres` and retains system SQLCipher
 for the agent library. The OpenBSD server sandbox parser for libpq is
 compiled only with `dbServerPostgres`. All variants check control
 characters in sandbox paths. The optional XFTP worker remains experimental.
-Both profiles import the C integer constructors required for GHC 9.14
-foreign calls in the pinned haskell-openbsd IPC wrapper.
+Review the [shared IPC and sandbox patches](openbsd-patches.md) and
+the [test inventory](test-inventory.md) for the corresponding checks.
 
 Clean patch replay checks source compatibility only. Exercise both
 backends, server startup, IPC, confinement and client interoperability

@@ -6,6 +6,9 @@ at 2026-12-26 17:15:04 UTC declares version `7.2.0.1` in
 declared `7.2.0.0`. The new archive has SHA-256
 `3ea95baefc85ea36534fc5678a0c8405620deea85523a9a5427a6344436e08d0`.
 
+The date in this review is the upstream commit date. The OpenBSD
+package date and revision come from `sources/versions.tsv`.
+
 ## Dependency and compatibility review
 
 The only changed Git dependency in Chat's upstream `cabal.project` is
@@ -48,3 +51,26 @@ The other three MQ submodule pins are unchanged.
 
 This source comparison cannot establish native interoperability. Exercise
 both database variants with local SMP and XFTP services before distribution.
+
+## Refresh both upstreams
+
+On `main`, use `perl scripts/snapshot.pl --refresh` once at the start of
+a new upstream review. This maintenance command changes tracked inputs.
+It compares `git ls-remote` with the GitHub API for both official master
+branches, checks MQ submodule pins, downloads commit archives, reads
+their Cabal versions and computes SHA-256 digests. It records the later
+committer timestamp as the source epoch. Save the command output with
+the review and compare the changed manifests against the old pins.
+
+If Chat expects another MQ revision or a submodule changed, the command
+stops for review. Compare the pristine `cabal.project`, package bounds,
+API types, protocol ranges and migrations against [standalone MQ](mq-update.md).
+Keep separate records for the two MQ trees. Review new dependency
+archives, Hackage revisions, project flags and the [patch series](openbsd-patches.md)
+before clean replay. Preserve the selected commits during subsequent
+builds. See [release versioning](release.md) for a date-only update.
+
+The distribution builds MQ as a client library in Chat. The isolated
+Chat test project disables `client_library` so its in-process SMP and
+XFTP fixtures are available. Compare the resolved production plans
+separately from these test-only settings.
