@@ -310,7 +310,7 @@ $runtime{"share/simplex/LICENSE.$_"} = 'read'
   for qw(simplex-chat simplexmq simplexmq-chat haskell-openbsd);
 $source{"scripts/$_"} = 'file'
   for qw(build.pl prepare-sources.pl prepare-toolchain.pl PatchResult.pm publish.pl
-       run-in-guest.pl build-vm.ksh check-vm.ksh upgrade-vm.ksh
+       run-in-guest.pl build-vm.ksh package-vm.ksh check-vm.ksh upgrade-vm.ksh
        toolchain-vm.ksh toolchain-common.sh bootstrap-toolchain.sh
        build-ghc.sh build-cabal.sh build-toolchain.sh validate-toolchain.sh
        package-toolchain.sh restore-toolchain.sh check-static.sh

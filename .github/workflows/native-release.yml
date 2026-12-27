@@ -130,7 +130,10 @@ jobs:
             patches/ghc patches/cabal-install scripts/*toolchain* scripts/check-vm.ksh scripts/upgrade-vm.ksh \
             scripts/run-in-guest.pl scripts/PatchResult.pm scripts/build-ghc.sh \
             scripts/build-cabal.sh sources/ghc.tsv sources/cabal-install* \
-            sources/toolchain.tsv sources/versions.tsv sources/bootstrap.tsv
+            sources/toolchain.tsv sources/bootstrap.tsv
+          # The compiler does not consume the distribution package date.
+          diff -u <(git show "$sha:sources/versions.tsv" | grep -v '^package[[:space:]]') \
+            <(grep -v '^package[[:space:]]' sources/versions.tsv)
       # Boot a fresh OpenBSD 8.0 amd64 guest. sync/copyback transfer workspace
       # files between runner and guest; cache is disabled for clean package state.
       - name: Boot the OpenBSD VM
@@ -183,7 +186,7 @@ jobs:
               $ENV{CHANNEL}, $ENV{BACKEND}
               or die "exec perl: $!";
       - name: Retain compiled inputs for isolated packaging diagnostics
-        if: failure() && inputs.diagnostic_toolchain != ''
+        if: inputs.diagnostic_toolchain != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: diagnostic-only-${{ matrix.channel }}-${{ matrix.backend }}
@@ -192,6 +195,18 @@ jobs:
             out/*-${{ matrix.backend }}.sha256
           retention-days: 2
           if-no-files-found: ignore
+      - name: Create the native OpenBSD package
+        timeout-minutes: 15
+        run: |
+          echo 'exec /bin/ksh scripts/package-vm.ksh' > "$RUNNER_TEMP/package"
+          openbsd "$RUNNER_TEMP/package"
+      - name: Test installation, services and loopback clients
+        timeout-minutes: 25
+        run: |
+          # Expand PWD inside the guest.
+          # shellcheck disable=SC2016
+          echo 'exec timeout -k 30s 1200s sh scripts/test-packages.sh "$PWD"/out/*.tgz' > "$RUNNER_TEMP/lifecycle"
+          openbsd "$RUNNER_TEMP/lifecycle"
       # Artifact name encodes channel and backend; download-artifact restores
       # each as out/simplex-openbsd-<channel>-<backend>/ for publish.pl.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
