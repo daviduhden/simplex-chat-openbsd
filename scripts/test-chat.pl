@@ -22,25 +22,29 @@ my %children;
 my $owner = $$;
 my $step = 'starting clients';
 $SIG{ALRM} = sub { die "Timed out $step\n" };
+$SIG{INT} = $SIG{TERM} = sub { die "Interrupted $step\n" };
 $SIG{PIPE} = 'IGNORE';
-alarm 420;
+alarm 180;
 
 END {
     my $status = $?;
     if (defined $owner && $$ == $owner) {
         alarm 0;
-        for my $pid (keys %children) {
-            next if waitpid($pid, WNOHANG) != 0;
-            kill 'TERM', $pid;
-            for (1 .. 10) {
-                last if waitpid($pid, WNOHANG) != 0;
-                sleep 1;
-            }
-            if (waitpid($pid, WNOHANG) == 0) {
-                kill 'KILL', $pid;
-                waitpid($pid, 0);
-                warn "Chat process did not stop\n";
+        local $SIG{INT} = local $SIG{TERM} = 'IGNORE';
+        # Reap both clients together. Never block the guest's SSH session
+        # waiting for a stuck process, even after escalating to SIGKILL.
+        for my $signal (qw(TERM KILL)) {
+            my @live = grep { waitpid($_, WNOHANG) == 0 } keys %children;
+            last unless @live;
+            if ($signal eq 'KILL') {
+                warn "Chat process did not stop after SIGTERM\n";
                 $status = 1;
+            }
+            kill $signal, @live;
+            for (1 .. ($signal eq 'TERM' ? 10 : 2)) {
+                @live = grep { waitpid($_, WNOHANG) == 0 } @live;
+                last unless @live;
+                sleep 1;
             }
         }
     }
@@ -69,11 +73,19 @@ sub read_bytes {
 # reply or event. Only core Perl modules are needed in the guest.
 sub client {
     my ($user, $port) = @_;
+    # Chat renames the decrypted file into its destination. On OpenBSD,
+    # /tmp and /home can be separate filesystems, preventing that rename.
+    my $tmp = "$home/$user-xftp";
+    if ($phase eq 'send') {
+        mkdir $tmp, 0700 or die "Create XFTP work directory: $!";
+    }
+    die "Unsafe XFTP work directory\n" unless -d $tmp && !-l $tmp && -O $tmp
+      && (stat $tmp)[0] == (stat $home)[0];
     my @db = $backend eq 'sqlite'
       ? ('-d', "$home/$user", '--key', "disposable-$user")
       : ('-d', 'host=/var/simplex/pg dbname=chat user=simplextest',
          '--schema-prefix', $user, ($phase eq 'send' ? '--create-schema' : ()));
-    my @args = (@db, '--user-display-name', $user, '-y', '--mute',
+    my @args = (@db, '--user-display-name', $user, '-y', '--mute', '--temp-folder', $tmp,
         '--server', relay('smp', 5223), '--xftp-server', relay('xftp', 8443),
         '--smp-proxy', 'never', '--chat-server-port', $port);
     my $pid = fork();
@@ -81,6 +93,7 @@ sub client {
     unless ($pid) {
         # The CLI logs every command, including invitation links.
         open STDOUT, '>', '/dev/null' or die "Redirect stdout: $!";
+        open STDERR, '>&', \*STDOUT or die "Redirect stderr: $!";
         exec '/usr/local/bin/simplex-chat', @args;
         die "Start simplex-chat: $!";
     }
@@ -126,6 +139,20 @@ sub request {
     return await_event($client, $expected, $id);
 }
 
+# Print only API variant names, never addresses, links, messages or keys.
+sub event_tags {
+    my ($obj) = @_;
+    return () unless ref $obj eq 'HASH';
+    my $tag = $obj->{type} // '';
+    my @tags = $tag =~ /\A[A-Za-z][A-Za-z0-9_]{0,47}\z/ ? ($tag) : ();
+    for my $field (qw(chatError errorType storeError agentError brokerErr
+                      fileErr xftpErr networkError rcvFileError sndFileError)) {
+        push @tags, event_tags($obj->{$field}) if exists $obj->{$field};
+    }
+    push @tags, 'EXDEV' if ($obj->{message} // '') =~ /cross-device|EXDEV/i;
+    return @tags;
+}
+
 sub await_event {
     my ($client, $expected, $id) = @_;
     $step = "waiting for $client->{user} $expected";
@@ -153,9 +180,29 @@ sub await_event {
             $len = unpack('Q>', read_bytes($socket, 8));
         }
         die "Oversize API event\n" if $len > 4194304;
-        my $msg = decode_json(read_bytes($socket, $len));
-        my $type = $msg->{resp}{type} // '';
-        die "$type while $step\n" if $type =~ /^(?:chatCmd|rcvFile|sndFile)Error$/;
+        my $payload = read_bytes($socket, $len);
+        my $msg = eval { decode_json($payload) };
+        die "Malformed API reply while $step\n" unless ref $msg eq 'HASH';
+        my $resp = $msg->{resp};
+        my $type = $resp->{type} // '';
+        die "Invalid API event type\n" unless $type =~ /\A[A-Za-z][A-Za-z0-9_]{0,47}\z/;
+        if ($type =~ /^(?:chatCmdError|chatErrors?|messageError|rcvFile|sndFile)/) {
+            my @tags = event_tags($resp);
+            push @tags, event_tags($_) for @{$resp->{chatErrors} // []};
+            print "$client->{user} event ", join(' ', @tags), "\n";
+            die "Transfer failed while $step\n"
+              if $type =~ /^(?:chatCmdError|(?:rcvFile|sndFile)(?:Error|SndCancelled|RcvCancelled))$/
+              || grep { /^(?:exception|errorStore|internalError|EXDEV)$/ } @tags;
+        } elsif ($type eq 'chatItemUpdated') {
+            my $file = $resp->{chatItemUpdate}{chatItem}{file};
+            if ($file) {
+                my @tags = event_tags($file->{fileStatus});
+                print "$client->{user} file status ", join(' ', @tags), "\n";
+                die "File status failed while $step\n"
+                  if grep { /^(?:rcv|snd)(?:Aborted|Cancelled|Error)$/ } @tags;
+            }
+        }
+        die "Too many queued API events while $step\n" if @$queue >= 512;
         push @$queue, $msg;
     }
 }

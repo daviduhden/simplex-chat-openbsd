@@ -59,7 +59,59 @@ done
 # Assign a fresh routing domain with only a loopback address. Even a
 # listener bound to all interfaces stays inside the test network.
 if ifconfig lo99 >/dev/null 2>&1; then exit 1; fi
+private=$(mktemp -d /tmp/simplex-lifecycle.XXXXXXXX)
+network=0
+cluster=0
+services=
+pg=/var/simplex/pg
+cleanup() {
+    result=$?
+    trap - EXIT HUP INT TERM
+    set +e
+    if [ "$result" -ne 0 ]; then
+        # Never print raw logs, command lines, addresses, or credentials.
+        if [ -f "$private/xftp.log" ]; then
+            awk '
+                /ERROR|ERR |failed|exception/ { errors++ }
+                /WARN/ { warnings++ }
+                /file worker|IPC/ { ipc++ }
+                /Permission denied|Operation not permitted/ { denied++ }
+                END {
+                    printf "XFTP diagnostics: errors=%d warnings=%d IPC=%d denied=%d\n",
+                        errors, warnings, ipc, denied
+                }' "$private/xftp.log" >&2
+            ps -axww -o pid=,stat=,pledge=,rtable=,comm= |
+                awk '$4 == 99 && $NF == "xftp-server"' >&2
+        fi
+        for service in $services; do
+            timeout -k 2s 10s rcctl stop "$service" >/dev/null 2>&1
+            rcctl disable "$service" >/dev/null 2>&1
+        done
+        if [ "$network" = 1 ]; then
+            # Only these test accounts were created in this routing domain.
+            for signal in TERM KILL; do
+                for user in simplextest _simplexxftp _simplexsmp; do
+                    id "$user" >/dev/null 2>&1 || continue
+                    pkill -"$signal" -T 99 -u "$user" '.*' 2>/dev/null
+                done
+                if [ "$signal" = TERM ]; then sleep 1; fi
+            done
+        fi
+        if [ "$cluster" = 1 ]; then
+            su -s /bin/ksh _postgresql -c "cd $pg && /usr/local/bin/pg_ctl -D data -m fast -t 10 -w stop"
+        fi
+        if [ "$network" = 1 ]; then
+            ifconfig vether99 destroy
+            ifconfig lo99 destroy
+        fi
+    fi
+    rm -rf "$private"
+    exit "$result"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 ifconfig vether99 create rdomain 99
+network=1
 ifconfig lo99 inet 127.0.0.1/8 up
 install -d -m 755 /etc/simplex /var/simplex
 for relay in smp xftp; do
@@ -82,12 +134,12 @@ smp_ini=$smp/smp-server.ini
 xftp_ini=$xftp/file-server.ini
 sed -i 's/^port = .*/port = 5223/' "$smp_ini"
 sed -i 's/^port = .*/port = 8443/' "$xftp_ini"
-pg=/var/simplex/pg
 if [ "$backend" = postgresql ]; then
     # A new socket-only cluster with peer authentication for local users.
     install -d -m 755 -o _postgresql -g _postgresql "$pg"
     su -s /bin/ksh _postgresql -c "cd $pg && /usr/local/bin/initdb -D data -U _postgresql --auth-local=peer --auth-host=reject -E UTF8"
     printf "%s\n" "listen_addresses = ''" "unix_socket_directories = '$pg'" >>"$pg/data/postgresql.conf"
+    cluster=1
     su -s /bin/ksh _postgresql -c "cd $pg && /usr/local/bin/pg_ctl -D data -l postgres.log -w start"
     su -s /bin/ksh _postgresql -c "/usr/local/bin/psql -X -v ON_ERROR_STOP=1 -h $pg -d postgres" <<'SQL'
 CREATE ROLE _simplexsmp LOGIN;
@@ -146,6 +198,7 @@ for relay in smp xftp; do
     [ "$(stat -f '%Su:%Lp' "$cfg/server.key")" = "_simplex$relay:600" ]
     install -m 644 "$cfg/fingerprint" "/home/simplextest/$relay.fp"
     rcctl enable "${relay}_server"
+    services="${relay}_server $services"
     rcctl set "${relay}_server" rtable 99
     rcctl start "${relay}_server"
 done
@@ -165,14 +218,18 @@ check_sandbox smp 1
 check_sandbox xftp 1
 rcctl stop xftp_server
 rcctl disable xftp_server
+services=smp_server
 # Exercise the experimental worker separately from the service defaults.
-route -T99 exec su -s /bin/ksh _simplexxftp -c 'umask 077; SIMPLEX_PRIVSEP=1 /usr/local/bin/xftp-server start --confirm-migrations up' >/dev/null &
+# Detach every standard descriptor from the guest SSH channel. Use the
+# session PID for graceful shutdown, then bound the wait for both roles.
+route -T99 exec su -s /bin/ksh _simplexxftp -c \
+    'umask 077; export SIMPLEX_PRIVSEP=1; exec /usr/local/bin/xftp-server start --confirm-migrations up' \
+    </dev/null >"$private/xftp.log" 2>&1 &
 worker_session=$!
 ready 8443
 check_sandbox xftp 2
 route -T99 exec su -l simplextest -c "test \"\$(id -R)\" = 99 && perl test-chat.pl $backend receive"
-pkill -TERM -T 99 -u _simplexxftp -f '^/usr/local/bin/xftp-server start '
-wait "$worker_session" || [ "$?" = 143 ]
+kill -TERM "$worker_session"
 for _ in $(jot 15); do
     pgrep -T 99 -u _simplexxftp -x xftp-server >/dev/null || break
     sleep 1
@@ -181,13 +238,17 @@ if pgrep -T 99 -u _simplexxftp -x xftp-server; then
     echo "XFTP worker did not exit" >&2
     exit 1
 fi
+wait "$worker_session" || [ "$?" = 143 ]
 rcctl stop smp_server
 rcctl disable smp_server
+services=
 if [ "$backend" = postgresql ]; then
     su -s /bin/ksh _postgresql -c "cd $pg && /usr/local/bin/pg_ctl -D data -w stop"
+    cluster=0
 fi
 ifconfig vether99 destroy
 ifconfig lo99 destroy
+network=0
 pkg_delete "$pkg"
 if pkg_info -qe "$pkg"; then exit 1; fi
 for path in /usr/local/bin/simplex-chat /usr/local/bin/smp-server \

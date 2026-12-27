@@ -48,7 +48,9 @@ ensure its parent directory exists and is writable; the `start` path
 creates the static directory if needed and resolves and allows those paths
 at startup. The certificate and key files must already exist. For Chat,
 set `umask 077` before opening or initializing a profile. Protect export,
-download, and backup directories as well.
+download, and backup directories as well. Choose a private Chat
+`--temp-folder` on the same filesystem as downloads. The client renames
+completed XFTP files into place and a rename across mounts can fail.
 
 ## Install on the system
 
