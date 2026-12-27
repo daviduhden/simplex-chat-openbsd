@@ -1,0 +1,15 @@
+Use OpenBSD sed -i without a separate empty backup suffix.
+OpenBSD parses that empty argument as the editing script.
+
+Index: tests/PostgresSchemaDump.hs
+--- tests/PostgresSchemaDump.hs.orig
++++ tests/PostgresSchemaDump.hs
+@@ -67,7 +67,7 @@ postgresSchemaDumpTest migrations skipCo
+               <> schemaPath
+       void $ readCreateProcess (shell cmd) ""
+       threadDelay 20000
+-      let sed = (if os == "linux" then "sed -i" else "sed -i ''")
++      let sed = (if os == "linux" || os == "openbsd" then "sed -i" else "sed -i ''")
+       void $ readCreateProcess (shell $ sed <> " '/^--/d; /^\\\\restrict/d; /^\\\\unrestrict/d' " <> schemaPath) ""
+       sch <- readFile schemaPath
+       sch `deepseq` pure sch

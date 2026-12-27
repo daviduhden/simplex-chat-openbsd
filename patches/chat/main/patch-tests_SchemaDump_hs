@@ -1,10 +1,5 @@
-Bracket every schema-test store. Keep the full schema comparison
-unchanged.
-
-Query plans are platform-specific. "Save query plans" now only asserts
-them when SIMPLEX_QUERY_PLANS_PLATFORM=1 (set when OpenBSD-specific
-plans are installed), and SIMPLEX_UPDATE_QUERY_PLANS=1 makes it write
-them without asserting, so they can be regenerated on OpenBSD.
+Close schema and query plan stores even when a test fails.
+Preserve upstream comparisons against both pinned SQLite plans.
 
 Index: tests/SchemaDump.hs
 --- tests/SchemaDump.hs.orig
@@ -17,15 +12,7 @@ Index: tests/SchemaDump.hs
  import qualified Control.Exception as E
  import Control.Monad (unless, void)
  import Data.List (dropWhileEnd)
-@@ -29,6 +30,7 @@ import qualified Simplex.Messaging.Agent
- import Simplex.Messaging.Agent.Store.Shared (Migration (..), MigrationConfig (..), MigrationConfirmation (..), MigrationsToRun (..), toDownMigration)
- import Simplex.Messaging.Util (ifM, tshow, whenM)
- import System.Directory (doesFileExist, removeFile)
-+import System.Environment (lookupEnv)
- import System.Process (readCreateProcess, shell)
- import Test.Hspec
-
-@@ -68,24 +70,26 @@ testVerifySchemaDump :: [Migration] -> D
+@@ -68,24 +69,26 @@ testVerifySchemaDump :: [Migration] -> D
  testVerifySchemaDump migrations testDBOpts@DBOpts {dbFilePath} srcSchemaPath = do
    savedSchema <- ifM (doesFileExist srcSchemaPath) (readFile srcSchemaPath) (pure "")
    savedSchema `deepseq` pure ()
@@ -58,7 +45,7 @@ Index: tests/SchemaDump.hs
    removeFile dbFilePath
    whenM (doesFileExist testSchema) $ removeFile testSchema
    where
-@@ -108,8 +112,9 @@ testSchemaMigrations migrations skipComp
+@@ -108,8 +111,9 @@ testSchemaMigrations migrations skipComp
  testVerifyStrict :: IO ()
  testVerifyStrict = do
    Right st <- createDBStore (DBOpts testDB chatDBFunctions "" False True TQOff) Store.migrations (MigrationConfig MCError Nothing)
@@ -70,20 +57,17 @@ Index: tests/SchemaDump.hs
 
  skipComparisonForUpMigrations :: [String]
  skipComparisonForUpMigrations =
-@@ -186,8 +191,14 @@ saveQueryPlans = it "verify and overwrit
-       agentQueryStats
-       (createAgentStore (DBOpts testAgentDB [] "" False True TQOff) (MigrationConfig MCError Nothing))
-       (const $ pure ())
--  chatSavedPlans' == chatSavedPlans `shouldBe` True
--  agentSavedPlans' == agentSavedPlans `shouldBe` True
-+  update <- (== Just "1") <$> lookupEnv "SIMPLEX_UPDATE_QUERY_PLANS"
-+  platformPlans <- (== Just "1") <$> lookupEnv "SIMPLEX_QUERY_PLANS_PLATFORM"
-+  -- Assert only when OpenBSD-specific plans have been installed from files/
-+  -- (SIMPLEX_QUERY_PLANS_PLATFORM); SIMPLEX_UPDATE_QUERY_PLANS=1 regenerates
-+  -- them without asserting.
-+  unless (update || not platformPlans) $ do
-+    chatSavedPlans' == chatSavedPlans `shouldBe` True
-+    agentSavedPlans' == agentSavedPlans `shouldBe` True
-   removeFile testDB
-   removeFile testAgentDB
-   where
+@@ -196,9 +200,10 @@ saveQueryPlans = it "verify and overwrit
+       savedPlans `deepseq` pure ()
+       recorded <- readTVarIO statsSel
+       Right st <- createStore
+-      plans' <- withConnection st $ \db -> do
+-        void $ prepareStore db
+-        M.traverseMaybeWithKey (getQueryPlan db) $ M.union (True <$ recorded) (savedQueries savedPlans)
++      plans' <- bracket (pure st) closeDBStore $ \st' ->
++        withConnection st' $ \db -> do
++          void $ prepareStore db
++          M.traverseMaybeWithKey (getQueryPlan db) $ M.union (True <$ recorded) (savedQueries savedPlans)
+       let savedPlans' = T.unlines $ M.elems plans'
+       T.writeFile plansFile savedPlans'
+       pure (savedPlans, savedPlans')

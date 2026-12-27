@@ -1,0 +1,21 @@
+Dispatch a single server in a fresh test process before Hspec can
+clear the parent suite's temporary files or initialize databases.
+
+Index: tests/Test.hs
+--- tests/Test.hs.orig
++++ tests/Test.hs
+@@ -73,6 +73,14 @@ logCfg = LogConfig {lc_file = Nothing, l
+
+ main :: IO ()
+ main = do
++  args <- getArgs
++  case args of
++    ["--test-server-start", server, cfg, logs] ->
++      withGlobalLogging logCfg $ runTestServer server cfg logs
++    _ -> runMQTests
++
++runMQTests :: IO ()
++runMQTests = do
+   setLogLevel testLogLevel
+   withGlobalLogging logCfg $ do
+     setEnv "APNS_KEY_ID" "H82WD9K9AQ"

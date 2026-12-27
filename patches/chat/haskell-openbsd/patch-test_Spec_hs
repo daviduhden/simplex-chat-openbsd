@@ -1,0 +1,13 @@
+Report the number of registered native cases before executing them.
+
+Index: test/Spec.hs
+--- test/Spec.hs.orig
++++ test/Spec.hs
+@@ -1626,6 +1626,7 @@ main :: IO ()
+ main = do
+     hSetBuffering stdout LineBuffering
+ #if defined(openbsd_HOST_OS)
++    putStrLn ("OpenBSD cases: " ++ show (length tests))
+     ok <- runTests tests
+ #else
+     putStrLn ("Not running on OpenBSD: running " ++ show (length pureTests)

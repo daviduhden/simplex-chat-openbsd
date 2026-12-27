@@ -1,15 +1,88 @@
-The generated configuration should still be checked for the upstream
-production defaults, but the test daemons must not bind privileged port
-443. Rewrite only the temporary test configurations to use unprivileged
-ports so the tests do not require root solely for low-port binding.
+Check production defaults before using unprivileged test ports.
+Start SMP and XFTP in separate processes so pledge and unveil
+cannot confine the test runner. Use fixture HTTPS credentials and
+wait for local listeners before checking output or HTTP behavior.
 
 Index: tests/CLITests.hs
 --- tests/CLITests.hs.orig
 +++ tests/CLITests.hs
-@@ -82,6 +82,14 @@ fileCfgPath = testPath "cli/etc/opt/simp
+@@ -19,10 +19,12 @@ import Data.Maybe (mapMaybe)
+ import qualified Data.Text as T
+ import qualified Data.X509 as X
+ import qualified Data.X509.File as XF
++import GHC.Environment (getFullArgs)
+ import qualified Network.HTTP.Client as H1
+ import qualified Network.HTTP.Types as N
+ import qualified Network.HTTP2.Client as H2
+ import Network.Socket (ServiceName)
++import qualified Network.Socket as Socket
+ import qualified Network.TLS as TLS
+ import Network.Wai (Application, responseLBS)
+ import SMPClient (copyWebCredential, fixtureFile, testCredentialCheckInterval, testWebCredentialReload, testWebCredentialReplaced, testWebCredentials, webServerCfg, withServerCfg)
+@@ -34,19 +36,22 @@ import Simplex.Messaging.Transport (TLS
+ import Simplex.Messaging.Transport.Client (TransportClientConfig (..), defaultTransportClientConfig, runTLSTransportClient, smpClientHandshake)
+ import qualified Simplex.Messaging.Transport.HTTP2.Client as HC
+ import Simplex.Messaging.Transport.Server (CredentialError (..), ServerCredentials (..), loadFileFingerprint, loadServerCredential)
++#if defined(dbServerPostgres)
+ import Simplex.Messaging.Util (catchAll_)
++#endif
+ import qualified SMPWeb
+ import Simplex.Messaging.Server.Web (EmbeddedContent (..), WebHttpsParams (..), serveStaticFiles, attachStaticFiles, runHTTPSServer)
+ import System.Directory (doesFileExist)
+ import System.Environment (withArgs)
+ import System.Exit (ExitCode (..))
+ import System.FilePath ((</>))
++import System.IO.Error (tryIOError)
+ import System.IO.Silently (capture_)
++import qualified System.Process as Proc
+ import System.Timeout (timeout)
+ import Test.Hspec hiding (fit, it)
+ import Test.Main (ProcessResult (..), captureProcessResult, withStdin)
+-import UnliftIO (catchAny)
+-import UnliftIO.Async (async, cancel, race_)
++import UnliftIO.Async (race_)
+ import UnliftIO.Concurrent (threadDelay)
+ import UnliftIO.Exception (bracket)
+ import Util
+@@ -82,6 +87,49 @@ fileCfgPath = testPath "cli/etc/opt/simp
  fileLogPath :: HasTestEnv => FilePath
  fileLogPath = testPath "cli/etc/var/simplex-files"
 
++-- Server confinement applies to the whole process, including Hspec.
++runTestServer :: String -> FilePath -> FilePath -> IO ()
++runTestServer server cfg logs = withArgs ["start"] $ case server of
++  "smp" -> smpServerCLI_ SMPWeb.smpGenerateSite serveStaticFiles attachStaticFiles (Just $ reportsHtml embeddedContent) cfg logs
++  "xftp" -> xftpServerCLI cfg logs
++  _ -> fail "unknown test server"
++
++testServerCommand :: String -> FilePath -> FilePath -> IO Proc.CreateProcess
++testServerCommand server cfg logs = do
++  -- Keep the original executable path even inside Hspec's withArgs.
++  exe : _ <- getFullArgs
++  pure $ (Proc.proc exe ["--test-server-start", server, cfg, logs]) {Proc.close_fds = True}
++
++withTestServer :: String -> FilePath -> FilePath -> [Socket.PortNumber] -> IO () -> IO [String]
++withTestServer server cfg logs ports check = do
++  cmd <- testServerCommand server cfg logs
++  Proc.withCreateProcess cmd {Proc.std_out = Proc.CreatePipe} $ \_ output _ child -> do
++    h <- maybe (fail "missing server output pipe") pure output
++    ready <- timeout 10000000 $ mapM_ (waitPort child) ports
++    ready `shouldBe` Just ()
++    check
++    Proc.getProcessExitCode child `shouldReturn` Nothing
++    Proc.terminateProcess child
++    void $ Proc.waitForProcess child
++    lines . B.unpack <$> B.hGetContents h
++  where
++    waitPort child port = do
++      Proc.getProcessExitCode child `shouldReturn` Nothing
++      let addr = Socket.SockAddrInet port $ Socket.tupleToHostAddress (127, 0, 0, 1)
++      result <- tryIOError $ bracket (Socket.socket Socket.AF_INET Socket.Stream Socket.defaultProtocol) Socket.close $ \sock ->
++        Socket.connect sock addr
++      case result of
++        Right () -> pure ()
++        Left _ -> threadDelay 50000 >> waitPort child port
++
 +setIniValue :: T.Text -> T.Text -> T.Text -> Ini -> Ini
 +setIniValue section key value ini =
 +  ini {iniSections = HM.adjust (map update) section $ iniSections ini}
@@ -21,7 +94,7 @@ Index: tests/CLITests.hs
  cliTests :: Spec
  cliTests = do
    describe "SMP server CLI" $ do
-@@ -112,10 +120,11 @@ cliTests = do
+@@ -112,10 +160,11 @@ cliTests = do
 
  smpServerTest :: HasTestEnv => Bool -> Bool -> IO ()
  smpServerTest storeLog basicAuth = do
@@ -34,15 +107,19 @@ Index: tests/CLITests.hs
    lookupValue "STORE_LOG" "enable" ini `shouldBe` Right (if storeLog then "on" else "off")
    lookupValue "STORE_LOG" "log_stats" ini `shouldBe` Right "off"
    lookupValue "TRANSPORT" "port" ini `shouldBe` Right "5223,443"
-@@ -123,11 +132,14 @@ smpServerTest storeLog basicAuth = do
+@@ -123,11 +172,17 @@ smpServerTest storeLog basicAuth = do
    lookupValue "AUTH" "new_queues" ini `shouldBe` Right "on"
    lookupValue "INACTIVE_CLIENTS" "disconnect" ini `shouldBe` Right "on"
    doesFileExist (cfgPath <> "/ca.key") `shouldReturn` True
 +  writeIniFile iniFile $
 +    setIniValue "WEB" "https" "15223" $
-+      setIniValue "TRANSPORT" "port" "15223" ini
++      setIniValue "WEB" "static_path" (T.pack webPath) $
++        setIniValue "WEB" "cert" "tests/fixtures/web.crt" $
++          setIniValue "WEB" "key" "tests/fixtures/web.key" $
++            setIniValue "TRANSPORT" "port" "15223" ini
    -- start
-   r <- lines <$> capture_ (withArgs ["start"] $ (100000 `timeout` smpServerCLI cfgPath logPath) `catchAll_` pure (Just ()))
+-  r <- lines <$> capture_ (withArgs ["start"] $ (100000 `timeout` smpServerCLI cfgPath logPath) `catchAll_` pure (Just ()))
++  r <- withTestServer "smp" cfgPath logPath [15223] (pure ())
    r `shouldContain` ["SMP server v" <> simplexmqVersionCommit]
    r `shouldContain` (if storeLog then ["Store log: " <> logPath <> "/smp-server-store.log"] else ["Store log disabled."])
 -  r `shouldContain` ["Serving SMP protocol on port 5223 (TLS)...", "Serving SMP protocol on port 443 (TLS)...", "Serving static site on port 443 (TLS)..."]
@@ -50,7 +127,35 @@ Index: tests/CLITests.hs
    r `shouldContain` ["expiring clients inactive for 21600 seconds every 3600 seconds"]
    r `shouldContain` (if basicAuth then ["creating new queues requires password"] else ["creating new queues allowed"])
    -- cert
-@@ -369,10 +381,12 @@ ntfServerTest storeLog = do
+@@ -168,10 +223,7 @@ smpServerTestStatic = do
+   Right ini_ <- readIniFile iniFile
+   lookupValue "WEB" "https" ini_ `shouldBe` Right "5223"
+
+-  let smpServerCLI' = smpServerCLI_ SMPWeb.smpGenerateSite serveStaticFiles attachStaticFiles (Just $ reportsHtml embeddedContent)
+-  let server = capture_ (withArgs ["start"] $ smpServerCLI' cfgPath logPath `catchAny` print)
+-  bracket (async server) cancel $ \_t -> do
+-    threadDelay 1000000
++  void $ withTestServer "smp" cfgPath logPath [5223, 8000] $ do
+     html <- BL.readFile $ webPath <> "/index.html"
+
+     -- "external" CA signing HTTP credentials
+@@ -329,11 +381,10 @@ testStartInvalidAdminSettings = do
+     $ \(setting, value, message) -> do
+       let web = [("http", "8000"), ("static_path", T.pack webPath), (setting, value)]
+       writeIniFile iniFile ini {iniSections = HM.insert "WEB" web $ iniSections ini}
+-      ProcessResult {prStdout, prExitCode, prException} <-
+-        captureProcessResult . withArgs ["start"] $
+-          smpServerCLI_ SMPWeb.smpGenerateSite serveStaticFiles attachStaticFiles (Just $ reportsHtml embeddedContent) cfgPath logPath
+-      (prExitCode, show <$> prException) `shouldBe` (ExitFailure 1, Nothing)
+-      prStdout `shouldSatisfy` B.isInfixOf message
++      cmd <- testServerCommand "smp" cfgPath logPath
++      Just (status, output, _) <- timeout 10000000 $ Proc.readCreateProcessWithExitCode cmd ""
++      status `shouldBe` ExitFailure 1
++      B.pack output `shouldSatisfy` B.isInfixOf message
+
+ smpCloudScriptsDisableWeb :: HasCallStack => IO ()
+ smpCloudScriptsDisableWeb = do
+@@ -369,14 +420,16 @@ ntfServerTest storeLog = do
    lookupValue "TRANSPORT" "port" ini `shouldBe` Right "443"
    lookupValue "TRANSPORT" "websockets" ini `shouldBe` Right "off"
    doesFileExist (ntfCfgPath <> "/ca.key") `shouldReturn` True
@@ -64,17 +169,24 @@ Index: tests/CLITests.hs
    r `shouldNotSatisfy` any (B.unpack ntfTestServerDBConnstr `isInfixOf`)
    capture_ (withStdin "Y" . withArgs ["delete"] $ ntfServerCLI ntfCfgPath ntfLogPath)
      >>= (`shouldSatisfy` ("WARNING: deleting the server will make all queues inaccessible" `isPrefixOf`))
-@@ -388,10 +402,12 @@ xftpServerTest storeLog = do
+-  doesFileExist (cfgPath <> "/ca.key") `shouldReturn` False
++  doesFileExist (ntfCfgPath <> "/ca.key") `shouldReturn` False
+ #endif
+
+ xftpServerTest :: HasTestEnv => Bool -> IO ()
+@@ -388,10 +441,12 @@ xftpServerTest storeLog = do
    lookupValue "STORE_LOG" "log_stats" ini `shouldBe` Right "off"
    lookupValue "TRANSPORT" "port" ini `shouldBe` Right "443"
    doesFileExist (fileCfgPath <> "/ca.key") `shouldReturn` True
+-  r <- lines <$> capture_ (withArgs ["start"] $ (100000 `timeout` xftpServerCLI fileCfgPath fileLogPath) `catchAll_` pure (Just ()))
 +  writeIniFile (fileCfgPath <> "/file-server.ini") $
 +    setIniValue "TRANSPORT" "port" "18000" ini
-   r <- lines <$> capture_ (withArgs ["start"] $ (100000 `timeout` xftpServerCLI fileCfgPath fileLogPath) `catchAll_` pure (Just ()))
++  r <- withTestServer "xftp" fileCfgPath fileLogPath [18000] (pure ())
    r `shouldContain` ["SimpleX XFTP server v" <> simplexmqVersionCommit]
    r `shouldContain` (if storeLog then ["Store log: " <> fileLogPath <> "/file-server-store.log"] else ["Store log disabled."])
 -  r `shouldContain` ["Listening on port 443..."]
 +  r `shouldContain` ["Listening on port 18000..."]
    capture_ (withStdin "Y" . withArgs ["delete"] $ xftpServerCLI fileCfgPath fileLogPath)
      >>= (`shouldSatisfy` ("WARNING: deleting the server will make all queues inaccessible" `isPrefixOf`))
-   doesFileExist (cfgPath <> "/ca.key") `shouldReturn` False
+-  doesFileExist (cfgPath <> "/ca.key") `shouldReturn` False
++  doesFileExist (fileCfgPath <> "/ca.key") `shouldReturn` False
