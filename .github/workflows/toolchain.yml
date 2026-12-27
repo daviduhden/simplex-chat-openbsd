@@ -3,9 +3,9 @@
 # toolchain. This workflow is deliberately manual-only: workflow_dispatch is
 # the sole trigger. Every job has read-only repository permissions; artifacts
 # are retained as workflow artifacts and are not published as releases.
-# Action references are pinned to immutable commit IDs. Only amd64 OpenBSD
-# guests are started by the hosted runner; arm64 requires an operator-provided
-# OpenBSD host and the same scripts described in docs/toolchain.md.
+# Action references are pinned to immutable commit IDs. This standalone workflow
+# covers amd64. The release workflow gates emulated arm64 on full amd64
+# validation. See docs/toolchain.md for hardware checks.
 name: Build private OpenBSD toolchain
 
 "on":
