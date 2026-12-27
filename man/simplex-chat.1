@@ -1,4 +1,4 @@
-.Dd December 23, 2026
+.Dd December 27, 2026
 .Dt SIMPLEX-CHAT 1
 .Os
 .Sh NAME
@@ -7,10 +7,12 @@
 .Sh SYNOPSIS
 .Nm
 .Op Fl d Ar database
+.Op Fl k Ar key
 .Op Fl s Ar servers
 .Op Fl -xftp-server Ar servers
 .Op Fl x
 .Op Fl -files-folder Ar directory
+.Op Fl -temp-folder Ar directory
 .Op Fl -pool-size Ar count
 .Op Fl -schema-prefix Ar prefix
 .Op Fl -create-schema
@@ -25,20 +27,17 @@ An SMP server relays messages, and an XFTP server relays file transfers.
 Start the client without arguments to open an interactive session.
 On the first run, follow the prompts to create a local profile.
 .Pp
-The client is built as either a SQLite/SQLCipher variant or a PostgreSQL
-variant.
-Chat selects its storage backend at compile time; use the binary from the
-artifact matching the storage system you intend to use.
-The SQLite/SQLCipher variant stores profiles in local database files.
+The installed package determines the storage backend.
+The SQLite variant stores profiles in two local files.
+SQLCipher encryption requires a nonempty key.
 The PostgreSQL variant stores the chat and agent schemas in a PostgreSQL
-database and requires the
-.Pa postgresql-client
-package for libpq.
-The PostgreSQL implementation does not provide SQLCipher encryption at rest;
-protect the database with PostgreSQL permissions, authentication, TLS, and
-volume encryption as appropriate.
-See the installation and service guide for PostgreSQL setup, migrations, and
-backups.
+database and requires libpq.
+Install the pgcrypto extension in the database before first use.
+Protect the database, backups and remote connections separately.
+.Pp
+The client runs with the invoking user's permissions.
+Use a private working directory and restrict access to downloads,
+temporary files and exports.
 .Pp
 At the chat prompt, enter
 .Ic /connect
@@ -47,13 +46,19 @@ To accept an invitation, enter
 .Ic /connect
 followed by the link.
 Use
+.Ic /contacts
+to list local contact names,
 .Ic /help
 for chat commands and
 .Ic /quit
 to exit.
 .Pp
-Common command-line options are:
+The following options control the session.
 .Bl -tag -width Ds
+.It Fl -create-schema
+Create missing PostgreSQL schemas.
+Without this option, both schemas must already exist and belong to the
+connecting role.
 .It Fl d Ar database , Fl -database Ar database
 For the SQLite variant, use the specified path prefix for the chat and agent
 databases.
@@ -63,6 +68,7 @@ and
 .Pa _agent.db ,
 respectively.
 For the PostgreSQL variant, use a libpq connection string or URI.
+Omit passwords because the client prints the connection string at startup.
 The default is
 .Li postgresql://simplex@/simplex_v1 ,
 which uses the default local Unix-domain socket, role
@@ -76,12 +82,19 @@ Quote commands containing spaces.
 Use this directory for sent and received files.
 .It Fl h , Fl -help
 Display command-line options.
+.It Fl k Ar key , Fl -key Ar key
+Use a SQLCipher key for a new or previously encrypted SQLite profile.
+The default is an empty key.
+Command arguments can reveal the key in process listings and shell history.
+Back up both databases before changing their key.
 .It Fl -pool-size Ar count
 Set the PostgreSQL connection pool size.
 The default is 1.
 This option applies only to the PostgreSQL variant.
 .It Fl s Ar servers , Fl -server Ar servers
-Use the specified SMP server addresses.
+Select SMP servers for new connections.
+Verify each address and CA fingerprint independently.
+Contacts can use other relays.
 Pass multiple addresses as one quoted, space-separated argument.
 .It Fl -schema-prefix Ar prefix
 Set the PostgreSQL schema name prefix.
@@ -92,18 +105,21 @@ producing schemas
 and
 .Ql simplex_v1_agent_schema .
 This option applies only to the PostgreSQL variant.
-.It Fl -create-schema
-Create missing PostgreSQL schemas when the database is opened.
-Without this option, the schemas must already exist and be owned by the
-connected role.
-This option applies only to the PostgreSQL variant.
 .It Fl t Ar seconds , Fl -time Ar seconds
 Wait this long after sending the command specified with
 .Fl e
 before exiting.
 The default is three seconds.
+.It Fl -temp-folder Ar directory
+Use this directory for temporary transfers.
+Choose a private directory on the same filesystem as the download
+destination so completed files can be renamed.
 .It Fl v , Fl -version
 Display version information.
+Ignore the upstream installer suggestion.
+Use
+.Xr pkg_add 1
+to update the OpenBSD package.
 .It Fl x
 Use a local SOCKS5 proxy on port 9050.
 .It Fl -xftp-server Ar servers
@@ -119,26 +135,37 @@ Back up the SQLite profile files or PostgreSQL database first.
 Default chat database for the SQLite/SQLCipher variant.
 .It Pa ~/.simplex/simplex_v1_agent.db
 Default messaging agent database for the SQLite/SQLCipher variant.
-.It Pa simplex_v1_chat_schema , simplex_v1_agent_schema
-Default PostgreSQL schemas for the PostgreSQL variant.
+.It Pa /usr/local/share/simplex/docs/simplex-chat.md
+Profile, transfer and recovery instructions.
 .El
 .Sh EXAMPLES
-Open a SQLite/SQLCipher chat session with a separate pair of databases:
+Open a separate SQLite profile without encryption.
 .Bd -literal -offset indent
+umask 077
 mkdir -p "$HOME/.simplex"
 simplex-chat -d "$HOME/.simplex/work"
 .Ed
 .Pp
-Open a PostgreSQL chat session and create its schemas on the first run:
+Create the default PostgreSQL schemas on the first run.
 .Bd -literal -offset indent
-simplex-chat --database 'postgresql://simplex@/simplex_v1' --create-schema
+simplex-chat --create-schema
 .Ed
 .Pp
-Show the interactive help from an existing profile and exit:
+Show help from an existing default profile and exit.
 .Bd -literal -offset indent
 simplex-chat -e '/help'
 .Ed
+.Pp
+Send a file to a connected contact at the chat prompt.
+.Bd -literal -offset indent
+/file @bob ./notes.txt
+.Ed
+.Pp
+The recipient can accept the transfer with
+.Ic /fr Ar file_id Ar path
+using the displayed transfer ID.
 .Sh SEE ALSO
+.Xr pkg_add 1 ,
 .Xr smp-server 1 ,
 .Xr xftp-server 1
 .Rs
