@@ -1,0 +1,10 @@
+# Merge these settings into the file created by init.
+# Keep the generated paths, credentials and other required sections.
+# See services.md for PostgreSQL, access control and TLS configuration.
+[TRANSPORT]
+port = 5223
+
+[STORE_LOG]
+enable = on
+store_queues = memory
+store_messages = memory

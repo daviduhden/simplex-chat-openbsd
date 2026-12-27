@@ -7,27 +7,20 @@ the OpenBSD sandbox works.
 
 ## Current status
 
-At commit `26c6690` on December 20, 2026, the manual hosted workflows completed
-successfully on amd64: private toolchain build and fresh-guest validation for
-stable and current (`50618685551`) and native compilation of all four SimpleX
-variants (`50595755047`). That baseline demonstrates compilation, packaging,
-and toolchain smoke tests on amd64 only. Changes after that commit, including
-the sandbox hardening, publication checks, offline cache, SBOM, and
-documentation/license updates, must pass the same manual workflows again.
+[Diagnostic run 52033587778](https://github.com/daviduhden/simplex-chat-openbsd/actions/runs/52033587778)
+exercised both storage backends on OpenBSD 8.0-stable amd64 at
+`f0a829a5cfd8cd54f26153b2f746f7da2c325284`. It passed native installation,
+service startup and restart, local messaging, upload and download across
+restart, worker process and promise checks, and removal. PostgreSQL used
+a fresh socket-only cluster with peer authentication. The SQLite test
+checked that encrypted databases did not have plaintext SQLite headers.
+This evidence applies only to that revision and environment.
 
-Still pending native validation for the current tree:
-
-- arm64 builds and toolchain validation on an operator-provided OpenBSD host;
-- native replay and compilation of the pinned `haskell-openbsd` patches plus
-  the typed pledge/unveil migration and experimental XFTP file worker on
-  OpenBSD 8.0-stable/current, amd64 and arm64;
-- service startup, certificate renewal, log rotation, signals, and shutdown;
-- PostgreSQL schema creation, forward migrations, downgrade refusal, import,
-  export, backups, restores, SCRAM/TLS connections, and sandbox path checks;
-- pledge/unveil runtime observation with `ps` and `lastcomm`, including the
-  parent/worker promise sets and descriptor lifecycle under `SIMPLEX_PRIVSEP=1`;
-- client/server messaging and file-transfer functional tests;
-- reproducible-build comparison of two independent builds.
+Check the workflow linked in each release for its own matrix. The tests
+use isolated routing tables and do not establish production readiness,
+bit-for-bit reproducibility, remote SCRAM/TLS behavior, compatibility with
+all historical schemas, or arm64 support. Keep the experimental file
+worker disabled by default.
 
 ## Hosted amd64 workflow
 

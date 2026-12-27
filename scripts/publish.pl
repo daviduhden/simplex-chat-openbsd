@@ -184,6 +184,8 @@ sub inspect_archive {
             }
         }
         elsif ( $member->is_file ) {
+            $capture->{runtime_hashes}{$name} = Digest::SHA::sha256_hex($member->get_content)
+              if $mode eq 'runtime';
             my $kind = $expected->{$name};
             die "Unexpected member in $path: $name\n"
               if $mode eq 'runtime' && !defined $kind;
@@ -257,12 +259,41 @@ sub inspect_archive {
     return \%contents;
 }
 
+# Match every native payload file to the already verified runtime tree.
+# The two rc scripts alone are installed outside the local prefix.
+sub verify_package {
+    my ($path, $expected) = @_;
+    my %remaining = %$expected;
+    my ($plist, $desc);
+    my $next = Archive::Tar->iter($path, 1) or die "Cannot open $path\n";
+    while (my $member = $next->()) {
+        my $file = $member->full_path;
+        die "Unsafe package member $file\n"
+          unless $member->is_file && !($member->mode & oct('07002'));
+        if ($file eq '+CONTENTS' && !defined $plist) {
+            $plist = $member->get_content;
+            next;
+        }
+        next if $file eq '+DESC' && !$desc++;
+        $file =~ s{^/etc/(rc\.d/(?:smp|xftp)_server)$}{$1};
+        my $hash = delete $remaining{$file};
+        die "Unexpected or modified payload $file in $path\n"
+          unless defined $hash && $hash eq Digest::SHA::sha256_hex($member->get_content);
+    }
+    (my $name = basename($path)) =~ s/\.tgz$//;
+    die "Invalid package metadata for $path\n"
+      unless defined $plist && $desc && !keys %remaining
+      && $plist =~ /^\@name \Q$name\E$/m && $plist =~ /^\@arch amd64$/m
+      && $plist =~ /^\@conflict simplex-openbsd-\*$/m
+      && $plist !~ /^\@(?:exec|unexec|newuser|newgroup)\b/m;
+}
+
 # Keep the bundled documentation list in one place so runtime and source
 # archive allowlists stay synchronized with scripts/build.pl.
 my @documentation = qw(
     architecture.md audit.md chat-update.md mq-update.md bootstrap.md native-validation.md
     openbsd-patches.md packaging.md privilege-separation.md release.md
-    reproducibility.md security.md services.md toolchain.md
+    smp-server.ini.example file-server.ini.example reproducibility.md security.md services.md toolchain.md
 );
 
 # Exact runtime and source archive member contracts; keep these lists in sync
@@ -434,9 +465,9 @@ for my $channel (@channels) {
         }
         die "Checksum mismatch for $label\n"
           unless read_all( open_file("$dir/$sums") ) eq $expected;
-        my %source_capture;
+        my (%source_capture, %payload);
         my $runtime =
-          inspect_archive( "$dir/$archives[0]", \%runtime, 'runtime' );
+          inspect_archive( "$dir/$archives[0]", \%runtime, 'runtime', \%payload );
         my $source = inspect_archive( "$dir/$archives[1]", \%source, 'source',
             \%source_capture );
         my $build_info = $runtime->{'share/simplex/build-info.txt'};
@@ -794,6 +825,7 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
         my $digest = Digest::SHA->new(256)->addfile(open_file("$dir/$pkg"))->hexdigest;
         die "Bad package checksum for $label\n"
           unless read_all(open_file("$dir/$pkg.sha256")) eq "SHA256 ($pkg) = $digest\n";
+        verify_package("$dir/$pkg", $payload{runtime_hashes});
         $inventories{"$name.BUILDINFO"} = $build_info;
         $inventories{"$name.cdx.json"} = $runtime->{'share/simplex/sbom.cdx.json'};
         push @assets, map { "$dir/$_" } $pkg, "$pkg.sha256", $sums, @archives;
@@ -821,6 +853,7 @@ write_asset('SOURCES.tsv', $sources);
 my @packages = sort map { basename($_) } grep { /\.tgz\z/ } @assets;
 write_asset('PACKAGES', join('', map { "$_\n" } @packages));
 my $table = join '', map { my ($os,$ch,$be) = /-obsd(\d+)-(stable|current)-amd64-(\w+)\.tgz$/;
+    $os =~ s/(\d)$/.$1/;
     "| $os $ch | amd64 | $be | `$_` |\n" } @packages;
 my $notes = <<"NOTES";
 This independent project builds the SimpleX Chat terminal client, SMP and XFTP
