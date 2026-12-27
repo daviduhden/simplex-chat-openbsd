@@ -307,9 +307,11 @@ sub verify_package {
 # Keep the bundled documentation list in one place so runtime and source
 # archive allowlists stay synchronized with scripts/build.pl.
 my @documentation = qw(
-  simplex-openbsd-pkg.pub test-inventory.md architecture.md audit.md chat-update.md mq-update.md bootstrap.md native-validation.md
-  openbsd-patches.md packaging.md privilege-separation.md release.md
-  smp-server.ini.example file-server.ini.example reproducibility.md security.md services.md toolchain.md
+  architecture.md audit.md bootstrap.md chat-update.md
+  file-server.ini.example mq-update.md native-validation.md openbsd-patches.md
+  packaging.md privilege-separation.md release.md reproducibility.md security.md
+  services.md simplex-chat.md simplex-openbsd-pkg.pub smp-server.ini.example
+  smp-server.md test-inventory.md toolchain.md xftp-server.md
 );
 
 # Exact runtime and source archive member contracts; keep these lists in sync

@@ -1,441 +1,280 @@
-# Installation and services on OpenBSD
+# Administer SimpleX services on OpenBSD
 
-Choose an artifact built for your system's architecture, channel, and storage
-backend. The `sqlite` variant provides Chat with SQLite/SQLCipher storage and
-servers with memory and store-log storage only. The `postgresql` variant
-provides Chat with PostgreSQL storage and adds optional PostgreSQL storage to
-the servers. For -current, also compare the snapshot and library versions in
-`share/simplex/build-info.txt` and the `*.ldd` reports. Verify the SHA-256
-manifest using the procedure in the [README](../README.md).
+[Install the package](packaging.md) first. A Chat user can go straight to
+[the client guide](simplex-chat.md). The two relays operate independently.
+Set up only the ones you plan to run. The commands below assume a fresh
+system and an administrator with the necessary `doas` permissions.
 
-A PostgreSQL artifact requires the `postgresql-client` package for `libpq`.
-Install the official package matching the OpenBSD release, including with
-`-Dsnap` on -current. Building the PostgreSQL artifact also requires the
-`sqlcipher` package because the upstream standalone agent library retains its
-SQLCipher dependency; inspect the `*.ldd` reports for the actual runtime
-libraries. To run a local PostgreSQL server, also install
-`postgresql-server` and, when using the SMP or Chat PostgreSQL schemas,
-`postgresql-contrib` for the `pgcrypto` extension. The pinned XFTP file
-metadata schema does not call `pgcrypto`; the SMP queue schema and the Chat
-agent schema use `public.digest` and require the extension to be created in
-those databases by an administrator. Do not mix binaries from different
-backend or channel directories on the same system without updating their
-configuration and service files together.
+| Service | Account and group | Configuration | State | Example TCP port |
+| --- | --- | --- | --- | --- |
+| [SMP](smp-server.md) | `_simplexsmp` | `/etc/simplex/smp-server/smp-server.ini` | `/var/simplex/smp-server` | 5223 |
+| [XFTP](xftp-server.md) | `_simplexxftp` | `/etc/simplex/xftp-server/file-server.ini` | `/var/simplex/xftp-server` | 8443 |
 
-## Install in a user-owned directory
+## Service accounts
 
-Extract the binary tarball into a new directory. Add its `bin` directory
-to `PATH` and its `man` directory to `MANPATH`. Use `start` to run a
-server in the foreground. Set its configuration and state paths before
-running `init` and reuse them for subsequent commands.
+Check existing names with `id` and `groupinfo` before assigning ownership.
+Create the shared parent directories once.
 
 ```ksh
-umask 077
-export SMP_SERVER_CFG_PATH="$HOME/.config/simplex/smp"
-export SMP_SERVER_LOG_PATH="$HOME/.local/state/simplex/smp"
-smp-server init -n smp.example.org
-# Edit the generated smp-server.ini before starting.
-smp-server start
+doas install -d -o root -g wheel -m 755 /etc/simplex /var/simplex
 ```
 
-For XFTP, set `XFTP_SERVER_CFG_PATH` and `XFTP_SERVER_LOG_PATH` to
-directories separate from SMP. Create the file store outside the
-configuration and log directories before starting the server. Set its
-path and quota with `xftp-server init --path ... --quota ...`. Keep the
-configured file store path stable across restarts. If you configure a
-custom `[WEB] static_path` outside the configuration or state directories,
-ensure its parent directory exists and is writable; the `start` path
-creates the static directory if needed and resolves and allows those paths
-at startup. The certificate and key files must already exist. For Chat,
-set `umask 077` before opening or initializing a profile. Protect export,
-download, and backup directories as well. Choose a private Chat
-`--temp-folder` on the same filesystem as downloads. The client renames
-completed XFTP files into place and a rename across mounts can fail.
-
-## Install on the system
-
-From the extracted binary tarball, install the files as an administrator.
-
-```ksh
-doas install -m 755 bin/simplex-chat bin/smp-server bin/xftp-server /usr/local/bin/
-doas install -d -m 755 /usr/local/man/man1
-doas install -m 644 man/man1/*.1 /usr/local/man/man1/
-doas install -m 755 rc.d/smp_server rc.d/xftp_server /etc/rc.d/
-```
-
-For a first installation, create separate accounts and groups. If a name
-already exists, check what uses it before assigning it any directories.
+For SMP, create the following account and private directories.
 
 ```ksh
 doas groupadd _simplexsmp
-doas groupadd _simplexxftp
 doas useradd -g _simplexsmp -d /var/empty -s /sbin/nologin _simplexsmp
-doas useradd -g _simplexxftp -d /var/empty -s /sbin/nologin _simplexxftp
-doas install -d -m 755 /etc/simplex /var/simplex
 doas install -d -m 700 -o _simplexsmp -g _simplexsmp \
     /etc/simplex/smp-server /var/simplex/smp-server
+```
+
+For XFTP, keep the file store separate from configuration and state.
+
+```ksh
+doas groupadd _simplexxftp
+doas useradd -g _simplexxftp -d /var/empty -s /sbin/nologin _simplexxftp
 doas install -d -m 700 -o _simplexxftp -g _simplexxftp \
     /etc/simplex/xftp-server /var/simplex/xftp-server /var/simplex/xftp-files
 ```
 
-Initialize each instance once as its service account. Replace the example
-hostnames. Keep addresses that contain a queue or file creation password
-private.
-
-```ksh
-doas -u _simplexsmp /bin/ksh -c 'umask 077; exec /usr/local/bin/smp-server init -n smp.example.org'
-doas -u _simplexxftp /bin/ksh -c 'umask 077; exec /usr/local/bin/xftp-server init -n xftp.example.org --path /var/simplex/xftp-files --quota 100gb'
-```
-
-Configure unprivileged ports before starting the services. In
-`/etc/simplex/smp-server/smp-server.ini`, set `port = 5223` in
-`[TRANSPORT]`. In `/etc/simplex/xftp-server/file-server.ini`, set
-`port = 8443` in the same section. If you enable optional web serving,
-check the listener ports in `[WEB]` as well. Publish client addresses
-with the actual external ports and verify both server fingerprints. If
-you need external port 443, you can redirect TCP to an unprivileged port
-using PF and keep SimpleX TLS termination on the server.
-
-After initialization, keep the CA private key offline. Keep the CA
-certificate and online TLS credentials on the host. Restrict private keys
-to mode 0600 and keep configuration and state outside shared directories.
-To renew a certificate, make the CA key temporarily available for the
-installed version's `cert` procedure and remove it again afterward. The
-`cert` procedure is an administrative command and is not run under the
-daemon sandbox because it invokes the base-system `openssl`.
-
-```ksh
-doas rcctl enable smp_server xftp_server
-doas rcctl start smp_server xftp_server
-doas rcctl check smp_server xftp_server
-```
-
-Use `rcctl restart` after a configuration change. The service scripts
-send standard error and standard output to syslog with priority
-`daemon.info`; state files and optional statistics or metrics logs remain
-in the configured state directory. Set per-service file descriptor and
-process limits through the appropriate login class after measuring each
-service. Keep the configured idle and transfer timeouts enabled. Set the
-XFTP quota against available disk space and leave room for incomplete
-transfers, metadata, and logs. A separate file system for the XFTP store
-limits the effect of running out of space on SMP and the rest of the
-system. Monitor inodes, memory, descriptors, and log growth as well.
-Check each log format before rotating or truncating it. Stop the service
-cleanly before rotating any state log that it keeps open.
-
-## Resource limits, RTS options, and log rotation
-
-The service accounts should run under a measured login class rather than the
-default login class when serving public traffic. A starting point for a small
-1 vCPU / 1 GB host is a login class whose `datasize-cur` and `openfiles-cur`
-limits cover the selected RTS heap and connection count; verify the actual
-peak before tightening. Add a class to `/etc/login.conf`, rebuild the login
-database with `cap_mkdb /etc/login.conf`, and assign it to each service account
-with `usermod -L` (or the equivalent account procedure for the target
-channel). For example:
-
-```text
-simplexsmp|SimpleX SMP relay:        :datasize-cur=768M:datasize-max=768M:        :openfiles-cur=1024:openfiles-max=4096:        :maxproc-cur=256:maxproc-max=512:
-
-simplexxftp|SimpleX XFTP relay:        :datasize-cur=768M:datasize-max=768M:        :openfiles-cur=4096:openfiles-max=8192:        :maxproc-cur=512:maxproc-max=1024:
-```
-
-The GHC runtime is compiled with the threaded RTS. Use `+RTS ... -RTS` in the
-service command only after measuring the workload:
-
-- Small guest (1 vCPU, 1 GB): start with `-N1 -A4m` to keep one capability and
-  a modest nursery, then check RSS, GC pauses, descriptor counts, and XFTP
-  transfer concurrency. A larger nursery reduces GC frequency but consumes
-  memory; do not raise heap limits beyond the login-class datasize bound.
-- Larger guest (2 or more vCPUs, several GB): start with `-N2 -A8m` and scale
-  `-N` only after confirming CPU parallelism and memory headroom. The servers
-  keep bounded network and transfer queues; keep upstream connection,
-  expiration, and quota settings enabled and monitor the logs before changing
-  them.
-
-The supplied `rc.d` scripts log through syslog at `daemon.info`. If optional
-file logs are enabled, rotate them with `newsyslog(8)` only after checking the
-format and stopping a service if it holds the file open; state/store logs must
-not be truncated while a server is running. A typical newsyslog entry for an
-optional SMP statistics file is shown below; verify the path and owner against
-the actual INI configuration before use:
-
-```text
-/var/simplex/smp-server/smp-server-stats.log _simplexsmp:_simplexsmp 640 7 1000 * Z
-```
-
-Monitor disk usage, inodes, descriptors, RSS, and log growth. Keep the XFTP
-file store on a separate filesystem when possible and leave headroom for
-incomplete transfers and metadata. Stop the service cleanly before upgrading
-or rotating any state log it keeps open.
+Initialize each server once, following the [SMP](smp-server.md) and
+[XFTP](xftp-server.md) instructions. **Initialization can empty the
+configuration and state directories.** Use the generated INI as the base.
+Merge the example settings before first start. Keep edited files owned by
+their service account and private keys and password files at mode 0600.
+If using PostgreSQL, configure it before starting the services.
 
 ## PostgreSQL storage
 
-The PostgreSQL variant lets Chat store its chat and agent databases in
-PostgreSQL instead of SQLCipher files. The standalone SMP and XFTP servers in
-that variant keep memory and store-log storage and can select PostgreSQL for
-file metadata storage with `store_files = database`. SMP PostgreSQL
-queue/message storage requires both
-`store_queues = database` and `store_messages = database` together; upstream
-rejects mixing database storage with memory or journal storage. The sandbox
-selects PostgreSQL socket/TLS paths when either `store_queues` or
-`store_messages` is set to `database`, so even a mixed configuration that
-upstream rejects later receives only the narrow PostgreSQL path allowlist.
-The `sqlite` variant rejects PostgreSQL storage settings; install the
-`postgresql` variant to use them.
+The `postgresql` package uses PostgreSQL for Chat and offers it as an
+option for either relay. Each relay can also run with memory and log
+storage. The `sqlite` package has no PostgreSQL backend. Changing a
+configuration setting cannot convert existing data. The instructions
+below are for **new** databases. For existing store logs, read the
+[SMP](smp-server.md#changing-storage) or
+[XFTP](xftp-server.md#changing-storage) migration notes first.
 
 ### Initialize PostgreSQL and roles
 
-Follow the OpenBSD `postgresql-server` package readme to initialize
-`/var/postgresql/data` with `scram-sha-256` authentication, enable and start
-the `postgresql` service, and tune the kernel semaphore and login class limits
-if needed. Do not use the `postgres` superuser for SimpleX services or Chat.
-Create a separate login role and database for each service or client, and keep
-the role's password private and percent-encoded in connection URIs.
+Install `postgresql-client` for libpq. For a local cluster, also install
+`postgresql-server` and `postgresql-contrib` from the matching OpenBSD
+package repository. Find the installed instructions with
+`ls /usr/local/share/doc/pkg-readmes/postgresql-server*` and consult the
+[OpenBSD PostgreSQL setup guide](https://github.com/openbsd/ports/blob/master/databases/postgresql/pkg/README-server)
+for initialization, limits and major upgrades. Use SCRAM authentication
+or deliberately configured local peer authentication. Start PostgreSQL
+before database-backed relays and check the boot order with `rcctl ls on`.
 
-On the OpenBSD package defaults, a local connection with no host uses the
-Unix-domain socket in `/tmp`, for example `/tmp/.s.PGSQL.5432`. If the server
-uses another directory in `unix_socket_directories`, use that directory in the
-connection string host or query parameter. Keep the directory accessible to
-the service account and point the server sandbox at the exact socket path by
-using the configured host and port in `db_connection`; the server does not
-reveal the whole socket directory.
-
-Create the roles, databases, and empty schemas as the database administrator
-before the first service start; do not rely on the server role for extension
-creation. The default schemas can also be changed in each server's
-configuration. The SMP server schema functions require the `pgcrypto`
-extension from `postgresql-contrib`; the pinned XFTP schema does not use it,
-while the Chat agent schema uses `public.digest` and should also have it
-installed in the Chat database.
+Run the applicable blocks in `psql` as a database administrator, beginning
+in the maintenance database. The
+[`\password` command](https://www.postgresql.org/docs/current/app-psql.html)
+prompts for each role's password. Use unique passwords. SimpleX roles
+do not need superuser or role administration privileges.
 
 ```sql
-CREATE ROLE smp LOGIN PASSWORD 'replace-me';
+CREATE ROLE smp LOGIN;
+\password smp
 CREATE DATABASE smp_server_store OWNER smp;
 \connect smp_server_store
-CREATE EXTENSION pgcrypto;
+CREATE EXTENSION pgcrypto WITH SCHEMA public;
 CREATE SCHEMA smp_server AUTHORIZATION smp;
+```
 
-CREATE ROLE xftp LOGIN PASSWORD 'replace-me';
+```sql
+CREATE ROLE xftp LOGIN;
+\password xftp
 CREATE DATABASE xftp_server_store OWNER xftp;
 \connect xftp_server_store
 CREATE SCHEMA xftp_server AUTHORIZATION xftp;
-
-CREATE ROLE simplex LOGIN PASSWORD 'replace-me';
-CREATE DATABASE simplex_v1 OWNER simplex;
-\connect simplex_v1
-CREATE EXTENSION pgcrypto;
 ```
 
-Grant only the privileges each role needs. Do not grant superuser or
-`CREATEROLE` to a SimpleX role. The service accounts `_simplexsmp` and
-`_simplexxftp` are OpenBSD accounts; they authenticate to PostgreSQL with the
-database role named in `db_connection`.
+```sql
+CREATE ROLE simplex LOGIN;
+\password simplex
+CREATE DATABASE simplex_v1 OWNER simplex;
+\connect simplex_v1
+CREATE EXTENSION pgcrypto WITH SCHEMA public;
+```
+
+SMP and Chat's agent store use `public.digest` from `pgcrypto`. The
+pinned XFTP metadata schema does not use this extension. Complete Chat
+setup in [the client guide](simplex-chat.md#postgresql-profile).
 
 ### Connect servers
 
-Configure the PostgreSQL storage mode and connection in each server's INI
-file. The generated files document the keys and defaults. Keep the
-configuration directory mode 0700 and the INI file mode 0600 because it can
-contain a database password. Use an explicit `db_connection` rather than
-libpq service files under the sandbox; service files (`service=` or
-`PGSERVICE`) are rejected when the sandboxed `start` command runs.
+The examples assume a socket in `/tmp` on port 5432. Confirm the settings
+with `SHOW unix_socket_directories;` and `SHOW port;` in `psql`. Each
+server needs a separate [libpq password file](https://www.postgresql.org/docs/current/libpq-pgpass.html)
+owned by its service account at mode 0600. The first matching line wins.
+For example, the SMP file would contain the following line with the real
+password substituted privately. Escape backslashes and colons with a
+backslash.
+
+```text
+localhost:5432:smp_server_store:smp:REPLACE_WITH_SMP_PASSWORD
+```
+
+Use `localhost` in the password file for the default libpq socket
+directory. For a nondefault directory, use its absolute path in that
+field. Keep the actual socket path in `host`.
+
+In the XFTP file use database `xftp_server_store`, role `xftp` and its own
+password. Check authentication as the service user before starting the
+daemon. For example, run the following for SMP.
+
+```ksh
+doas -u _simplexsmp psql -X -w \
+    'host=/tmp port=5432 dbname=smp_server_store user=smp passfile=/etc/simplex/smp-server/pgpass' \
+    -c 'SELECT current_user, current_database()'
+```
+
+Merge the following into the existing `[STORE_LOG]` section of
+`smp-server.ini`. Replace active settings instead of duplicating them.
 
 ```ini
-# smp-server.ini
 [STORE_LOG]
 store_queues = database
 store_messages = database
 db_connection = host=/tmp port=5432 dbname=smp_server_store user=smp passfile=/etc/simplex/smp-server/pgpass
 db_schema = smp_server
 db_pool_size = 10
-# db_store_log = off
+db_store_log = off
 ```
 
+Use these settings in `file-server.ini`.
+
 ```ini
-# file-server.ini
 [STORE_LOG]
 store_files = database
 db_connection = host=/tmp port=5432 dbname=xftp_server_store user=xftp passfile=/etc/simplex/xftp-server/pgpass
 db_schema = xftp_server
 db_pool_size = 10
-# db_store_log = off
+db_store_log = off
 ```
 
-The example connection strings use the local Unix-domain socket in `/tmp` and
-a mode-0600 libpq password file owned by the service account. A local
-`peer`/trust rule can omit the password only if the PostgreSQL cluster's
-`pg_hba.conf` is intentionally configured for that socket policy; under
-`scram-sha-256` provide a password directly or through `passfile` (avoid
-putting passwords in commands or logs). The sandboxed server is allowed to
-read only the configured passfile path. For a local TCP connection use a host
-such as `127.0.0.1:5432` in the URI or keyword connection string; using a
-TCP host does not request the `unix` promise. For a remote PostgreSQL server,
-enable TLS in PostgreSQL, set `sslmode=verify-full`, and supply
-`sslrootcert=/etc/ssl/cert.pem` or the application CA file, plus `sslcert` and
-`sslkey` if client certificate authentication is configured. Percent-encode
-special characters in URI user/password values.
+For peer authentication, explicitly map each operating system user to its
+database role in PostgreSQL and omit the passfile. For remote databases,
+use a DNS hostname, `sslmode=verify-full` and an explicit `sslrootcert`
+path. Verify the [libpq TLS settings](https://www.postgresql.org/docs/current/libpq-ssl.html)
+with the server account. Keep passwords out of command arguments and
+connection strings. The database server, its administrators and its
+backups have access to the data. Protect storage and dumps separately.
 
-The server schema migrations are applied by the server. For unattended
-service starts the provided `rc.d` scripts pass `--confirm-migrations up`,
-which applies forward migrations and refuses downgrades. Stop the service and
-back up the database before installing an update that may contain migrations.
-The `smp-server database import|export|delete` and
-`xftp-server database import|export` administrative commands are not
-sandboxed and retain libpq's normal environment and service-file handling.
-The SMP `database delete` subcommand prints a `psql` command and a
-`DROP SCHEMA ... CASCADE` statement for manual execution. The import and
-export commands require the corresponding server configuration and, for
-imports, the existing store logs. Use subcommand `-h` for the exact table and
-connection options. Keep `db_store_log = off` for the normal database mode
-unless an append-only mirror log is intentionally required; a conflicting
-store log file must be migrated with the database commands before enabling
-database mode.
+## Start and monitor services
 
-### Connect Chat
-
-The PostgreSQL Chat binary uses `-d`/`--database` for a libpq connection string
-or URI instead of a SQLite file prefix. The default connection string is
-`postgresql://simplex@/simplex_v1`, which uses the default local socket, the
-`simplex` role, and database `simplex_v1`. The default schema prefix is
-`simplex_v1`, producing schemas `simplex_v1_chat_schema` and
-`simplex_v1_agent_schema`. `--pool-size` defaults to 1.
-
-Create the schemas on first use with `--create-schema`, or pre-create both
-schemas owned by the Chat role and omit it afterward. Chat migrations run when
-the schemas are initialized or when confirmed. Close Chat and take a database
-dump before upgrading; after verifying the backup, use `--yes-migrate` to
-confirm forward migrations in a non-interactive run.
+After configuring the ports and storage in the individual guides, enable
+and start each configured service. On a host running both, use the
+following commands.
 
 ```ksh
-simplex-chat --database 'postgresql://simplex@/simplex_v1' \
-    --schema-prefix simplex_v1 --create-schema
+doas rcctl enable smp_server xftp_server
+doas rcctl start smp_server xftp_server
+doas rcctl check smp_server xftp_server
+rcctl get smp_server
+rcctl get xftp_server
 ```
 
-The PostgreSQL Chat build links `libpq` and does not provide SQLCipher
-encryption at rest. Protect the database with PostgreSQL role permissions,
-SCRAM authentication, TLS for non-local connections, host access controls, and
-disk or volume encryption as appropriate. Database administrators and backups
-can read stored chat metadata. For local socket connections, file-system
-permissions on the socket directory and the database data directory protect
-the channel; do not expose the PostgreSQL data directory to the SimpleX
-service account or add it to a sandbox allowlist. Chat itself is not sandboxed
-and can read the user's selected profile, export, download, backup, preview,
-and PostgreSQL TLS or password files.
+[`rcctl`](https://man.openbsd.org/rcctl.8) uses the supplied service scripts.
+Each sets `umask 077`, runs as its own account and passes
+`start --confirm-migrations up`. This authorizes forward database
+migrations at startup. Review backups **before** restarting after an update.
+Use `doas rcctl restart smp_server` or `doas rcctl restart xftp_server`
+after editing a configuration. Neither script supports reload.
 
-### Migrations, backups, and upgrades
+Inspect the `daemon.info` destination in `/etc/syslog.conf`. Restrict access
+to logs and forwarding destinations. SMP can print the queue creation
+password as part of its address. Redact credentials, invitations and
+addresses from diagnostics. Check the process owner, actual listeners
+and a private client exchange. A running process alone cannot verify
+message delivery or file retrieval.
 
-Back up each PostgreSQL database with `pg_dump` or `pg_dumpall` from the
-matching `postgresql-client` package while the services or Chat are stopped.
-Keep copies of the server configuration directories and offline certificate
-keys, and of Chat's local files and export directories, with the dump. Test
-restoring the dump before starting a new binary. Chart a rollback path that
-restores the database dump together with the previous binary and
-configuration if a schema migration or server version is incompatible.
-Deleting a SimpleX configuration with `delete`, uninstalling a service, or
-upgrading an artifact does not drop PostgreSQL databases or schemas; remove
-those separately only after confirming a backup is retained.
+### IPv4 and IPv6
+
+Inspect the listening addresses for each configured TCP port. For example,
+look for 5223 and 8443 if you used the ports in this guide.
+
+```ksh
+netstat -an -f inet -p tcp
+netstat -an -f inet6 -p tcp
+```
+
+The pinned [MQ TCP listener](https://github.com/simplex-chat/simplexmq/blob/2ae51aa7b2f4132ef66e59ea36080b53867cadf6/src/Simplex/Messaging/Transport/Server.hs)
+selects one address per bind, preferring IPv4 when both families resolve.
+Check each family independently before publishing A or AAAA records.
+A certificate name does not restrict listening interfaces. Review firewall
+rules and test the advertised endpoints from an authorized client.
+
+### Resource limits and logs
+
+Monitor disk space and inodes with `df -h` and `df -i`. Check memory use,
+open descriptors and connection load before changing login class limits
+or GHC runtime settings. Review [login.conf(5)](https://man.openbsd.org/login.conf.5)
+and the active class with `rcctl get smp_server class` or
+`rcctl get xftp_server class`. Keep room for temporary files, backups
+and store compaction. A dedicated XFTP filesystem limits the effect of
+full disks on other services.
+
+The optional daily statistics and the state logs have different purposes.
+Never truncate or rotate a store log as a diagnostic log. Inspect file
+ownership and the daemon's open handles before arranging rotation for
+optional statistics with [newsyslog(8)](https://man.openbsd.org/newsyslog.8).
+
+## Certificates
+
+The base `/usr/bin/openssl` uses LibreSSL. Keep the default Ed25519
+algorithm. Record the generated `fingerprint` through a trusted channel
+and move `ca.key` to protected offline storage before first start. Retain
+`ca.crt`, `server.crt`, `server.key` and the fingerprint on the host.
+
+To renew online credentials, stop the affected service and back up the
+configuration. Restore its original `ca.key` temporarily with the correct
+owner and mode 0600. Run the corresponding server's `cert` command as its
+service user under `umask 077`. Move the CA key offline again, check the
+fingerprint against the recorded value and restart. Never reinitialize
+a server to renew its online certificate.
+
+## Backups and recovery
+
+1. Close Chat and cleanly stop every affected relay. Quiesce clients
+   before taking a coordinated backup. Save the original package, version,
+   configuration, account ownership and file permissions.
+2. Copy the complete Chat profile and attachment directories, both relay
+   configuration and state directories, and the XFTP file store. Keep
+   each offline CA key recoverable separately. Protect the backup as
+   carefully as the original data.
+3. For PostgreSQL, take a [pg_dump](https://www.postgresql.org/docs/current/app-pgdump.html)
+   of each database with matching client tools. Account for roles and
+   grants separately. Keep the XFTP metadata dump and files together.
+4. Test recovery in isolation without exposing a second copy of a live
+   identity. Review upstream migration notes and follow the
+   [replacement procedure](packaging.md#replace-or-remove).
+5. Check service health, fingerprints, message delivery and file
+   retrieval after the update. If a format changed, stop the new services
+   and restore the matching older package, configuration, databases,
+   store logs and files together. Restoring a backup loses later writes.
+
+## Troubleshooting
+
+| Symptom | First checks |
+| --- | --- |
+| Service exits at startup | Check syslog, directory ownership, listener conflicts and any remaining port 443 in transport or web settings. |
+| Database login fails | Test the exact connection as the service user. Check the socket, password file mode, `pg_hba.conf`, role and schema ownership. |
+| PostgreSQL startup rejects a store log | Stop and review import requirements. Keep both stores intact until you identify the authoritative copy. |
+| Client rejects the server identity | Compare the certificate fingerprint with the original record before accepting a new address. |
+| Files cannot be retrieved | Check the configured absolute path, free space, quota, expiration time and matching metadata. |
+| Path access fails after startup | Check the exact file, its parent directories and the [sandbox rules](privilege-separation.md). Preserve confinement while diagnosing the failure. |
 
 ## OpenBSD sandboxing
 
-The server `start` commands apply `pledge(2)` and `unveil(2)` on OpenBSD.
-They allow only the configuration and state directories, the XFTP file
-store, configured web static and TLS paths, the random devices used by the
-cryptographic library, the resolver and time zone files
-(`/etc/resolv.conf`, `/etc/hosts`, `/etc/services`, `/etc/protocols`, and
-`/etc/localtime`) read-only, and the system CA file when the `[NAMES]`
-resolver is enabled. They lock the `unveil` list before opening listeners,
-stores, or credentials, drop the temporary `unveil` promise, and continue with
-`stdio rpath wpath cpath inet dns`.
+Server `start` applies [pledge(2)](https://man.openbsd.org/pledge.2)
+and [unveil(2)](https://man.openbsd.org/unveil.2). Keep config, state,
+static and file store directories dedicated. Use explicit absolute
+paths. A PostgreSQL Unix socket adds the `unix` promise and access to
+the selected socket file. TCP alone does not require that promise.
+Service files are rejected. Use a direct connection and specify any
+TLS and password paths. Avoid logging TLS session keys.
 
-In the `postgresql` variant with database storage configured, the policy also
-requests the `unix` promise and parses `db_connection` (URI or keyword form)
-to allow only the configured Unix-domain socket file with `w` permission.
-For Unix-domain socket connections, `w` allows `connect(2)` to the AF_UNIX
-socket. Explicitly configured PostgreSQL TLS files (`sslrootcert`, `sslcert`,
-`sslkey`, `sslcrl`, and `sslcrldir`) and `passfile`/`PGPASSFILE` are revealed
-for read; `sslkeylogfile` is revealed for read/write/create. PostgreSQL
-environment variables such as `PGHOST`, `PGPORT`, `PGSSLROOTCERT`, `PGPASSFILE`,
-and `SSL_CERT_FILE`/`SSL_CERT_DIR` are honored by the path parser when present.
-`sslrootcert=system` reveals
-`/etc/ssl/cert.pem` and any configured `SSL_CERT_FILE` or `SSL_CERT_DIR`
-locations. libpq service files (`service=` or `PGSERVICE`) are rejected by
-the sandboxed `start` path because their configuration can name additional
-files; use direct connection settings instead. The PostgreSQL data directory,
-configuration directory, password files in the service account home, and the
-socket directory itself are never revealed. Default memory and store-log
-storage modes do not request `unix` or any PostgreSQL paths. For SMP,
-PostgreSQL sandbox mode applies when either `store_queues` or `store_messages`
-is `database`; for XFTP it applies when `store_files` is `database`.
-
-The default server parent does not use `exec`, `error`, `proc`, or
-`prot_exec`; the optional XFTP file worker uses a transient `prot_exec`
-startup promise for the dynamic loader and drops it before serving. `init`,
-`cert`, `delete`, and database import/export/delete commands are not
-sandboxed because they create files, invoke `openssl`, or perform
-administrative database work. The provided `rc.d` scripts pass
-`--confirm-migrations up` so unattended PostgreSQL service starts can apply
-forward migrations and refuse downgrades; back up the database before
-restarting after an upgrade. The flag is accepted by the CLI in both variants
-and has no effect when PostgreSQL storage is not selected.
-
-The shared sandbox uses the pinned `haskell-openbsd` typed bindings; the
-`xftp_server` service keeps direct file-store access by default. Setting
-`SIMPLEX_PRIVSEP=1` in the service environment enables the experimental
-file-store worker: the parent replaces its file-store unveil rule with
-`unix`, `sendfd`, and `recvfd` promises, and a freshly executed worker
-(`xftp-server: file-worker`) owns only the canonical absolute `[FILES] path`
-root with its own `unveil` lock and pledge set. The configured path must be
-absolute, canonical, free of symlink traversal, and separate from every other
-unveiled path (including the configuration, log/state, static, web, and
-PostgreSQL paths); overlapping paths reject startup instead of granting the
-parent access through a parent directory. The worker has no `exec` or `error`
-serving promise, uses `SCM_RIGHTS` descriptor passing, and fails closed if the
-channel or path checks fail. Do not enable this mode for production until the
-native checks in [native-validation.md](native-validation.md) pass.
-
-Empty sandbox paths, paths containing NUL/CR/LF bytes, canonical root (`/`)
-rules, invalid sandbox permissions, non-decimal or out-of-range PostgreSQL
-ports, and Unix socket hosts containing control characters or `.`/`..`
-components reject startup instead of widening access. Unveil permissions are
-limited to `r`, `w`, and `c`; `x` is rejected because no execution promise is
-requested.
-If a `start` fails with a permissions error, check that
-the configured directories exist, are real directories or symlinks with
-accessible targets, and are owned by the service account, and check that the
-configured PostgreSQL socket directory and TLS/password file paths are
-accessible to the service account. Check the syslog output for the path
-involved. Do not work around a failure by adding broad promises or removing
-the sandbox; report the missing path or operation for native review. These
-restrictions have been validated statically and still need native OpenBSD
-startup, reload, transfer, PostgreSQL connection, and shutdown tests. The
-configuration directory is revealed read-only as a whole; keep the offline CA
-key out of it after initialization unless it is temporarily needed for the
-documented `cert` procedure. See
-[privilege-separation.md](privilege-separation.md) for the per-executable
-phase/promise/path matrix.
-
-## Upgrade and uninstall
-
-Stop both services. Take consistent backups of `/etc/simplex`,
-`/var/simplex`, the XFTP store if it is elsewhere, and the offline keys.
-For PostgreSQL storage, also stop Chat or the services as applicable and
-take a consistent `pg_dump` backup of each database before upgrading. Keep
-copies of the previous binaries and configuration. Keep the configured XFTP
-store path unchanged when restarting; if you must relocate it, plan the
-state-log and file migration before starting the new instance because the
-sandbox allows only the configured store path. Install the new files, review
-any format changes, and restart both services. Confirm that the fingerprints
-are unchanged and that clients can retrieve messages and files. If you roll
-back after a format change, restore the compatible state or database backup
-with the previous binary. Before upgrading Chat, close it and back up the
-profile databases and their auxiliary files together, or take a PostgreSQL
-dump when using the PostgreSQL variant.
-
-To uninstall, run `rcctl stop` and `rcctl disable` for `smp_server` and
-`xftp_server`. Remove the three binaries, three manual pages, and two
-service scripts you installed. Keep the accounts, configuration, identities,
-and state if you plan to reinstall. If using PostgreSQL, decide separately
-whether to keep or drop the databases and schemas after taking a backup.
-The `delete` and `init` subcommands can remove local data or change the
-server identity; they do not remove PostgreSQL databases or schemas.
+Chat and administrative server commands run outside these daemon policies.
+The experimental XFTP file worker remains disabled in the default service.
+Review the [privilege separation guide](privilege-separation.md) for
+limits and the [validation record](native-validation.md) for evidence.
