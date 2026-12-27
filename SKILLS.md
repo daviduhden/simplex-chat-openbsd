@@ -1,31 +1,32 @@
-# Snapshot maintenance
+# Repository skill index
 
-Use [the release runbook](docs/release.md) with AGENTS.md. Keep all work
-on main. Delegate independent reviews to multiple subagents, reconcile
-shared patches, inspect their changes, and wait for all subagents before
-moving to another prompt.
+[AGENTS.md](AGENTS.md) defines the operating limits for every procedure.
+Use the full repository checkout for these skills. The source tarball
+contains build inputs and this index. The development workflows and
+skill directories live in the repository.
 
-1. Resolve Chat and SimpleXMQ master using Git and gh. Pin full SHAs and
-   archive hashes. Compare Chat's own MQ pin and every submodule. Preserve
-   Cabal versions independently of package dates.
-2. Run static checks and clean replay locally. Reserve compilation for
-   manually dispatched GitHub Actions or authorized OpenBSD machines.
-3. Require native evidence for every platform and backend. Match each
-   workflow head SHA, source and binary metadata, and the validated main
-   checkout. Investigate failed logs before dispatching a corrected commit.
-4. Calculate UTC package dates and revisions. Create a fresh annotated
-   tag on the tested main commit only. Never create version branches.
-   Verify all draft assets before publishing. Report pending tests and
-   unavailable platforms separately.
+| Task | Procedure |
+| --- | --- |
+| Refresh SimpleX Chat, standalone MQ, vendored MQ and manifests | [Snapshots](.agents/skills/simplex-snapshot/SKILL.md) |
+| Update GHC, Cabal, Hackage revisions and bootstrap inputs | [Toolchain](.agents/skills/simplex-toolchain/SKILL.md) |
+| Regenerate and replay OpenBSD patches | [Patches](.agents/skills/simplex-patches/SKILL.md) |
+| Audit pledge, unveil, haskell-openbsd, IPC and privsep | [Confinement](.agents/skills/simplex-confinement/SKILL.md) |
+| Review storage variants, migrations and linkage | [Storage](.agents/skills/simplex-storage/SKILL.md) |
+| Run static analysis, check coverage and diagnose Actions | [Validation](.agents/skills/simplex-validation/SKILL.md) |
+| Package, sign, verify and publish a rolling snapshot | [Distribution](.agents/skills/simplex-distribution/SKILL.md) |
+| Audit guides, mdoc, links, skills and bundle references | [Documentation](.agents/skills/simplex-docs/SKILL.md) |
 
-## Release gates
+Use these procedures together when a change crosses boundaries. Assign
+parallel owners for unrelated work and a separate reviewer for high-risk
+changes. Resolve conflicting edits and wait for every subagent before
+finishing or starting the next task. A procedure grants no permissions.
 
-Run every applicable suite from [the inventory](docs/test-inventory.md)
-in manual-only CI. Never compile or boot guests locally. Use parallel
-subagents for each task and wait for them before the next prompt.
-Correct regressions at their source without dropping tests or weakening
-protections. Require native sandbox and privsep tests with neither
-`exec` nor `error` in pledge policies. Require complete passing reports
-for stable and current with both backends on amd64 before starting
-arm64. Require both architectures on one main commit before creating
-a dated release tag. A missing suite or unexpected skip blocks release.
+## Documentation maintenance
+
+For every relevant change, review the affected guides, examples,
+manuals and skills. Check architecture, dependencies, pins, APIs,
+commands, paths, flags, configuration, security, service accounts,
+sandbox and IPC policy, databases, packaging, tests, workflows and
+release behavior. Update reusable knowledge at its source. Verify the
+index and links with `perl scripts/check-docs.pl`. Avoid cosmetic churn
+when the documented contract is still correct.

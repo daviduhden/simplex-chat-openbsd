@@ -1,69 +1,53 @@
-# AGENTS.md
+# Working on simplex-chat-openbsd
 
-- Keep this build independent of the OpenBSD Ports tree and package recipes.
-- Refresh the source manifests and review archive hashes with each upstream
-  change. Preserve Chat's vendored SimpleXMQ pin independently of standalone
-  SimpleXMQ. Apply Cabal metadata revisions before replaying patches.
-- Keep the two Cabal projects isolated. Audit the selected toolchain, library
-  versions and linker dependencies separately on stable and current.
-- Keep every workflow manually triggered with `workflow_dispatch` only; do
-  not add `push`, `pull_request`, `schedule`, `workflow_run`, or other
-  automatic triggers. Keep release publication manual and pin actions to
-  immutable commits. The build job has read access. Only the release job
-  needs write access.
-- Use sh -n, shellcheck, actionlint, and clean zero-fuzz patch replay for
-  static validation. Report native builds, smoke tests and release publication
-  only when those stages actually ran.
-- Write documentation, user-facing output, and comments in US English.
-- Keep environment/build inputs isolated: resolve ghc and cabal only from
-  TOOLCHAIN_PREFIX, clear host overrides, normalize archive timestamps with
-  source-date-epoch or SOURCE_DATE_EPOCH, and require SIMPLEX_CABAL_CACHE for
-  SIMPLEX_OFFLINE=1 builds.
-- Preserve the strict artifact contract: update the runtime/source allowlists in
-  scripts/publish.pl whenever build outputs, scripts, docs, or licenses change;
-  keep the root BSD-3-Clause LICENSE in both source and runtime bundles.
-- Keep PostgreSQL and SQLite variant boundaries explicit. PostgreSQL server
-  sandbox code must remain guarded by dbServerPostgres, sandbox ports and Unix
-  socket hosts must be validated, and release validation must check backend
-  linkage for all three executables.
-- Keep `haskell-openbsd` pinned to a full commit and SHA-256 with reviewed
-  local patches, and keep both profiles' copies identical. Never add `exec` or
-  `error` to confined server or worker promises. Keep the experimental
-  `SIMPLEX_PRIVSEP=1` XFTP file worker separate from default service profiles
-  until native OpenBSD validation is recorded.
-- Keep generated provenance honest: SBOMs and plans are static inventories, not
-  legal reviews or native validation. Never report static checks, replay, or a
-  previous baseline workflow run as validation of new changes.
+Read [SKILLS.md](SKILLS.md), the relevant procedure and any local
+instructions before editing. This repository builds independent OpenBSD
+packages from frozen Chat and SimpleXMQ sources without Ports recipes.
 
-## Rolling distribution
+## Start and finish a task
 
-- Work on main only. Never create release branches. Read SKILLS.md and
-  distribute source, toolchain, compatibility, security, packaging, and
-  release reviews among multiple subagents. Integrate their work and
-  wait for every subagent to finish before starting another prompt.
-- Resolve both official master refs with Git and gh once per refresh.
-  Record full commits, dates, upstream Cabal versions, and SHA-256 hashes.
-  Freeze all pins throughout build and publication.
-- Compile only in manually dispatched GitHub Actions jobs or on authorized
-  OpenBSD hosts. Local checks are limited to static validation, source
-  verification, patch replay, and script tests without compilation.
-- Require native installation, backend, service, sandbox, privilege
-  separation, messaging, file transfer, restart, and removal tests for
-  every published target. Keep unverified targets out of releases.
-- Use annotated UTC YYYY-MM-DD tags with optional .N revisions on the
-  exact validated main commit. Never move a tag. Rebuild if UTC rolls over.
-  Verify draft downloads and checksums before making a release public.
+1. Check the current request, applicable authorization, branch and working
+   tree. Preserve unrelated edits. Use multiple parallel subagents for
+   reconnaissance and independent work. Assign disjoint files and tell
+   every participant the same execution and security limits.
+2. Trace the affected paths below. Prefer static inspection. Never compile,
+   boot VMs or run native suites locally. Reserve builds and native tests
+   for authorized OpenBSD hosts or manual GitHub Actions runs.
+3. Review affected human guides, examples, manuals and skills with every
+   relevant change. Update inaccurate guidance and reusable procedures.
+   Leave correct documentation alone. Follow the [documentation procedure](.agents/skills/simplex-docs/SKILL.md).
+4. Have an independent reviewer check significant changes. Integrate and
+   verify all edits. Wait for every subagent to finish before ending the
+   task. Finish the current task before taking the next queued prompt.
+   Report actual checks, unresolved blockers and pending validation.
 
-## Mandatory release validation
+## Repository map
 
-- Keep all applicable upstream and local tests in manual CI. Inventory
-  suites and exclusions in docs/test-inventory.md. Fix root causes.
-  Never reduce coverage or relax confinement to pass a test.
-- Validate both channels and backends on amd64 first. Require complete
-  reports for this commit and run before starting any arm64 guest.
-  Require the same four arm64 results before publishing any binaries.
-  Identify emulation explicitly. Missing, skipped, pending, canceled,
-  empty or inconsistent mandatory results block the next phase.
-- Run native pledge, unveil, descriptor, IPC and privilege separation
-  regression tests on both architectures. Reject exec and error promises.
-  Keep private signing material out of all test and build guests.
+| Area | Start here |
+| --- | --- |
+| Frozen archives, Cabal inputs and overlays | `sources/`, `patches/`, `scripts/prepare-sources.pl` |
+| Private compiler and application builds | `scripts/build-toolchain.sh`, `scripts/build.pl` |
+| Installed services and confinement | `rc.d/`, `patches/mq/main/`, `patches/chat/simplexmq/` |
+| Manual pages and human guides | `man/`, [guide index](docs/README.md) |
+| Checks and native evidence | `tests/`, `scripts/check-static.sh`, `.github/ci/` |
+| Packages and publication | `scripts/package-openbsd.sh`, `scripts/publish.pl`, `.github/workflows/` |
+
+## Nonnegotiable boundaries
+
+- Use US English, portable Perl and sh, OpenBSD ksh where indicated, and
+  mdoc for manuals. Keep local Chat and MQ Cabal projects isolated.
+  Preserve separate upstream pins, private toolchains and strict hashes.
+- Never weaken pledge, unveil, privilege separation or integrity checks.
+  Never add `exec` or `error` promises. Keep XFTP privsep experimental
+  and opt-in. Keep signing keys outside builds, guests, logs and commits.
+- Keep workflows manual with `workflow_dispatch` only. Require all
+  applicable suites. Validate amd64 before arm64 and require both
+  architectures on the same commit before publishing. Fix causes without
+  dropping coverage. Static checks do not prove native behavior.
+- Work on `main` only. No release branches, force pushes or rewritten
+  history. Use the configured Git identity unchanged. Never add agent
+  authorship, coauthorship or attribution. Make small US English commits
+  only when authorized. Never infer permission to commit, push, dispatch,
+  tag or publish from earlier tasks. Confirm signing authorization even
+  with `publish=false` when `diagnostic_toolchain` is empty. Use immutable annotated UTC date
+  tags on the validated `main` commit.
