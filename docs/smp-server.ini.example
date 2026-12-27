@@ -1,6 +1,7 @@
 # Merge these settings into the file created by init.
 # Keep the generated paths, credentials and other required sections.
 # See services.md for PostgreSQL, access control and TLS configuration.
+# Use init --disable-web or review the separate [WEB] listener.
 [TRANSPORT]
 port = 5223
 
@@ -8,3 +9,4 @@ port = 5223
 enable = on
 store_queues = memory
 store_messages = memory
+restore_messages = on

@@ -1,4 +1,4 @@
-.Dd December 23, 2026
+.Dd December 27, 2026
 .Dt SMP-SERVER 1
 .Os
 .Sh NAME
@@ -9,8 +9,10 @@
 .Cm init
 .Op Fl a Ar algorithm
 .Op Fl -disable-store-log
+.Op Fl -disable-web
 .Op Fl -ip Ar address
 .Op Fl n Ar hostname
+.Op Fl y
 .Op Ar options
 .Nm
 .Cm start
@@ -36,6 +38,17 @@ after a subcommand to list its options.
 .Bl -tag -width database
 .It Cm init
 Create the server configuration and TLS credentials.
+Use empty configuration and state directories.
+Initialization clears their contents when the INI file is absent.
+Use
+.Fl y
+.Pq Fl -yes
+to accept defaults without prompting.
+This generates a random password for creating queues.
+Protect the printed address and service logs because they can include it.
+Use
+.Fl -disable-web
+to omit the embedded web listener.
 The
 .Fl n
 .Pq Fl -fqdn
@@ -49,6 +62,8 @@ in the
 .Sq TRANSPORT
 section of the configuration file.
 The generated configuration lists 5223 and 443.
+Remove 443 before an unprivileged start.
+Check the separate web listener settings as well.
 .It Cm start
 Read the configuration and run the server in the foreground.
 In the PostgreSQL variant, the server applies database schema migrations when
@@ -60,7 +75,7 @@ option accepts
 or
 .Ar down .
 .Ar up
-applies pending forward migrations and refuses downgrades;
+applies pending forward migrations and refuses downgrades.
 .Ar down
 also permits downgrade migrations and must only be used after verifying a
 backup and binary compatibility.
@@ -68,7 +83,7 @@ Without the option, the server asks for confirmation interactively.
 The provided
 .Cm smp_server
 service script passes
-.Fl -confirm-migrations Ar up
+.Fl -confirm-migrations Cm up
 so unattended starts apply forward migrations and refuse downgrades.
 Take a database backup before restarting an upgraded server.
 .It Cm cert
@@ -77,6 +92,11 @@ Generate replacement online TLS server credentials using the server CA.
 After confirmation, recursively remove the configuration and log
 directories, including the credentials and any local state stored there.
 Stop the service and back up those directories before using this command.
+On the packaged service paths, the service account can erase
+credentials but cannot remove the configuration directory from
+.Pa /etc/simplex .
+Deletion may stop before removing state.
+Avoid this command when uninstalling the package.
 Reinitializing generates a different server identity.
 .It Cm database Ar command
 Manage PostgreSQL queue and message stores in the PostgreSQL variant.
@@ -89,11 +109,15 @@ to write store logs, or
 to print the
 .Xr psql 1
 command and schema removal statement.
-Use the subcommand help for connection, schema, and table options.
+Specify the target with
+.Fl -database
+and
+.Fl -schema .
+For a combined import, retain both log files and let the importer
+create the target schema.
 .El
 .Pp
-The default variant is built without PostgreSQL storage support and supports
-memory and store-log storage only.
+The SQLite package provides memory storage with an optional store log.
 The PostgreSQL variant keeps memory and store-log storage available and adds
 optional PostgreSQL storage configured with
 .Ic store_queues ,
@@ -107,12 +131,21 @@ in the
 .Sq STORE_LOG
 section.
 It requires the
-.Pa postgresql-client
+.Sy postgresql-client
 package at runtime.
+Both storage settings must be
+.Ql database
+or both must be
+.Ql memory .
+With memory storage, enable the queue store log and set
+.Ic restore_messages
+to
+.Ql on
+to preserve undelivered messages across a clean restart.
 A PostgreSQL database used by this server requires the
-.Pa pgcrypto
+.Sy pgcrypto
 extension from
-.Pa postgresql-contrib .
+.Sy postgresql-contrib .
 .Ss OpenBSD sandboxing
 The
 .Ox
@@ -121,32 +154,17 @@ command applies
 .Xr pledge 2
 and
 .Xr unveil 2 .
-It allows the configuration directory, the state directory, the configured
-web static path and HTTPS certificate and key files, the random devices
-used by the cryptographic library, the resolver and time zone files
-(.Pa /etc/resolv.conf ,
-.Pa /etc/hosts ,
-.Pa /etc/services ,
-.Pa /etc/protocols ,
-and
-.Pa /etc/localtime )
-read-only, and the system CA file when the name resolver is enabled.
-The path list is locked before listeners, credentials, and stores are
-opened.
-In the default variant, and in the PostgreSQL variant when memory or
-store-log storage is selected, the final promise set is
+The server reads its configuration and credentials and writes state,
+logs and generated web files in the configured directories.
+The optional names resolver can also read the system CA file.
+The server locks its path list before opening listeners.
+The default serving promises are
 .Dq stdio rpath wpath cpath inet dns .
-In the PostgreSQL variant when either
-.Ic store_queues
-or
-.Ic store_messages
-is set to
-.Ql database ,
-the final promise set also includes
-.Dq unix ,
-and the allowlist adds only the configured Unix-domain socket file with write
-permission and explicitly configured libpq TLS and password file paths with
-read permission.
+A PostgreSQL Unix socket adds the
+.Dq unix
+promise and write permission for the selected socket file.
+A TCP connection alone does not require that promise.
+Configure explicit TLS and password file paths.
 PostgreSQL service files are rejected in the sandboxed start path.
 Empty sandbox paths, paths containing NUL, CR, or LF bytes, root path rules,
 invalid sandbox permissions, non-decimal or out-of-range PostgreSQL ports, and
@@ -155,7 +173,7 @@ Unix socket hosts containing control characters or
 or
 .Ql ..
 components reject startup.
-The PostgreSQL data directory and socket directory are not revealed.
+Keep the PostgreSQL data directory outside all service paths.
 The
 .Dq exec ,
 .Dq error ,
@@ -228,18 +246,42 @@ and
 .Pa server.key .
 .It Pa /var/simplex/smp-server/
 Local state and log directory.
+.It Pa /etc/rc.d/smp_server
+Service script.
+.It Pa /usr/local/share/simplex/docs/services.md
+Account creation, PostgreSQL and recovery procedures.
 .El
 .Sh EXAMPLES
-Initialize a relay and start the installed service:
+After preparing the account and private directories, initialize
+a new instance as
+.Sy _simplexsmp .
 .Bd -literal -offset indent
-doas -u _simplexsmp /bin/ksh -c 'umask 077; smp-server init -n smp.example.org'
-# Set [TRANSPORT] port = 5223 in smp-server.ini.
+umask 077
+/usr/local/bin/smp-server init --yes --disable-web -n smp.example.org
+.Ed
+.Pp
+Move the CA private key offline.
+Set the transport port to
+.Li 5223
+in
+.Pa smp-server.ini .
+Set
+.Va source_code
+in the
+.Li [INFORMATION]
+section to the URL of the corresponding source archive,
+including local modifications.
+Review access controls before starting the service as an administrator.
+.Bd -literal -offset indent
 doas rcctl enable smp_server
 doas rcctl start smp_server
+doas rcctl check smp_server
 .Ed
 .Sh SEE ALSO
 .Xr simplex-chat 1 ,
 .Xr xftp-server 1 ,
+.Xr pledge 2 ,
+.Xr unveil 2 ,
 .Xr rcctl 8
 .Rs
 .%T SimpleX Messaging Protocol
