@@ -1,13 +1,8 @@
 ---
 # Build and optionally publish native OpenBSD release artifacts.
 #
-# This workflow is deliberately manual-only: workflow_dispatch is the sole
-# trigger, and release publication is a second explicit boolean input. The
-# build matrix runs read-only jobs on separate disposable OpenBSD amd64 guests
-# for stable/current x sqlite/postgresql; arm64 is built on an operator-provided
-# OpenBSD arm64 host with the same scripts and is not simulated on amd64. Only
-# the publish job receives write permission after all four amd64 artifacts
-# validate. Action references are pinned to immutable commit IDs.
+# Manual builds validate all amd64 suites before starting emulated
+# OpenBSD arm64. Both gates must succeed on the same dispatch.
 name: Build native OpenBSD binaries
 
 "on":
@@ -51,7 +46,7 @@ jobs:
   preflight:
     name: Static validation and main preflight
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,25 +54,36 @@ jobs:
       - name: Run static validation and script tests
         shell: sh
         run: sh scripts/check-static.sh
+      - name: Verify source hashes, replay patches and inspect suites
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y dos2unix
+          sh scripts/preflight.sh
+          python3 -B .github/ci/test_report.py
       - name: Require main
         run: test "$GITHUB_REF" = refs/heads/main
       - name: Require a fresh toolchain for publication
         if: inputs.publish && inputs.diagnostic_toolchain != ''
+        run: exit 1
+      - name: Require the full release matrix
+        if: inputs.publish && (inputs.channel != 'both' || inputs.backend != 'both')
         run: exit 1
       - name: Check publication date and revision
         if: inputs.publish
         run: perl scripts/publish.pl --check-tag
 
   prepare-toolchain:
-    name: Build private toolchain on OpenBSD ${{ matrix.channel }}
+    name: amd64 Build private toolchain on OpenBSD ${{ matrix.channel }}
     needs: preflight
+    env:
+      DIST_ARCH: amd64
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
         channel: ${{ fromJSON(inputs.channel == 'both' && '["stable","current"]' || format('["{0}"]', inputs.channel)) }}
-    steps:
+    steps: &prepare_toolchain_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -88,15 +94,17 @@ jobs:
         uses: ./.github/actions/build-toolchain
         with:
           channel: ${{ matrix.channel }}
-          arch: amd64
-          artifact_name: toolchain-openbsd-${{ matrix.channel }}-amd64
+          arch: ${{ env.DIST_ARCH }}
+          artifact_name: toolchain-openbsd-${{ matrix.channel }}-${{ env.DIST_ARCH }}
 
   build:
-    name: Build on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
+    name: amd64 Build on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
     needs: prepare-toolchain
     permissions:
       contents: read
       actions: read
+    env:
+      DIST_ARCH: amd64
     runs-on: ubuntu-latest
     timeout-minutes: 360
     strategy:
@@ -106,7 +114,7 @@ jobs:
       matrix:
         channel: ${{ fromJSON(inputs.channel == 'both' && '["stable","current"]' || format('["{0}"]', inputs.channel)) }}
         backend: ${{ fromJSON(inputs.backend == 'both' && '["sqlite","postgresql"]' || format('["{0}"]', inputs.backend)) }}
-    steps:
+    steps: &build_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -125,7 +133,7 @@ jobs:
           [[ $sha =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$sha" HEAD
           gh api "$api/jobs" --jq '.jobs[] | select(.conclusion=="success") | .name' |
-            grep -Fx "Build private toolchain on OpenBSD $CHANNEL"
+            grep -Fx "amd64 Build private toolchain on OpenBSD $CHANNEL"
           git diff --exit-code "$sha" HEAD -- .github/actions/build-toolchain \
             patches/ghc patches/cabal-install scripts/*toolchain* scripts/check-vm.ksh scripts/upgrade-vm.ksh \
             scripts/run-in-guest.pl scripts/PatchResult.pm scripts/build-ghc.sh \
@@ -134,13 +142,13 @@ jobs:
           # The compiler does not consume the distribution package date.
           diff -u <(git show "$sha:sources/versions.tsv" | grep -v '^package[[:space:]]') \
             <(grep -v '^package[[:space:]]' sources/versions.tsv)
-      # Boot a fresh OpenBSD 8.0 amd64 guest. sync/copyback transfer workspace
+      # Boot a fresh OpenBSD 8.0 guest. sync/copyback transfer workspace
       # files between runner and guest; cache is disabled for clean package state.
       - name: Boot the OpenBSD VM
         uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
         with:
           release: "8.0"
-          arch: x86_64
+          arch: ${{ env.DIST_ARCH == 'arm64' && 'aarch64' || 'x86_64' }}
           sync: scp
           copyback: true
           cpu: 3
@@ -169,7 +177,7 @@ jobs:
       # unprivileged builder's private prefix.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: toolchain-openbsd-${{ matrix.channel }}-amd64
+          name: toolchain-openbsd-${{ matrix.channel }}-${{ env.DIST_ARCH }}
           path: toolchain
           github-token: ${{ github.token }}
           run-id: ${{ inputs.diagnostic_toolchain || github.run_id }}
@@ -211,16 +219,18 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: inputs.diagnostic_toolchain == ''
         with:
-          name: candidate-${{ matrix.channel }}-${{ matrix.backend }}
+          name: candidate-${{ env.DIST_ARCH }}-${{ matrix.channel }}-${{ matrix.backend }}
           path: out/
           retention-days: 1
           if-no-files-found: error
 
   sign:
-    name: Sign on ${{ matrix.channel }} (${{ matrix.backend }})
+    name: amd64 Sign on ${{ matrix.channel }} (${{ matrix.backend }})
     needs: build
     if: inputs.diagnostic_toolchain == '' && github.ref == 'refs/heads/main'
     environment: package-signing
+    env:
+      DIST_ARCH: amd64
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -230,7 +240,7 @@ jobs:
       matrix:
         channel: ${{ fromJSON(inputs.channel == 'both' && '["stable","current"]' || format('["{0}"]', inputs.channel)) }}
         backend: ${{ fromJSON(inputs.backend == 'both' && '["sqlite","postgresql"]' || format('["{0}"]', inputs.backend)) }}
-    steps:
+    steps: &sign_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -238,8 +248,8 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y signify-openbsd
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: candidate-${{ matrix.channel }}-${{ matrix.backend }}
-          path: out/simplex-openbsd-${{ matrix.channel }}-${{ matrix.backend }}
+          name: candidate-${{ env.DIST_ARCH }}-${{ matrix.channel }}-${{ matrix.backend }}
+          path: out/simplex-openbsd-${{ env.DIST_ARCH }}-${{ matrix.channel }}-${{ matrix.backend }}
       - name: Validate the unsigned candidate
         env:
           DIST_CHANNEL: ${{ matrix.channel }}
@@ -251,13 +261,15 @@ jobs:
         run: sh scripts/sign-package.sh out/*/*.tgz
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: simplex-openbsd-${{ matrix.channel }}-${{ matrix.backend }}
-          path: out/simplex-openbsd-${{ matrix.channel }}-${{ matrix.backend }}/
+          name: simplex-openbsd-${{ env.DIST_ARCH }}-${{ matrix.channel }}-${{ matrix.backend }}
+          path: out/simplex-openbsd-${{ env.DIST_ARCH }}-${{ matrix.channel }}-${{ matrix.backend }}/
           if-no-files-found: error
 
   test-signed:
-    name: Test signed package on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
+    name: amd64 Test signed package on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
     needs: sign
+    env:
+      DIST_ARCH: amd64
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -267,17 +279,17 @@ jobs:
       matrix:
         channel: ${{ fromJSON(inputs.channel == 'both' && '["stable","current"]' || format('["{0}"]', inputs.channel)) }}
         backend: ${{ fromJSON(inputs.backend == 'both' && '["sqlite","postgresql"]' || format('["{0}"]', inputs.backend)) }}
-    steps:
+    steps: &test_signed_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Boot a fresh OpenBSD 8.0 amd64 guest. sync/copyback transfer workspace
+      # Boot a fresh OpenBSD 8.0 guest. sync/copyback transfer workspace
       # files between runner and guest; cache is disabled for clean package state.
       - name: Boot the OpenBSD VM
         uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
         with:
           release: "8.0"
-          arch: x86_64
+          arch: ${{ env.DIST_ARCH == 'arm64' && 'aarch64' || 'x86_64' }}
           sync: scp
           copyback: true
           cpu: 3
@@ -302,20 +314,220 @@ jobs:
               or die "exec perl: $!";
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: simplex-openbsd-${{ matrix.channel }}-${{ matrix.backend }}
+          name: simplex-openbsd-${{ env.DIST_ARCH }}-${{ matrix.channel }}-${{ matrix.backend }}
           path: out
       - name: Test installation, services and loopback clients
-        timeout-minutes: 25
+        timeout-minutes: 35
+        env:
+          ARCH: ${{ env.DIST_ARCH }}
+          CHANNEL: ${{ matrix.channel }}
+          BACKEND: ${{ matrix.backend }}
+          SUITE: lifecycle
+        run: python3 .github/ci/report.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: report-${{ env.DIST_ARCH }}-${{ matrix.channel }}-${{ matrix.backend }}-lifecycle
+          path: ${{ runner.temp }}/reports
+          if-no-files-found: error
+
+  upstream:
+    name: amd64 Test ${{ matrix.suite }} on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
+    needs: prepare-toolchain
+    if: inputs.diagnostic_toolchain == ''
+    env:
+      DIST_ARCH: amd64
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      # One job per channel and storage backend. Artifacts are uploaded with
+      # matching names so download-artifact creates one subdirectory per job.
+      matrix:
+        suite: [openbsd, chat, mq]
+        channel: ${{ fromJSON(inputs.channel == 'both' && '["stable","current"]' || format('["{0}"]', inputs.channel)) }}
+        backend: ${{ fromJSON(inputs.backend == 'both' && '["sqlite","postgresql"]' || format('["{0}"]', inputs.backend)) }}
+    steps: &upstream_steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Boot a fresh OpenBSD 8.0 guest. sync/copyback transfer workspace
+      # files between runner and guest; cache is disabled for clean package state.
+      - name: Boot the OpenBSD VM
+        uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
+        with:
+          release: "8.0"
+          arch: ${{ env.DIST_ARCH == 'arm64' && 'aarch64' || 'x86_64' }}
+          sync: scp
+          copyback: true
+          cpu: 3
+          mem: 8192
+          disable-cache: true
+      # upgrade-vm.ksh applies syspatch (stable) or sysupgrade -s (current)
+      # and schedules a reboot inside the disposable guest.
+      - name: Prepare the selected channel and reboot
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        shell: perl {0}
         run: |
-          # Expand PWD inside the guest.
-          # shellcheck disable=SC2016
-          echo 'exec timeout -k 30s 1200s sh scripts/test-packages.sh "$PWD"/out/*.tgz' > "$RUNNER_TEMP/lifecycle"
-          openbsd "$RUNNER_TEMP/lifecycle"
+          exec 'perl', 'scripts/run-in-guest.pl', 'upgrade', $ENV{CHANNEL}
+              or die "exec perl: $!";
+      # Poll until the rebooted guest matches the requested channel/kernel.
+      - name: Verify the guest after reboot
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/run-in-guest.pl', 'check', $ENV{CHANNEL}
+              or die "exec perl: $!";
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: toolchain-openbsd-${{ matrix.channel }}-${{ env.DIST_ARCH }}
+          path: toolchain
+      - name: Run isolated upstream suite
+        env:
+          ARCH: ${{ env.DIST_ARCH }}
+          CHANNEL: ${{ matrix.channel }}
+          BACKEND: ${{ matrix.backend }}
+          SUITE: ${{ matrix.suite }}
+        run: python3 .github/ci/report.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: report-${{ env.DIST_ARCH }}-${{ matrix.channel }}-${{ matrix.backend }}-${{ matrix.suite }}
+          path: ${{ runner.temp }}/reports
+          if-no-files-found: error
+
+  validate-amd64:
+    name: Validate amd64 reports
+    timeout-minutes: 15
+    needs: [prepare-toolchain, build, sign, test-signed, upstream]
+    if: success() && inputs.channel == 'both' && inputs.backend == 'both' && inputs.diagnostic_toolchain == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: report-amd64-*
+          path: reports
+      - run: python3 .github/ci/report.py amd64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validation-amd64
+          path: validation-amd64.json
+          if-no-files-found: error
+
+  prepare-toolchain-arm64:
+    name: arm64 Build private toolchain on OpenBSD ${{ matrix.channel }}
+    needs: validate-amd64
+    env:
+      DIST_ARCH: arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(inputs.channel == 'both' && '["stable","current"]' || format('["{0}"]', inputs.channel)) }}
+    steps: *prepare_toolchain_steps
+
+  build-arm64:
+    permissions:
+      contents: read
+      actions: read
+    name: arm64 Build on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
+    needs: prepare-toolchain-arm64
+    env:
+      DIST_ARCH: arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      # One job per channel and storage backend. Artifacts are uploaded with
+      # matching names so download-artifact creates one subdirectory per job.
+      matrix:
+        channel: ${{ fromJSON(inputs.channel == 'both' && '["stable","current"]' || format('["{0}"]', inputs.channel)) }}
+        backend: ${{ fromJSON(inputs.backend == 'both' && '["sqlite","postgresql"]' || format('["{0}"]', inputs.backend)) }}
+    steps: *build_steps
+
+  sign-arm64:
+    name: arm64 Sign on ${{ matrix.channel }} (${{ matrix.backend }})
+    needs: build-arm64
+    if: inputs.diagnostic_toolchain == '' && github.ref == 'refs/heads/main'
+    environment: package-signing
+    env:
+      DIST_ARCH: arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # One job per channel and storage backend. Artifacts are uploaded with
+      # matching names so download-artifact creates one subdirectory per job.
+      matrix:
+        channel: ${{ fromJSON(inputs.channel == 'both' && '["stable","current"]' || format('["{0}"]', inputs.channel)) }}
+        backend: ${{ fromJSON(inputs.backend == 'both' && '["sqlite","postgresql"]' || format('["{0}"]', inputs.backend)) }}
+    steps: *sign_steps
+
+  test-signed-arm64:
+    name: arm64 Test signed package on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
+    needs: sign-arm64
+    env:
+      DIST_ARCH: arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # One job per channel and storage backend. Artifacts are uploaded with
+      # matching names so download-artifact creates one subdirectory per job.
+      matrix:
+        channel: ${{ fromJSON(inputs.channel == 'both' && '["stable","current"]' || format('["{0}"]', inputs.channel)) }}
+        backend: ${{ fromJSON(inputs.backend == 'both' && '["sqlite","postgresql"]' || format('["{0}"]', inputs.backend)) }}
+    steps: *test_signed_steps
+
+  upstream-arm64:
+    name: arm64 Test ${{ matrix.suite }} on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
+    needs: prepare-toolchain-arm64
+    if: inputs.diagnostic_toolchain == ''
+    env:
+      DIST_ARCH: arm64
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      # One job per channel and storage backend. Artifacts are uploaded with
+      # matching names so download-artifact creates one subdirectory per job.
+      matrix:
+        suite: [openbsd, chat, mq]
+        channel: ${{ fromJSON(inputs.channel == 'both' && '["stable","current"]' || format('["{0}"]', inputs.channel)) }}
+        backend: ${{ fromJSON(inputs.backend == 'both' && '["sqlite","postgresql"]' || format('["{0}"]', inputs.backend)) }}
+    steps: *upstream_steps
+
+  validate-arm64:
+    name: Validate arm64 reports
+    timeout-minutes: 15
+    needs: [prepare-toolchain-arm64, build-arm64, sign-arm64, test-signed-arm64, upstream-arm64]
+    if: success() && inputs.channel == 'both' && inputs.backend == 'both' && inputs.diagnostic_toolchain == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: report-arm64-*
+          path: reports
+      - run: python3 .github/ci/report.py arm64
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: validation-arm64
+          path: validation-arm64.json
+          if-no-files-found: error
 
   publish:
     name: Verify and publish release assets
-    if: inputs.publish
-    needs: test-signed
+    if: success() && inputs.publish
+    needs: [validate-amd64, validate-arm64]
     runs-on: ubuntu-latest
     # Only this job can write: actions:read downloads the uploaded artifacts,
     # contents:write creates the release and uploads validated assets.
@@ -331,11 +543,16 @@ jobs:
       - name: Install signify
         run: sudo apt-get update -qq && sudo apt-get install -y signify-openbsd
       # Without a download name/path split, each pattern match is extracted to
-      # out/<artifact-name>/; publish.pl validates all four variant directories.
+      # out/<artifact-name>/; publish.pl validates all eight variant directories.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: simplex-openbsd-*
           path: out
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: validation-*
+          path: validation
+          merge-multiple: true
       # publish.pl validates checksums, archive allowlists/types/modes, metadata,
       # commit pins, plans, and cross-variant manifests before invoking gh.
       - name: Verify and publish release assets

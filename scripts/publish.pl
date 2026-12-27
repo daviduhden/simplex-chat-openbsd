@@ -263,7 +263,8 @@ sub inspect_archive {
 # Match every native payload file to the already verified runtime tree.
 # The two rc scripts alone are installed outside the local prefix.
 sub verify_package {
-    my ($path, $expected) = @_;
+    my ($path, $expected, $arch) = @_;
+    my $pkg_arch = $arch eq 'arm64' ? 'aarch64' : 'amd64';
     my %remaining = %$expected;
     my ($plist, $desc);
     my $next = Archive::Tar->iter($path, 1) or die "Cannot open $path\n";
@@ -284,7 +285,7 @@ sub verify_package {
     (my $name = basename($path)) =~ s/\.tgz$//;
     die "Invalid package metadata for $path\n"
       unless defined $plist && $desc && !keys %remaining
-      && $plist =~ /^\@name \Q$name\E$/m && $plist =~ /^\@arch amd64$/m
+      && $plist =~ /^\@name \Q$name\E$/m && $plist =~ /^\@arch $pkg_arch$/m
       && $plist =~ /^\@conflict simplex-openbsd-\*$/m
       && $plist !~ /^\@(?:exec|unexec|newuser|newgroup)\b/m;
 }
@@ -292,7 +293,7 @@ sub verify_package {
 # Keep the bundled documentation list in one place so runtime and source
 # archive allowlists stay synchronized with scripts/build.pl.
 my @documentation = qw(
-    simplex-openbsd-pkg.pub architecture.md audit.md chat-update.md mq-update.md bootstrap.md native-validation.md
+    simplex-openbsd-pkg.pub test-inventory.md architecture.md audit.md chat-update.md mq-update.md bootstrap.md native-validation.md
     openbsd-patches.md packaging.md privilege-separation.md release.md
     smp-server.ini.example file-server.ini.example reproducibility.md security.md services.md toolchain.md
 );
@@ -323,6 +324,7 @@ my %source = (
     'sources/toolchain.tsv'            => 'read',
     'sources/versions.tsv'             => 'read',
     'tests/run-tests.pl'                => 'read',
+    'sources/xftp-web.lock.json' => 'read',
     'sources/common.project'           => 'file',
     'sources/postgresql.tsv'           => 'read',
     'sources/chat.postgresql.packages' => 'file',
@@ -348,6 +350,7 @@ $source{"scripts/$_"} = 'file'
        build-ghc.sh build-cabal.sh build-toolchain.sh validate-toolchain.sh
        package-toolchain.sh restore-toolchain.sh check-static.sh
        check-manifests.pl run-native-tests.sh build-sbom.pl
+       preflight.sh build-tests.sh test-upstream.ksh test-chat-web.sh
        package-openbsd.sh sign-package.sh test-packages.sh test-chat.pl snapshot.pl);
 $source{"docs/$_"} = 'read' for @documentation;
 for my $profile (qw(chat mq)) {
@@ -412,7 +415,7 @@ my $key = 'simplex-openbsd-pkg.pub';
 my $public = read_all(open_file("$project/docs/$key"));
 my $fingerprint = 'a1d13b203c61bbbaefcd1d3831a10c93a4f72b5cc9b80183807aa982e0355a37';
 die "Unexpected package key\n" unless Digest::SHA::sha256_hex($public) eq $fingerprint;
-my ( @assets, %manifests, %inventories );
+my ( @assets, %manifests, %inventories, %packages );
 my $json = JSON::PP->new->canonical;
 sub select_targets {
     my ($key, @targets) = @_;
@@ -423,11 +426,15 @@ sub select_targets {
 }
 my @channels = select_targets('DIST_CHANNEL', qw(stable current));
 my @backends = select_targets('DIST_BACKEND', qw(sqlite postgresql));
-my @expected_dirs =
-  map {
-    my $channel = $_;
-    map { "simplex-openbsd-$channel-$_" } @backends
-  } @channels;
+my @arches = select_targets('DIST_ARCH', qw(amd64 arm64));
+die "Publication requires both architectures and the full matrix\n"
+  unless $verify_only || @arches * @channels * @backends == 8;
+my @expected_dirs;
+for my $arch (@arches) {
+    for my $channel (@channels) {
+        push @expected_dirs, map { "simplex-openbsd-$arch-$channel-$_" } @backends;
+    }
+}
 my %expected_dir = map { $_ => 1 } @expected_dirs;
 opendir my $out_handle, '.' or die "opendir out: $!\n";
 my @out_entries =
@@ -437,10 +444,11 @@ for my $entry (@out_entries) {
     die "Unexpected entry in out: $entry\n"
       unless $expected_dir{$entry} && -d $entry && !-l $entry;
 }
+for my $arch (@arches) {
 for my $channel (@channels) {
     for my $backend (@backends) {
-        my $label = "$channel/$backend";
-        my $dir   = "simplex-openbsd-$channel-$backend";
+        my $label = "$arch/$channel/$backend";
+        my $dir   = "simplex-openbsd-$arch-$channel-$backend";
         opendir my $directory, $dir or die "opendir $dir: $!\n";
         my @files = grep { $_ ne '.' && $_ ne '..' } readdir $directory;
         closedir $directory or die "closedir $dir: $!\n";
@@ -448,7 +456,7 @@ for my $channel (@channels) {
 
         # Each directory must contain exactly one variant-named checksum
         # manifest; its name also determines the two archive names.
-        my $manifest_pattern = qr{\Asimplex-\Q$package_version\E-openbsd-([0-9]+\.[0-9]+)-\Q$channel\E-amd64-\Q$backend\E\.sha256\z};
+        my $manifest_pattern = qr{\Asimplex-\Q$package_version\E-openbsd-([0-9]+\.[0-9]+)-\Q$channel\E-$arch-\Q$backend\E\.sha256\z};
         my @sums = grep { $_ =~ $manifest_pattern } @files;
         die "Expected one SHA-256 manifest for $label\n" unless @sums == 1;
         my ($sums)    = @sums;
@@ -748,7 +756,7 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
         my %metadata = map { $_ => 1 } split /\n/, $build_info;
         die "Build metadata disagrees with archive name: $name\n"
           unless $metadata{"OpenBSD: $release $channel"}
-          && $metadata{'Architecture: amd64'}
+          && $metadata{"Architecture: $arch"}
           && $metadata{"Package: $package_version"}
           && $metadata{"Chat version: $versions{chat}"}
           && $metadata{"MQ version: $versions{mq}"}
@@ -826,7 +834,7 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
           && $pg_manifest ne $manifests{postgresql};
         $manifests{postgresql} = $pg_manifest;
         (my $os = $release) =~ s/\.//;
-        my $pkg = "simplex-openbsd-$package_version-obsd$os-$channel-amd64-$backend.tgz";
+        my $pkg = "simplex-openbsd-$package_version-obsd$os-$channel-$arch-$backend.tgz";
         my $digest = Digest::SHA->new(256)->addfile(open_file("$dir/$pkg"))->hexdigest;
         die "Bad package checksum for $label\n"
           unless read_all(open_file("$dir/$pkg.sha256")) eq "SHA256 ($pkg) = $digest\n";
@@ -838,13 +846,15 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
             while (read($stream, my $buffer, 65536)) {}
             close $stream or die "Bad signature for $label\n";
         }
-        verify_package("$dir/$pkg", $payload{runtime_hashes});
+        $packages{"$arch/$channel/$backend"} = "$pkg $digest";
+        verify_package("$dir/$pkg", $payload{runtime_hashes}, $arch);
         $inventories{"$name.BUILDINFO"} = $build_info;
         $inventories{"$name.cdx.json"} = $runtime->{'share/simplex/sbom.cdx.json'};
         push @assets, map { "$dir/$_" } $pkg, "$pkg.sha256", $sums, @archives;
     }
 }
 
+}
 exit if $candidate;
 
 # Compute aggregate manifests after every package and archive passes.
@@ -854,6 +864,29 @@ sub write_asset {
     print {$fh} $content or die "$path: $!\n";
     close $fh or die "$path: $!\n";
     push @assets, $path;
+}
+unless ($verify_only) {
+    for my $arch (@arches) {
+        my $file = "validation-$arch.json";
+        my $data = read_all(open_file("$project/validation/$file"));
+        my $rows = $json->decode($data);
+        my %seen;
+        for my $r (@$rows) {
+            die "Invalid validation report for $arch\n"
+              unless $r->{arch} eq $arch && $r->{commit} eq $sha_at_dispatch
+              && $r->{run} eq $ENV{GITHUB_RUN_ID} && $r->{passed} > 0
+              && $r->{passed} == $r->{discovered} && $r->{passed} == $r->{executed}
+              && !(grep { !defined $r->{$_} || $r->{$_} != 0 } qw(missing skipped pending failed exit))
+              && $r->{channel} =~ /\A(stable|current)\z/
+              && $r->{backend} =~ /\A(sqlite|postgresql)\z/
+              && $r->{suite} =~ /\A(chat|mq|openbsd|lifecycle)\z/
+              && ($r->{suite} ne 'lifecycle' ||
+                  "$r->{package} $r->{sha256}" eq $packages{"$arch/$r->{channel}/$r->{backend}"})
+              && !$seen{join '/', @$r{qw(channel backend suite)}}++;
+        }
+        die "Incomplete report for $arch\n" unless keys(%seen) == 16;
+        write_asset($file, $data);
+    }
 }
 write_asset($key, $public);
 write_asset($_, $inventories{$_}) for sort keys %inventories;
@@ -868,9 +901,9 @@ for my $profile (qw(chat mq postgresql ghc cabal-install bootstrap)) {
 write_asset('SOURCES.tsv', $sources);
 my @packages = sort map { basename($_) } grep { /\.tgz\z/ } @assets;
 write_asset('PACKAGES', join('', map { "$_\n" } @packages));
-my $table = join '', map { my ($os,$ch,$be) = /-obsd(\d+)-(stable|current)-amd64-(\w+)\.tgz$/;
+my $table = join '', map { my ($os,$ch,$cpu,$be) = /-obsd(\d+)-(stable|current)-(amd64|arm64)-(\w+)\.tgz$/;
     $os =~ s/(\d)$/.$1/;
-    "| $os $ch | amd64 | $be | `$_` |\n" } @packages;
+    "| $os $ch | $cpu | $be | `$_` |\n" } @packages;
 my $notes = <<"NOTES";
 This independent project builds the SimpleX Chat terminal client, SMP and XFTP servers for OpenBSD outside the Ports tree. These packages are published by this project, independently of the SimpleX and OpenBSD developers.
 
@@ -903,7 +936,7 @@ pkg_info simplex-openbsd
 
 [Initialize private service directories and certificates](https://github.com/$repo/blob/$tag/docs/services.md) before enabling and starting smp_server and xftp_server with rcctl. Back up keys and databases before upgrading with `pkg_add -r ./PACKAGE.tgz`. Stop services before removing the installed package with `pkg_delete simplex-openbsd`. Keep your data backups separately.
 
-See [native tests](https://github.com/$repo/actions/runs/$ENV{GITHUB_RUN_ID}) for the installation, service and client checks. The XFTP worker remains experimental. No arm64 packages are included. Each runtime archive carries a CycloneDX inventory, plans and linkage reports. Corresponding source bundles include verified downloads and build inputs.
+See [native tests](https://github.com/$repo/actions/runs/$ENV{GITHUB_RUN_ID}) for the installation, service and client checks. The XFTP worker remains experimental. OpenBSD arm64 runs under QEMU emulation. See the validation JSON files for suite counts and kernels. Each runtime archive carries a CycloneDX inventory, plans and linkage reports. Corresponding source bundles include verified downloads and build inputs.
 NOTES
 write_asset('INSTALL.md', $notes);
 my %checks;
@@ -932,27 +965,30 @@ my $jobs = api("actions/runs/$ENV{GITHUB_RUN_ID}/jobs?per_page=100");
 my %passed = map { $_->{name} => $_ }
   grep { ($_->{conclusion} // '') eq 'success' && $_->{head_sha} eq $sha_at_dispatch }
   @{$jobs->{jobs}};
+for my $arch (@arches) {
+die "Missing architecture validation for $arch\n" unless $passed{"Validate $arch reports"};
 for my $channel (@channels) {
     die "Missing compiler validation for $channel\n"
       unless grep { $_->{name} eq 'Build and package private toolchain in OpenBSD'
                    && $_->{conclusion} eq 'success' }
-          @{$passed{"Build private toolchain on OpenBSD $channel"}{steps} // []};
+          @{$passed{"$arch Build private toolchain on OpenBSD $channel"}{steps} // []};
     for my $backend (@backends) {
         die "Missing package signing for $channel/$backend\n"
-          unless $passed{"Sign on $channel ($backend)"};
+          unless $passed{"$arch Sign on $channel ($backend)"};
         die "Missing native validation for $channel/$backend\n"
           unless grep { $_->{name} eq 'Test installation, services and loopback clients'
                        && $_->{conclusion} eq 'success' }
-              @{$passed{"Test signed package on OpenBSD $channel ($backend)"}{steps} // []};
+              @{$passed{"$arch Test signed package on OpenBSD $channel ($backend)"}{steps} // []};
     }
+}
 }
 my $releases = capture('gh','api','--paginate',"repos/$repo/releases",'--jq','.[].tag_name');
 die "Release already exists\n" if grep { $_ eq $tag } split /\n/, $releases;
 unless (($ENV{DIST_REBUILD} // '') eq 'true') {
     my ($previous) = grep { /^\d{4}-\d{2}-\d{2}(?:\.\d+)?$/ } split /\n/, $releases;
     if (defined $previous) {
-        my $changes = capture('git', 'diff', '--name-only', "refs/tags/$previous",
-            $sha_at_dispatch, '--', 'sources','scripts','patches','man','rc.d','.github/workflows',
+        my $changes = capture('git', '-C', $project, 'diff', '--name-only', "refs/tags/$previous",
+            $sha_at_dispatch, '--', 'sources','scripts','patches','man','rc.d','.github/workflows','.github/ci','.github/actions',
             ':(exclude)sources/versions.tsv');
         my $old = capture('git', 'show', "refs/tags/$previous:sources/versions.tsv");
         my $new = read_all(open_file("$project/sources/versions.tsv"));

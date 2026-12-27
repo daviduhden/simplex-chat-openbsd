@@ -19,8 +19,8 @@ backend=${2:-sqlite}
 case "$channel" in stable | current) ;; *) exit 2 ;; esac
 case "$backend" in sqlite | postgresql | all) ;; *) exit 2 ;; esac
 /bin/ksh scripts/check-vm.ksh "$channel"
-[ "$(machine)" = amd64 ] || {
-    print -u2 -- "Hosted build guest architecture must be amd64"
+[ "$(machine)" = "${DIST_ARCH:?}" ] || {
+    print -u2 -- "Unexpected build guest architecture"
     exit 1
 }
 

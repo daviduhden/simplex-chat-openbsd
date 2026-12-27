@@ -610,6 +610,13 @@ for my $backend (@backends) {
         remove_tree("$work/cabal-$profile-$backend");
     }
 
+    if ($ENV{DIST_RUN}) {
+        local $ENV{SIMPLEX_BIN_DIR} = "$runtime/bin";
+        local $ENV{TOOLCHAIN_WORKDIR} = "$work/smoke";
+        local $ENV{TOOLCHAIN_CACHE} = "$work/validation-cache";
+        run("sh", "$project/scripts/run-native-tests.sh");
+    }
+
     # Copy the three main project license files under the names expected by
     # the runtime allowlist in publish.pl.
     for my $license (

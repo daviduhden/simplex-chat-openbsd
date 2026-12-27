@@ -12,7 +12,11 @@ date names this distribution. A second release on the same day adds
 The current source reviews cover [Chat 7.2.0.1](docs/chat-update.md) and
 [SimpleXMQ 7.2.0.2](docs/mq-update.md). Chat independently pins the same
 MQ commit. Check the release assets for actual availability. Each release lists only the combinations that passed its native checks.
-Hosted targets are OpenBSD 8.0-stable and current on amd64. Both arm64 targets require an authorized native host.
+The first release covers OpenBSD 8.0-stable and current on amd64.
+The [test inventory](docs/test-inventory.md) describes the additional
+checks for future releases. The manual workflow requires the complete
+amd64 matrix before booting OpenBSD arm64 under QEMU. Both architectures
+must pass on one commit. No arm64 build has been verified yet.
 
 ## Choose a storage backend
 

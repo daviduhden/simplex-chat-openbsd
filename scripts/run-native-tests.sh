@@ -1,11 +1,8 @@
 #!/bin/sh
 set -eu
 
-# Optional native smoke checks for an installed private toolchain and, when
-# SIMPLEX_BIN_DIR is provided, for the built SimpleX executables. This script
-# is intentionally separate from the build jobs so operators can run extended
-# checks manually on a disposable OpenBSD guest without changing workflow
-# triggers or publication permissions.
+# Validate the private toolchain and, when SIMPLEX_BIN_DIR is set, all
+# three executables. Distribution builds require both checks.
 
 script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=scripts/toolchain-common.sh

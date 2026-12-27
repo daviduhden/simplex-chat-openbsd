@@ -355,7 +355,7 @@ sub run_command {
                           "$file publish job must declare only actions: read and contents: write";
                     }
                 }
-                elsif ($job eq 'build' && $file =~ /native-release\.yml$/) {
+                elsif ($job =~ /\Abuild(?:-arm64)?\z/ && $file =~ /native-release\.yml$/) {
                     my @actual = sort @job_perms;
                     unless (join(',', @actual) eq 'actions: read,contents: read') {
                         $read_only = 0;
@@ -810,7 +810,14 @@ sub run_command {
     like($signer, qr/--check-candidate.*secrets\.SIGNIFY_PACKAGE_KEY.*sign-package\.sh/s,
         'candidate validation precedes signing');
     is(scalar(() = $source =~ /secrets\.SIGNIFY_PACKAGE_KEY/g), 1, 'secret used once');
-    like($source, qr/^  publish:\n.*?needs: test-signed/ms, 'publication requires signed tests');
+    like($source, qr/^  prepare-toolchain-arm64:\n.*?needs: validate-amd64/ms,
+        'arm64 toolchain requires amd64 validation');
+    for my $arch (qw(amd64 arm64)) {
+        my $suffix = $arch eq 'amd64' ? '' : '-arm64';
+        like($source, qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$suffix, test-signed$suffix, upstream$suffix\]/ms,
+            "$arch requires all build and test jobs");
+    }
+    like($source, qr/^  publish:\n.*?needs: \[validate-amd64, validate-arm64\]/ms, 'publication requires both native validation gates');
 }
 
 {

@@ -5,11 +5,11 @@ set -eu
 # and verify the checksum manifest again before staging the package.
 [ "$(uname -s)" = OpenBSD ] && [ "$(id -u)" = 0 ] || exit 1
 home=/home/simplexbuild
-set -- "$PWD"/out/*-amd64-*.sha256
+set -- "$PWD"/out/*-"$(machine)"-*.sha256
 [ "$#" -eq 1 ] && [ -f "$1" ] && [ ! -L "$1" ] || exit 1
 variant=$(basename "$1" .sha256)
 case "$variant" in
-simplex-*-amd64-sqlite | simplex-*-amd64-postgresql) ;;
+simplex-*-"$(machine)"-sqlite | simplex-*-"$(machine)"-postgresql) ;;
 *) exit 1 ;;
 esac
 mkdir "$home/package-input"

@@ -46,6 +46,23 @@ Never run them on a deployed system. Compare results with
 `gh run view RUN_ID --log-failed` and the complete job logs. Commit fixes
 to main and dispatch again. Never mix revisions or infer arm64 results.
 
+## Architecture gates
+
+Full runs use both channels and both storage variants. The preflight
+verifies the source archives and applies the patches. Each architecture
+builds its own private compiler per channel and shares it only within
+the run. Each [upstream suite](test-inventory.md) runs in its own guest.
+The signed package lifecycle runs separately. The aggregation job
+requires 16 complete reports per architecture, with no pending or skipped
+mandatory cases. Inspect the JSON, JUnit and raw log artifacts on failure.
+A partial dispatch is for amd64 diagnosis only.
+
+The arm64 compiler jobs depend on the complete amd64 gate. Hosted
+arm64 uses OpenBSD inside QEMU on x86_64. This is CPU emulation.
+Treat hosted job timeouts as blockers. Never combine partial runs or
+replace the arm64 results with Linux tests. The release job requires
+both gates and publishes their validation summaries alongside the packages.
+
 ## Package signing
 
 Restrict the GitHub environment `package-signing` to the main branch.
