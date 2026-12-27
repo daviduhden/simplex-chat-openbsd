@@ -55,8 +55,9 @@ if (@ARGV == 1 && $ARGV[0] eq '--check-tag') {
     check_date() if $ENV{GITHUB_ACTIONS};
     exit;
 }
-my $verify_only = @ARGV == 1 && $ARGV[0] eq '--verify-only';
-die "Usage: $0 [--check-tag|--verify-only]\n" if @ARGV && !$verify_only;
+my $candidate = @ARGV == 1 && $ARGV[0] eq '--check-candidate';
+my $verify_only = $candidate || @ARGV == 1 && $ARGV[0] eq '--verify-only';
+die "Usage: $0 [--check-tag|--check-candidate|--verify-only]\n" if @ARGV && !$verify_only;
 check_date() unless $verify_only;
 my $repo            = $ENV{GITHUB_REPOSITORY} // die "Missing repository\n";
 my $sha_at_dispatch = $ENV{GITHUB_SHA}        // die "Missing dispatch SHA\n";
@@ -291,7 +292,7 @@ sub verify_package {
 # Keep the bundled documentation list in one place so runtime and source
 # archive allowlists stay synchronized with scripts/build.pl.
 my @documentation = qw(
-    architecture.md audit.md chat-update.md mq-update.md bootstrap.md native-validation.md
+    simplex-openbsd-pkg.pub architecture.md audit.md chat-update.md mq-update.md bootstrap.md native-validation.md
     openbsd-patches.md packaging.md privilege-separation.md release.md
     smp-server.ini.example file-server.ini.example reproducibility.md security.md services.md toolchain.md
 );
@@ -347,7 +348,7 @@ $source{"scripts/$_"} = 'file'
        build-ghc.sh build-cabal.sh build-toolchain.sh validate-toolchain.sh
        package-toolchain.sh restore-toolchain.sh check-static.sh
        check-manifests.pl run-native-tests.sh build-sbom.pl
-       package-openbsd.sh test-packages.sh test-chat.pl snapshot.pl);
+       package-openbsd.sh sign-package.sh test-packages.sh test-chat.pl snapshot.pl);
 $source{"docs/$_"} = 'read' for @documentation;
 for my $profile (qw(chat mq)) {
     $source{"sources/$profile.tsv"}               = 'read';
@@ -407,6 +408,10 @@ sub repo_static_files {
 # Validate the selected artifact directories produced by the build matrix:
 # one per channel and backend. Any missing or unrelated entry (including
 # symlinks) fails before per-variant checks.
+my $key = 'simplex-openbsd-pkg.pub';
+my $public = read_all(open_file("$project/docs/$key"));
+my $fingerprint = 'a1d13b203c61bbbaefcd1d3831a10c93a4f72b5cc9b80183807aa982e0355a37';
+die "Unexpected package key\n" unless Digest::SHA::sha256_hex($public) eq $fingerprint;
 my ( @assets, %manifests, %inventories );
 my $json = JSON::PP->new->canonical;
 sub select_targets {
@@ -825,12 +830,22 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
         my $digest = Digest::SHA->new(256)->addfile(open_file("$dir/$pkg"))->hexdigest;
         die "Bad package checksum for $label\n"
           unless read_all(open_file("$dir/$pkg.sha256")) eq "SHA256 ($pkg) = $digest\n";
+        die "Wrong bundled key for $label\n" unless $runtime->{"share/simplex/docs/$key"} eq $public;
+        unless ($candidate) {
+            my $tool = $^O eq 'openbsd' ? 'signify' : 'signify-openbsd';
+            open my $stream, '-|', $tool, '-Vz', '-p', "$project/docs/$key", '-x', "$dir/$pkg"
+              or die "Cannot start $tool: $!\n";
+            while (read($stream, my $buffer, 65536)) {}
+            close $stream or die "Bad signature for $label\n";
+        }
         verify_package("$dir/$pkg", $payload{runtime_hashes});
         $inventories{"$name.BUILDINFO"} = $build_info;
         $inventories{"$name.cdx.json"} = $runtime->{'share/simplex/sbom.cdx.json'};
         push @assets, map { "$dir/$_" } $pkg, "$pkg.sha256", $sums, @archives;
     }
 }
+
+exit if $candidate;
 
 # Compute aggregate manifests after every package and archive passes.
 sub write_asset {
@@ -840,6 +855,7 @@ sub write_asset {
     close $fh or die "$path: $!\n";
     push @assets, $path;
 }
+write_asset($key, $public);
 write_asset($_, $inventories{$_}) for sort keys %inventories;
 my %pins;
 my $sources = '';
@@ -856,14 +872,9 @@ my $table = join '', map { my ($os,$ch,$be) = /-obsd(\d+)-(stable|current)-amd64
     $os =~ s/(\d)$/.$1/;
     "| $os $ch | amd64 | $be | `$_` |\n" } @packages;
 my $notes = <<"NOTES";
-This independent project builds the SimpleX Chat terminal client, SMP and XFTP
-servers for OpenBSD outside the Ports tree. These packages are published
-by this project, independently of the SimpleX and OpenBSD developers.
+This independent project builds the SimpleX Chat terminal client, SMP and XFTP servers for OpenBSD outside the Ports tree. These packages are published by this project, independently of the SimpleX and OpenBSD developers.
 
-The date identifies our rolling distribution of master snapshots.
-Package version **$package_version** uses [Chat $versions{chat}](https://github.com/simplex-chat/simplex-chat/commit/$pins{chat})
-and [SimpleXMQ $versions{mq}](https://github.com/simplex-chat/simplexmq/commit/$pins{mq}),
-GHC $expected_ghc and cabal-install $expected_cabal.
+The date identifies our rolling distribution of master snapshots. Package version **$package_version** uses [Chat $versions{chat}](https://github.com/simplex-chat/simplex-chat/commit/$pins{chat}) and [SimpleXMQ $versions{mq}](https://github.com/simplex-chat/simplexmq/commit/$pins{mq}), GHC $expected_ghc and cabal-install $expected_cabal.
 
 | OpenBSD | CPU | Storage | Native package |
 | --- | --- | --- | --- |
@@ -873,27 +884,26 @@ PostgreSQL requires libpq, uses PostgreSQL for Chat and adds optional
 server database storage. Install one variant at a time. Compare the kernel
 and library reports before installing on current. Snapshot ABIs can change.
 
-Download SHA256, SHA512 and your package. These packages are **unsigned**.
-Verify the manifests through a trusted channel. Replace PACKAGE.tgz below.
+Download SHA256, SHA512, your **signify-signed** package and `$key`. Confirm the public key fingerprint independently. Installing the key trusts all packages it signs system-wide. See [installation and key trust](https://github.com/$repo/blob/$tag/docs/packaging.md). Replace PACKAGE.tgz below and stop on any error.
 
 ```sh
+set -e
 sha256 -C SHA256 PACKAGE.tgz
 sha512 -C SHA512 PACKAGE.tgz
-doas pkg_add -D unsigned ./PACKAGE.tgz
+test "\$(sha256 -q $key)" = $fingerprint
+signify -Vz -p $key -x PACKAGE.tgz >/dev/null
+if test -e /etc/signify/$key; then
+    cmp $key /etc/signify/$key
+else
+    doas install -o root -g wheel -m 644 $key /etc/signify/
+fi
+doas pkg_add ./PACKAGE.tgz
 pkg_info simplex-openbsd
 ```
 
-[Initialize private service directories and certificates](https://github.com/$repo/blob/$tag/docs/services.md)
-before enabling and starting smp_server and xftp_server with rcctl.
-Back up keys and databases before upgrading with `pkg_add -r -D unsigned ./PACKAGE.tgz`.
-Stop services before removing the installed package with `pkg_delete simplex-openbsd`.
-Keep your data backups separately.
+[Initialize private service directories and certificates](https://github.com/$repo/blob/$tag/docs/services.md) before enabling and starting smp_server and xftp_server with rcctl. Back up keys and databases before upgrading with `pkg_add -r ./PACKAGE.tgz`. Stop services before removing the installed package with `pkg_delete simplex-openbsd`. Keep your data backups separately.
 
-See [native tests](https://github.com/$repo/actions/runs/$ENV{GITHUB_RUN_ID}) for
-the installation, service and client checks. The XFTP worker remains experimental.
-No arm64 packages are included. Each runtime archive carries a CycloneDX
-inventory, plans and linkage reports. Corresponding source bundles include
-verified downloads and build inputs.
+See [native tests](https://github.com/$repo/actions/runs/$ENV{GITHUB_RUN_ID}) for the installation, service and client checks. The XFTP worker remains experimental. No arm64 packages are included. Each runtime archive carries a CycloneDX inventory, plans and linkage reports. Corresponding source bundles include verified downloads and build inputs.
 NOTES
 write_asset('INSTALL.md', $notes);
 my %checks;
@@ -928,10 +938,12 @@ for my $channel (@channels) {
                    && $_->{conclusion} eq 'success' }
           @{$passed{"Build private toolchain on OpenBSD $channel"}{steps} // []};
     for my $backend (@backends) {
+        die "Missing package signing for $channel/$backend\n"
+          unless $passed{"Sign on $channel ($backend)"};
         die "Missing native validation for $channel/$backend\n"
           unless grep { $_->{name} eq 'Test installation, services and loopback clients'
                        && $_->{conclusion} eq 'success' }
-              @{$passed{"Build on OpenBSD $channel ($backend)"}{steps} // []};
+              @{$passed{"Test signed package on OpenBSD $channel ($backend)"}{steps} // []};
     }
 }
 my $releases = capture('gh','api','--paginate',"repos/$repo/releases",'--jq','.[].tag_name');

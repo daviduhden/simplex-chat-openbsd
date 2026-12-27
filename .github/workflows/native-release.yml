@@ -201,24 +201,121 @@ jobs:
           echo 'exec /bin/ksh scripts/package-vm.ksh' > "$RUNNER_TEMP/package"
           openbsd "$RUNNER_TEMP/package"
       - name: Test installation, services and loopback clients
+        if: inputs.diagnostic_toolchain != ''
+        timeout-minutes: 25
+        run: |
+          # Expand PWD inside the guest.
+          # shellcheck disable=SC2016
+          echo 'exec timeout -k 30s 1200s sh scripts/test-packages.sh --diagnostic "$PWD"/out/*.tgz' > "$RUNNER_TEMP/lifecycle"
+          openbsd "$RUNNER_TEMP/lifecycle"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.diagnostic_toolchain == ''
+        with:
+          name: candidate-${{ matrix.channel }}-${{ matrix.backend }}
+          path: out/
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    name: Sign on ${{ matrix.channel }} (${{ matrix.backend }})
+    needs: build
+    if: inputs.diagnostic_toolchain == '' && github.ref == 'refs/heads/main'
+    environment: package-signing
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # One job per channel and storage backend. Artifacts are uploaded with
+      # matching names so download-artifact creates one subdirectory per job.
+      matrix:
+        channel: ${{ fromJSON(inputs.channel == 'both' && '["stable","current"]' || format('["{0}"]', inputs.channel)) }}
+        backend: ${{ fromJSON(inputs.backend == 'both' && '["sqlite","postgresql"]' || format('["{0}"]', inputs.backend)) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install signify
+        run: sudo apt-get update -qq && sudo apt-get install -y signify-openbsd
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: candidate-${{ matrix.channel }}-${{ matrix.backend }}
+          path: out/simplex-openbsd-${{ matrix.channel }}-${{ matrix.backend }}
+      - name: Validate the unsigned candidate
+        env:
+          DIST_CHANNEL: ${{ matrix.channel }}
+          DIST_BACKEND: ${{ matrix.backend }}
+        run: perl scripts/publish.pl --check-candidate
+      - name: Embed and verify the package signature
+        env:
+          SIGNIFY_PACKAGE_KEY: ${{ secrets.SIGNIFY_PACKAGE_KEY }}
+        run: sh scripts/sign-package.sh out/*/*.tgz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: simplex-openbsd-${{ matrix.channel }}-${{ matrix.backend }}
+          path: out/simplex-openbsd-${{ matrix.channel }}-${{ matrix.backend }}/
+          if-no-files-found: error
+
+  test-signed:
+    name: Test signed package on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
+    needs: sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # One job per channel and storage backend. Artifacts are uploaded with
+      # matching names so download-artifact creates one subdirectory per job.
+      matrix:
+        channel: ${{ fromJSON(inputs.channel == 'both' && '["stable","current"]' || format('["{0}"]', inputs.channel)) }}
+        backend: ${{ fromJSON(inputs.backend == 'both' && '["sqlite","postgresql"]' || format('["{0}"]', inputs.backend)) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Boot a fresh OpenBSD 8.0 amd64 guest. sync/copyback transfer workspace
+      # files between runner and guest; cache is disabled for clean package state.
+      - name: Boot the OpenBSD VM
+        uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 # v1.4.9
+        with:
+          release: "8.0"
+          arch: x86_64
+          sync: scp
+          copyback: true
+          cpu: 3
+          mem: 8192
+          disable-cache: true
+      # upgrade-vm.ksh applies syspatch (stable) or sysupgrade -s (current)
+      # and schedules a reboot inside the disposable guest.
+      - name: Prepare the selected channel and reboot
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/run-in-guest.pl', 'upgrade', $ENV{CHANNEL}
+              or die "exec perl: $!";
+      # Poll until the rebooted guest matches the requested channel/kernel.
+      - name: Verify the guest after reboot
+        env:
+          CHANNEL: ${{ matrix.channel }}
+        shell: perl {0}
+        run: |
+          exec 'perl', 'scripts/run-in-guest.pl', 'check', $ENV{CHANNEL}
+              or die "exec perl: $!";
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: simplex-openbsd-${{ matrix.channel }}-${{ matrix.backend }}
+          path: out
+      - name: Test installation, services and loopback clients
         timeout-minutes: 25
         run: |
           # Expand PWD inside the guest.
           # shellcheck disable=SC2016
           echo 'exec timeout -k 30s 1200s sh scripts/test-packages.sh "$PWD"/out/*.tgz' > "$RUNNER_TEMP/lifecycle"
           openbsd "$RUNNER_TEMP/lifecycle"
-      # Artifact name encodes channel and backend; download-artifact restores
-      # each as out/simplex-openbsd-<channel>-<backend>/ for publish.pl.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: simplex-openbsd-${{ matrix.channel }}-${{ matrix.backend }}
-          path: out/
-          if-no-files-found: error
 
   publish:
     name: Verify and publish release assets
     if: inputs.publish
-    needs: build
+    needs: test-signed
     runs-on: ubuntu-latest
     # Only this job can write: actions:read downloads the uploaded artifacts,
     # contents:write creates the release and uploads validated assets.
@@ -231,6 +328,8 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Install signify
+        run: sudo apt-get update -qq && sudo apt-get install -y signify-openbsd
       # Without a download name/path split, each pattern match is extracted to
       # out/<artifact-name>/; publish.pl validates all four variant directories.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

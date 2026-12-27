@@ -804,6 +804,13 @@ sub run_command {
         'native release workflow covers both OpenBSD channels' );
     like( $source, qr/backend:.*fromJSON\(inputs\.backend == 'both' && '\["sqlite","postgresql"\]'/,
         'native release workflow covers both storage backends' );
+    my ($signer) = $source =~ /^  sign:\n(.*?)^  test-signed:/ms;
+    like($signer, qr/environment: package-signing/, 'signing uses a dedicated environment');
+    unlike($signer, qr/openbsd-vm|github\.token/, 'signer has no VM or explicit GitHub token');
+    like($signer, qr/--check-candidate.*secrets\.SIGNIFY_PACKAGE_KEY.*sign-package\.sh/s,
+        'candidate validation precedes signing');
+    is(scalar(() = $source =~ /secrets\.SIGNIFY_PACKAGE_KEY/g), 1, 'secret used once');
+    like($source, qr/^  publish:\n.*?needs: test-signed/ms, 'publication requires signed tests');
 }
 
 {

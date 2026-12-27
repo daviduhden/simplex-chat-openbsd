@@ -3,6 +3,11 @@
 set -eu
 umask 077
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin:/usr/local/sbin
+diagnostic=0
+if [ "${1:-}" = --diagnostic ]; then
+    diagnostic=1
+    shift
+fi
 [ "$(uname -s)" = OpenBSD ] && [ "$(id -u)" = 0 ] && [ "$#" = 1 ] || exit 2
 case "$1" in
 /*/simplex-openbsd-*-sqlite.tgz) backend=sqlite ;;
@@ -45,8 +50,29 @@ perl -MOpenBSD::PackageName -e '
         older($1 > 1 ? $day . "p" . ($1 - 1) : $day, $version);
     }
 ' "$pkg" "$day"
-# For this unsigned local package, prevent remote dependency downloads.
-PKG_PATH="$(dirname "$1")" pkg_add -I -D unsigned "$1"
+unset TRUSTED_PKG_PATH
+if [ "$diagnostic" = 1 ]; then
+    # Compiler diagnostics never reach the signer or publication.
+    PKG_PATH="$(dirname "$1")" pkg_add -I -D unsigned "$1"
+else
+    key=docs/simplex-openbsd-pkg.pub
+    signify -Vz -p "$key" -x "$1" >/dev/null
+    (
+        case "$pkg" in
+        *-current-amd64-*) set -- -Dsnap -U ;;
+        *-stable-amd64-*) set -- ;;
+        *) exit 2 ;;
+        esac
+        set -- "$@" gmp libffi libiconv sqlcipher zstd
+        if [ "$backend" = postgresql ]; then
+            set -- "$@" postgresql-client postgresql-server postgresql-contrib
+        fi
+        pkg_add "$@"
+    )
+    useradd -m -s /bin/ksh -L pbuild simplexbuild
+    install -o root -g wheel -m 644 "$key" /etc/signify/
+    PKG_PATH="$(dirname "$1")" pkg_add -I "$1"
+fi
 pkg_info -e "$pkg"
 pkg_info -L "$pkg"
 for program in simplex-chat smp-server xftp-server; do
