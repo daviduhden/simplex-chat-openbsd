@@ -1,125 +1,85 @@
-# Contributing
+# Contributing to simplex-chat-openbsd
 
-All contributions are welcome, including those created or assisted by artificial intelligence (AI).
+Start with the [guide index](docs/README.md). Contributions may be
+written with or without AI assistance. No disclosure is required.
+Contributors are responsible for testing their work, reviewing the
+result and preserving the project's security and licensing obligations.
 
-**The use of AI is explicitly permitted**, without any requirement to disclose its use.
+For a vulnerability, follow the [private reporting policy](.github/SECURITY.md).
+Keep keys, invitations, credentials, personal messages and live database
+contents out of patches, public reports and logs.
 
-All changes must be appropriately tested and verified before submission, regardless of whether they were produced manually or with AI assistance.
+## Scope a change
 
-Contributors are responsible for ensuring that their changes work as intended and do not introduce regressions.
+Describe the problem, expected behavior, affected platforms and storage
+variants. Identify migration, recovery and security implications. Keep
+unrelated edits separate and use US English for prose, comments and
+diagnostics. Use portable Perl and sh, or OpenBSD ksh where the script
+requires it. Write manuals using [mdoc(7)](https://man.openbsd.org/mdoc.7).
 
-## Plan the change
+- Keep builds independent of Ports recipes. Preserve distinct Chat,
+  vendored MQ and standalone MQ inputs. Review full commits, archive
+  digests and numbered Hackage revisions before changing a patch.
+- Read the [patch conventions](docs/openbsd-patches.md) and
+  [build guide](docs/building.md). Replay both profiles with both
+  backends from clean trees. Reject offsets, fuzz and rejects.
+- Review the [security model](docs/security.md) and
+  [privilege matrix](docs/privilege-separation.md) for new file,
+  descriptor, network or process requirements. Explain any added access.
+- Keep repository workflows manual. Pin external actions to immutable
+  commits. Reserve write access for explicit release publication.
 
-Read [AGENTS.md](AGENTS.md), [README.md](README.md), and the relevant guides under [docs/](docs/):
+## Check the result
 
-- [docs/architecture.md](docs/architecture.md) describes the pipeline,
-  variants, trust boundaries, and platform matrix.
-- [docs/audit.md](docs/audit.md) summarizes the design decisions and
-  remaining native validation.
-- [docs/toolchain.md](docs/toolchain.md), [docs/bootstrap.md](docs/bootstrap.md),
-  and [docs/reproducibility.md](docs/reproducibility.md) describe the private
-  GHC and cabal-install build, pinned inputs, offline cache, and replay.
-- [docs/openbsd-patches.md](docs/openbsd-patches.md) describes how the GHC,
-  cabal-install, and SimpleX patch series are maintained.
-- [docs/services.md](docs/services.md) documents service setup, PostgreSQL
-  storage, migrations, backups, resource limits, and the OpenBSD pledge/unveil
-  policy.
-- [docs/privilege-separation.md](docs/privilege-separation.md) documents the
-  per-executable sandbox matrix, the pinned `haskell-openbsd` bindings, and
-  the experimental XFTP file-worker separation.
-- [docs/native-validation.md](docs/native-validation.md) is the disposable
-  OpenBSD validation runbook for amd64 and operator-provided arm64 hosts.
-- [docs/release.md](docs/release.md) is the version, refresh, workflow, and
-  publication checklist; [docs/packaging.md](docs/packaging.md) documents
-  artifact layout and experimental `pkg_create` packaging.
-- [docs/security.md](docs/security.md) documents the security policy,
-  advisory workflow, dependency handling, and GitHub security settings.
-
-## Report a security vulnerability
-
-Do not report security vulnerabilities in public issues, pull requests, or
-discussions. Use GitHub Private Vulnerability Reporting at
-https://github.com/daviduhden/simplex-chat-openbsd/security/advisories/new
-and follow [.github/SECURITY.md](.github/SECURITY.md). Keep credentials,
-invitations, private keys, live databases, and raw sensitive diagnostics out
-of commits, issues, pull requests, and CI logs.
-
-Keep this build independent of the OpenBSD Ports tree and package recipes.
-Preserve Chat's vendored SimpleXMQ pin independently of standalone SimpleXMQ,
-and apply Cabal metadata revisions before replaying patches. Keep every
-workflow manually triggered with `workflow_dispatch` only, pin actions to
-immutable commits, and keep write permissions limited to the explicit manual
-publication job.
-
-Describe the existing behavior, the intended result, and any compatibility,
-security, migration, or recovery implications. Keep unrelated changes
-separate.
-
-## Validate changes
-
-Run the static validation and its unit tests before committing:
+Run the following from the repository root. The first command only
+checks documentation. The full static check also runs script regression
+tests. Strict mode requires the external tools listed in
+[check-static.sh](scripts/check-static.sh).
 
 ```sh
-sh scripts/check-static.sh
-perl scripts/check-manifests.pl
-perl tests/run-tests.pl
-```
-
-When `shellcheck` and `actionlint` are available, also run:
-
-```sh
+perl scripts/check-docs.pl
 STRICT_TOOLS=1 sh scripts/check-static.sh
 ```
 
-On OpenBSD, also validate manuals with `mandoc -T lint -W warning man/*.1`.
+The offline documentation checker covers relative links, heading anchors,
+tables, code fences, the guide index, selected versions and the package
+documentation list. Review the option lists in [check-docs.pl](scripts/check-docs.pl)
+against the pinned parsers when command interfaces change. Check manual
+syntax with `mandoc -Tlint -W warning man/*.1`. Review external links and
+command behavior separately.
 
-The static checks cover shell and Perl syntax, manifest consistency, script
-regressions, and workflow properties. Keep new scripts and workflows covered
-by these checks.
-
-For source manifest or patch changes, update the pinned digests and commit IDs
-in `sources/*.tsv` and replay every affected profile against fresh trees. Do
-not commit patch offsets or fuzz; replay must complete with zero fuzz and zero
-offset for both SQLite and PostgreSQL profiles:
+For source or patch changes, populate a digest-addressed cache first.
+Set `cache` to its absolute path. This example creates fresh destinations
+and replays the application patches without network access.
 
 ```sh
-work=$(mktemp -d)
-trap 'rm -rf -- "$work"' EXIT
-SOURCE_OFFLINE=1 perl scripts/prepare-sources.pl chat "$work/chat" /path/to/cache sqlite
-SOURCE_OFFLINE=1 perl scripts/prepare-sources.pl mq "$work/mq" /path/to/cache sqlite
-SOURCE_OFFLINE=1 perl scripts/prepare-sources.pl chat "$work/chat-pg" /path/to/cache postgresql
-SOURCE_OFFLINE=1 perl scripts/prepare-sources.pl mq "$work/mq-pg" /path/to/cache postgresql
+(
+    set -eu
+    : "${cache:?Set cache to the source cache directory}"
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    for backend in sqlite postgresql; do
+        for profile in chat mq; do
+            SOURCE_OFFLINE=1 perl scripts/prepare-sources.pl \
+                "$profile" "$work/$profile-$backend" "$cache" "$backend"
+        done
+    done
+)
 ```
 
-The cache contains files named by their SHA-256 digest. A normal SimpleX
-build with `SIMPLEX_OFFLINE=1` also requires `SIMPLEX_CABAL_CACHE` to point at a
-prepopulated Cabal directory containing the index and package/store cache and
-`SIMPLEX_SOURCE_CACHE` to point at the digest-addressed source archive cache.
+For compiler changes, replay the [bootstrap inputs](docs/bootstrap.md)
+and [toolchain](docs/toolchain.md) independently. For functional changes,
+extend the [test inventory](docs/test-inventory.md) and use
+[disposable OpenBSD systems](docs/native-validation.md). Record the
+commit, commands, platforms, results and remaining gaps. Never treat a
+syntax check or a previous release as validation of new binaries.
 
-For toolchain changes, replay the pinned toolchain sources and bootstrap plan
-with `SOURCE_OFFLINE=1 perl scripts/prepare-toolchain.pl` as described in
-[README.md](README.md). Use a fresh destination directory and a cache whose
-entries are addressed by their SHA-256 digest.
+## Prepare a review
 
-Run native builds, toolchain smoke tests, guest workflows, and release checks
-only when those stages are required and authorized. Report native builds,
-smoke tests, and release publication only when those stages actually ran;
-state clearly which checks were static-only and which native validation
-remains pending. Do not add automatic workflow triggers. Keep test identities
-disposable, relays private, and credentials, invitations, live databases, and
-raw upstream diagnostics out of review material.
-
-## Documentation and artifacts
-
-Write documentation, comments, and user-facing output in US English. Update
-the manuals and guides when changing commands, options, storage backends,
-services, or sandbox paths, and keep the PostgreSQL and SQLite behavior
-documented separately where they differ.
-
-Preserve upstream notices and the root BSD-3-Clause `LICENSE` in artifacts,
-and review the license obligations for vendored libraries and resolved Cabal
-dependencies before redistributing artifacts. Update the artifact allowlists
-and documentation when adding scripts, documentation, or runtime files. Do not
-commit generated files, build outputs, caches, temporary logs, secrets,
-private keys, credentials, database dumps, or other unrelated artifacts.
-Review `git status` and the staged diff before committing.
+Update guides, manual pages and examples affected by the change. Check
+the documentation and artifact lists in [publish.pl](scripts/publish.pl).
+Keep the root [license](LICENSE) and upstream notices in both bundles.
+Review the obligations for vendored C libraries and linked Haskell
+packages against the actual Cabal plans. Exclude generated outputs,
+temporary logs, caches and secrets. Review the diff before submission.
+See the [release process](docs/release.md) for distribution criteria.

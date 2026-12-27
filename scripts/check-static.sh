@@ -83,6 +83,7 @@ else
     [ "$STRICT_TOOLS" -eq 0 ] || missing=1
 fi
 
+perl scripts/check-docs.pl
 perl scripts/check-manifests.pl
 perl tests/run-tests.pl
 

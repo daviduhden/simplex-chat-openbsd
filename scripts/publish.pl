@@ -366,7 +366,7 @@ $source{"scripts/$_"} = 'file'
   toolchain-vm.ksh toolchain-common.sh bootstrap-toolchain.sh
   build-ghc.sh build-cabal.sh build-toolchain.sh validate-toolchain.sh
   package-toolchain.sh restore-toolchain.sh check-static.sh
-  check-manifests.pl run-native-tests.sh build-sbom.pl
+  check-docs.pl check-manifests.pl run-native-tests.sh build-sbom.pl
   preflight.sh build-tests.sh test-upstream.ksh test-chat-web.sh
   package-openbsd.sh sign-package.sh test-packages.sh test-chat.pl snapshot.pl);
 $source{"docs/$_"} = 'read' for @documentation;
