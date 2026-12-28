@@ -1,6 +1,6 @@
-Check contact readiness without a settling sleep. Check the ended-call
-status, history, direction and duration against measured elapsed time,
-instead of assuming that the complete call always takes zero seconds.
+Check contact readiness without a settling sleep. Poll for the ended-call
+status, then check history, direction and duration against measured elapsed
+time instead of assuming that the complete call always takes zero seconds.
 
 Exercise cancellation through ordinary, priority and batched store
 calls.
@@ -153,7 +153,7 @@ Index: tests/ChatTests/Direct.hs
      threadDelay 100000
      bob #$> ("/_get chat @2 count=100", callChat, chatFeatures <> [(0, "incoming call: in progress")])
      -- either party can restart ICE of a connected call
-@@ -1637,18 +1664,43 @@ testNegotiateCall =
+@@ -1637,18 +1664,46 @@ testNegotiateCall =
      alice <## "ok"
      bob <## "call extra info from alice"
      -- either party can end the call
@@ -173,28 +173,31 @@ Index: tests/ChatTests/Direct.hs
        _ -> s
 
 +    checkEndedCall :: TestCC -> Int -> String -> (UTCTime, UTCTime) -> UTCTime -> IO ()
-+    checkEndedCall cc direction label (connectedBefore, connectedAfter) endRequested = do
-+      cc ##> "/_get chat @2 count=100"
-+      items <- chat <$> getTermLine cc
-+      observedAt <- getCurrentTime
-+      take (length chatFeatures) items `shouldBe` chatFeatures
-+      case drop (length chatFeatures) items of
-+        [(dir, call)] -> do
-+          dir `shouldBe` direction
-+          case stripPrefix (label <> " call: ended (") call of
-+            Just duration -> case reads duration of
-+              [(minutes, ':' : rest)] -> case reads rest of
-+                [(seconds, ")")] -> do
-+                  minutes `shouldSatisfy` (>= (0 :: Int))
-+                  seconds `shouldSatisfy` (\n -> n >= 0 && n < (60 :: Int))
-+                  let elapsed = 60 * minutes + seconds
-+                      lower = max 0 $ floor $ diffUTCTime endRequested connectedAfter
-+                      upper = ceiling $ diffUTCTime observedAt connectedBefore
-+                  elapsed `shouldSatisfy` (\n -> n >= lower && n <= upper)
-+                _ -> expectationFailure $ "invalid call seconds: " <> duration
-+              _ -> expectationFailure $ "invalid call duration: " <> duration
-+            _ -> expectationFailure $ "call has not ended: " <> call
-+        _ -> expectationFailure $ "unexpected call history: " <> show items
++    checkEndedCall cc direction label (connectedBefore, connectedAfter) endRequested =
++      go (200 :: Int)
++      where
++        go 0 = expectationFailure $ label <> " call did not end"
++        go n = do
++          cc ##> "/_get chat @2 count=100"
++          items <- chat <$> getTermLine cc
++          observedAt <- getCurrentTime
++          case drop (length chatFeatures) items of
++            [(dir, call)]
++              | dir == direction
++              , Just duration <- stripPrefix (label <> " call: ended (") call -> do
++                  take (length chatFeatures) items `shouldBe` chatFeatures
++                  case reads duration of
++                    [(minutes, ':' : rest)] -> case reads rest of
++                      [(seconds, ")")] -> do
++                        minutes `shouldSatisfy` (>= (0 :: Int))
++                        seconds `shouldSatisfy` (\value -> value >= 0 && value < (60 :: Int))
++                        let elapsed = 60 * minutes + seconds
++                            lower = max 0 $ floor $ diffUTCTime endRequested connectedAfter
++                            upper = ceiling $ diffUTCTime observedAt connectedBefore
++                        elapsed `shouldSatisfy` (\value -> value >= lower && value <= upper)
++                      _ -> expectationFailure $ "invalid call seconds: " <> duration
++                    _ -> expectationFailure $ "invalid call duration: " <> duration
++            _ -> threadDelay 100000 >> go (n - 1)
 +
  testCfgCallV1 :: ChatConfig
  testCfgCallV1 = testCfg {callVRange = callInitialVRange}
