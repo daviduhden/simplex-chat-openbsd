@@ -3,6 +3,7 @@
 -- file to produce each prepared tree's isolated cabal.project.local.
 tests: False
 benchmarks: False
+index-state: 2026-11-28T00:00:00Z
 
 -- Use the OpenBSD system zstd library instead of the package's built-in copy.
 package zstd

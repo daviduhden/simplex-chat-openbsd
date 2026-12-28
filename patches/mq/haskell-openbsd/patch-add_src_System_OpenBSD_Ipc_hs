@@ -1,10 +1,15 @@
 Add the Haskell wrapper for bounded IPC messages, descriptor passing,
-unlinkat-based relative removal, and native per-child spawn.
+unlinkat-based relative removal and native per-process spawn.
+
+Mask descriptor ownership across asynchronous exceptions, validate
+negative descriptors and promise sets, pass an explicit environment and
+document the fd 3 inheritance contract.
+
 
 Index: src/System/OpenBSD/Ipc.hs
 --- /dev/null
 +++ src/System/OpenBSD/Ipc.hs
-@@ -0,0 +1,240 @@
+@@ -0,0 +1,297 @@
 +{-# LANGUAGE CPP #-}
 +
 +{- |
@@ -21,21 +26,27 @@ Index: src/System/OpenBSD/Ipc.hs
 +caller-defined 8-bit kind, a flags byte (bit 0 means one descriptor
 +is attached), a reserved zero byte, and a big-endian unsigned 32-bit
 +payload length.  Payloads are limited to 'maxIpcPayload' bytes.  The
-+receiver rejects unknown versions, flags, kinds, truncated frames,
-+unexpected or multiple descriptors, and payloads over the limit.  It
-+closes any descriptor it rejects and returns every accepted descriptor
-+with @FD_CLOEXEC@ set.
++receiver rejects malformed headers, truncated frames, unexpected or
++multiple descriptors, late ancillary data, and payloads over the
++limit.  Protocol callers must validate the meaning of each kind and
++its payload.  It closes any descriptor it rejects and returns every
++accepted descriptor with @FD_CLOEXEC@ set.
 +
 +The sender retains ownership of a descriptor passed to 'sendIpcMessage'
 +after the call returns; the descriptor is duplicated into the receiver.
 +The receiver owns the descriptor returned in 'IpcMessage' and must
-+close it.  Blocking calls use bounded socket timeouts when configured
-+with 'setSocketTimeouts'; framing state is not preserved after an IPC
++close it.  A configured socket timeout bounds the complete frame, not
++just one system call.  Framing state is not preserved after an IPC
 +error, so callers must close the connection and treat it as failed.
++
++All descriptors returned by 'recvIpcMessage' are delivered with
++asynchronous exceptions masked until Haskell has either returned the
++frame or closed the descriptor on an error.
 +-}
 +module System.OpenBSD.Ipc
 +    ( IpcMessage (..),
 +      maxIpcPayload,
++      maxIpcFd,
 +      createSocketPair,
 +      setCloseOnExec,
 +      setSocketTimeouts,
@@ -43,11 +54,12 @@ Index: src/System/OpenBSD/Ipc.hs
 +      recvIpcMessage,
 +      unlinkAt,
 +      spawnPledged,
++      spawnPledgedWithEnv,
 +    )
 +where
 +
-+import Control.Exception (bracket, onException)
-+import Control.Monad (when)
++import Control.Exception (bracket, mask, onException, uninterruptibleMask_)
++import Control.Monad (void, when)
 +import Data.ByteString (ByteString)
 +import Data.ByteString qualified as BS
 +import Data.Word (Word8)
@@ -59,7 +71,9 @@ Index: src/System/OpenBSD/Ipc.hs
 +import Foreign.Marshal.Utils (withMany)
 +import Foreign.Ptr (Ptr, castPtr, nullPtr)
 +import Foreign.Storable (peek, poke)
-+import System.OpenBSD.Pledge (Promise, promiseName)
++import System.Environment (getEnvironment)
++import System.IO.Error (tryIOError)
++import System.OpenBSD.Pledge (Promise (..), promiseName)
 +import System.Posix.IO (closeFd)
 +import System.Posix.Types (Fd (..), ProcessID)
 +
@@ -70,6 +84,9 @@ Index: src/System/OpenBSD/Ipc.hs
 +{- | A validated IPC frame.  The final field is a received or sent
 +descriptor when present.  The sender of a message always retains
 +ownership of the descriptor; the receiver owns any returned descriptor.
++The generic framing layer does not assign meaning to the 8-bit kind;
++the protocol using this module must validate it together with the
++payload header.
 +-}
 +data IpcMessage = IpcMessage Word8 ByteString (Maybe Fd)
 +    deriving (Eq, Show)
@@ -77,6 +94,10 @@ Index: src/System/OpenBSD/Ipc.hs
 +-- | Maximum frame payload accepted by the wire format.
 +maxIpcPayload :: Int
 +maxIpcPayload = 65536
++
++-- | Maximum accepted inherited descriptor number for 'spawnPledged'.
++maxIpcFd :: Int
++maxIpcFd = 1048576
 +
 +foreign import ccall safe "hs_ipc_socketpair"
 +    c_socketPair :: Ptr CInt -> IO CInt
@@ -96,8 +117,8 @@ Index: src/System/OpenBSD/Ipc.hs
 +foreign import ccall unsafe "hs_ipc_unlink_at"
 +    c_unlinkAt :: CInt -> CString -> IO CInt
 +
-+foreign import ccall unsafe "hs_ipc_spawn_pledged"
-+    c_spawnPledged :: CString -> Ptr CString -> CString -> CInt -> IO CInt
++foreign import ccall safe "hs_ipc_spawn_pledged"
++    c_spawnPledged :: CString -> Ptr CString -> Ptr CString -> CString -> CInt -> IO CInt
 +
 +{- | Create a connected @AF_UNIX@ @SOCK_STREAM@ socket pair.  Both
 +descriptors are returned with @FD_CLOEXEC@ set; sends use
@@ -119,10 +140,10 @@ Index: src/System/OpenBSD/Ipc.hs
 +        c_setCloseOnExec fd (if enabled then 1 else 0)
 +
 +{- | Set socket receive and send timeouts in milliseconds.  A zero
-+argument leaves that direction unchanged; this helper only installs
-+positive timeouts.  The timeout is enforced by the kernel and does not
-+alter framing state on a short read, but callers must still treat an
-+@EAGAIN@/@EWOULDBLOCK@ timeout as a failed connection.
++argument leaves that direction unchanged.  A positive timeout bounds
++the complete frame deadline; individual partial reads and writes share
++the same deadline.  Callers must still treat an @EAGAIN@ timeout as a
++failed connection.
 +-}
 +setSocketTimeouts :: Fd -> Int -> Int -> IO ()
 +setSocketTimeouts (Fd fd) recvMs sendMs
@@ -141,6 +162,10 @@ Index: src/System/OpenBSD/Ipc.hs
 +sendIpcMessage (Fd sock) (IpcMessage kind payload maybeFd) = do
 +    when (BS.length payload > maxIpcPayload) $
 +        ioError (userError "sendIpcMessage: payload exceeds maxIpcPayload")
++    case maybeFd of
++        Just (Fd fd) | fd < 0 ->
++            ioError (userError "sendIpcMessage: negative descriptor")
++        _ -> pure ()
 +    let fdArg = maybe (-1) (\(Fd fd) -> fd) maybeFd
 +    BS.useAsCStringLen payload $ \(ptr, len) ->
 +        throwErrnoIfMinus1_ "sendIpcMessage" $
@@ -154,10 +179,10 @@ Index: src/System/OpenBSD/Ipc.hs
 +{- | Receive one bounded frame.  The returned descriptor, if any, is
 +owned by the caller and already has @FD_CLOEXEC@ set.  All protocol
 +violations fail closed and close any descriptor received with the
-+malformed frame.
++malformed frame.  Any later chunk carrying ancillary data is rejected.
 +-}
 +recvIpcMessage :: Fd -> IO IpcMessage
-+recvIpcMessage (Fd sock) =
++recvIpcMessage (Fd sock) = mask $ \restore ->
 +    alloca $ \kindPtr ->
 +        alloca $ \lenPtr ->
 +            alloca $ \fdPtr -> do
@@ -165,34 +190,34 @@ Index: src/System/OpenBSD/Ipc.hs
 +                poke lenPtr 0
 +                poke fdPtr (-1)
 +                bracket (mallocBytes maxIpcPayload) free $ \buffer -> do
-+                    rc <- c_recvFrame
-+                        sock
-+                        kindPtr
-+                        buffer
-+                        (fromIntegral maxIpcPayload)
-+                        lenPtr
-+                        fdPtr
-+                    if rc /= 0
-+                        then throwErrno "recvIpcMessage"
-+                        else do
-+                            rawKind <- peek kindPtr
-+                            rawLen <- peek lenPtr
-+                            rawFd <- peek fdPtr
-+                            let maybeFd =
-+                                    if rawFd < 0
-+                                        then Nothing
-+                                        else Just (Fd rawFd)
-+                            when (rawLen > fromIntegral maxIpcPayload) $ do
-+                                maybe (pure ()) closeFd maybeFd
-+                                ioError (userError "recvIpcMessage: invalid frame length")
-+                            payload <-
-+                                BS.packCStringLen (castPtr buffer, fromIntegral rawLen)
-+                                    `onException` maybe (pure ()) closeFd maybeFd
-+                            pure $
-+                                IpcMessage
-+                                    (fromIntegral rawKind)
-+                                    payload
-+                                    maybeFd
++                    (rawKind, rawLen, rawFd) <- uninterruptibleMask_ $ do
++                        rc <- c_recvFrame
++                            sock
++                            kindPtr
++                            buffer
++                            (fromIntegral maxIpcPayload)
++                            lenPtr
++                            fdPtr
++                        if rc /= 0
++                            then throwErrno "recvIpcMessage"
++                            else (,,) <$> peek kindPtr <*> peek lenPtr <*> peek fdPtr
++                    let maybeFd =
++                            if rawFd < 0
++                                then Nothing
++                                else Just (Fd rawFd)
++                    when (rawLen > fromIntegral maxIpcPayload) $ do
++                        closeMaybeFd maybeFd
++                        ioError (userError "recvIpcMessage: invalid frame length")
++                    payload <-
++                        restore (BS.packCStringLen (castPtr buffer, fromIntegral rawLen))
++                            `onException` closeMaybeFd maybeFd
++                    pure $
++                        IpcMessage
++                            (fromIntegral rawKind)
++                            payload
++                            maybeFd
++  where
++    closeMaybeFd = maybe (pure ()) (void . tryIOError . closeFd)
 +
 +{- | Remove one entry name relative to an already opened directory
 +descriptor without following a final symbolic link.  The name must be a
@@ -214,34 +239,71 @@ Index: src/System/OpenBSD/Ipc.hs
 +        throwErrnoIfMinus1_ "unlinkAt" (c_unlinkAt dirfd cName)
 +
 +{- | Spawn a fresh executable with per-child exec promises from a native
-+fork/exec helper.  The child closes every descriptor except standard
-+input, output, error, and @keep_fd@ before applying @exec_promises@
-+with @pledge(NULL, ...)@ and calling @execve@.  The Haskell caller never
-+runs code in the child, so this is usable from a threaded runtime; the
-+child clears @FD_CLOEXEC@ on @keep_fd@, and the parent must close its
-+copy afterwards.  The child exits with status 126 if the
-+pledge call fails or 127 if @execve@ fails; callers normally detect
-+failure through an IPC handshake.  Returns the child PID for reaping.
++fork/exec helper and a clean GHC runtime boundary.  The child blocks all
++signals before forking, keeps only standard input, output and error,
++installs @keep_fd@ as file descriptor 3, closes all other descriptors,
++clears @FD_CLOEXEC@ on fd 3, resets signal dispositions, applies
++@exec_promises@ with @pledge(NULL, ...)@ and unblocks signals immediately
++before @execve@.  The child never runs Haskell code, so it does not use
++copied RTS threads, heap, locks or event-manager state.  The parent
++restores its signal mask after the fork.
++
++The helper uses a close-on-exec error pipe so setup, pledge and exec
++failures are reported synchronously to the caller and the failed child is
++reaped.  The caller must close @keep_fd@ in the parent after success and
++must pass argument @\"3\"@ to the new image when it expects the inherited
++IPC descriptor.  The child inherits the standard streams so diagnostics
++can reach stderr; it receives only the explicit environment list.
 +-}
 +spawnPledged :: [Promise] -> FilePath -> [String] -> Fd -> IO ProcessID
-+spawnPledged promises executable arguments (Fd keepFd) = do
++spawnPledged promises executable arguments keepFd = do
++    environment <- getEnvironment
++    spawnPledgedWithEnv promises executable arguments environment keepFd
++
++-- | Like 'spawnPledged' with an explicit environment snapshot.  This
++-- avoids mutating or copying global @environ@ across the native fork.
++spawnPledgedWithEnv ::
++    [Promise] ->
++    FilePath ->
++    [String] ->
++    [(String, String)] ->
++    Fd ->
++    IO ProcessID
++spawnPledgedWithEnv promises executable arguments environment (Fd keepFd) = do
++    when (null promises) $
++        ioError (userError "spawnPledged: at least one exec promise is required")
++#if !defined(OPENBSD_80)
++    when (Exec `elem` promises || Error `elem` promises) $
++        ioError (userError "spawnPledged: exec and error promises are not allowed")
++#endif
 +    when (null executable || length executable > 4096) $
 +        ioError (userError "spawnPledged: invalid executable path")
 +    when ('\0' `elem` executable) $
 +        ioError (userError "spawnPledged: NUL in executable path")
 +    when (length arguments > 64 || any invalidArgument arguments) $
 +        ioError (userError "spawnPledged: invalid argument list")
-+    when (keepFd < 3) $
-+        ioError (userError "spawnPledged: descriptor must be at least 3")
++    when (keepFd < 3 || keepFd > fromIntegral maxIpcFd) $
++        ioError (userError "spawnPledged: descriptor is outside the supported range")
++    when (length environment > 256 || any invalidVariable environment) $
++        ioError (userError "spawnPledged: invalid environment list")
 +    let promiseText = unwords (map promiseName promises)
++        environmentText = [name <> "=" <> value | (name, value) <- environment]
 +    withCString executable $ \cExecutable ->
 +        withCString promiseText $ \cPromises ->
 +            withMany withCString (executable : arguments) $ \cArguments ->
-+                withArray0 nullPtr cArguments $ \argv ->
-+                    do
-+                        pid <- throwErrnoIfMinus1 "spawnPledged" $
-+                            c_spawnPledged cExecutable argv cPromises keepFd
-+                        pure (fromIntegral pid)
++                withMany withCString environmentText $ \cEnvironment ->
++                    withArray0 nullPtr cArguments $ \argv ->
++                        withArray0 nullPtr cEnvironment $ \envp -> do
++                            pid <- throwErrnoIfMinus1 "spawnPledged" $
++                                c_spawnPledged cExecutable argv envp cPromises keepFd
++                            pure (fromIntegral pid)
 +  where
 +    invalidArgument argument =
 +        null argument || length argument > 4096 || '\0' `elem` argument
++    invalidVariable (name, value) =
++        null name
++            || length name > 4096
++            || length value > 4096
++            || '=' `elem` name
++            || '\0' `elem` name
++            || '\0' `elem` value

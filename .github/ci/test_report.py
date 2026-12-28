@@ -57,6 +57,15 @@ class Reports(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate(result, identity)
 
+    def test_openbsd_minimum_includes_ipc_tests(self):
+        identity = dict(suite="openbsd", commit="a" * 40, channel="stable", arch="amd64", run="7")
+        result = dict(identity, executed=81, passed=81, discovered=81, seconds=4,
+                      pending=0, failed=0, skipped=0, missing=0, exit=0,
+                      kernel=f"OpenBSD {report_module.STABLE_RELEASE} GENERIC", sandbox=sandbox("openbsd"))
+        validate(result, identity)
+        with self.assertRaises(ValueError):
+            validate(dict(result, discovered=80, executed=80, passed=80), identity)
+
     def test_capture_survives_vm_sync(self):
         # vmactions copies the host work tree into the guest and back. A log
         # created under RUNNER_TEMP before the guest command runs would be

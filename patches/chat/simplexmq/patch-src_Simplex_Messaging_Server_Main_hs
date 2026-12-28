@@ -1,13 +1,13 @@
-Apply the OpenBSD pledge and unveil policy to the server start path.
-Create missing state and static directories before resolving the path
-list so unveil records them as directories. Reveal the resolver and time
-zone files read-only. Add PostgreSQL database sandbox paths and promises
-when either queue or message storage uses the database backend.
+Apply the OpenBSD pledge and unveil policy to the SMP server start path.
+Create missing state and static directories before resolving the path list.
+Reveal only the exact configuration and credential files rather than the
+whole configuration directory, and keep path rules fail-closed against
+writable overlap.
 
 Index: src/Simplex/Messaging/Server/Main.hs
 --- src/Simplex/Messaging/Server/Main.hs.orig
 +++ src/Simplex/Messaging/Server/Main.hs
-@@ -83,6 +83,7 @@ import Simplex.Messaging.Transport.HTTP2
+@@ -83,6 +83,7 @@
  import Simplex.Messaging.Transport.Server (ServerCredentials (..), defaultCredentialCheckInterval, mkTransportServerConfig)
  import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8)
  import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist)
@@ -15,7 +15,7 @@ Index: src/Simplex/Messaging/Server/Main.hs
  import System.Exit (exitFailure)
  import System.FilePath (combine)
  import System.IO (BufferMode (..), hSetBuffering, stderr, stdout)
-@@ -127,7 +128,13 @@ smpServerCLI_ generateSite serveStaticFi
+@@ -127,7 +128,13 @@
          True -> exitError $ "Error: server is already initialized (" <> iniFile <> " exists).\nRun `" <> executableName <> " start`."
          _ -> initializeServer opts
      OnlineCert certOpts -> withIniFile $ \_ -> genOnline cfgPath certOpts
@@ -30,32 +30,52 @@ Index: src/Simplex/Messaging/Server/Main.hs
      Delete -> do
        confirmOrExit
          "WARNING: deleting the server will make all queues inaccessible, because the server identity (certificate fingerprint) will change.\nTHIS CANNOT BE UNDONE!"
-@@ -271,6 +278,46 @@ smpServerCLI_ generateSite serveStaticFi
+@@ -271,6 +278,66 @@
        doesFileExist iniFile >>= \case
          True -> readIniFile iniFile >>= either exitError a
          _ -> exitError $ "Error: server is not initialized (" <> iniFile <> " does not exist).\nRun `" <> executableName <> " init`."
 +    serverSandboxPaths :: Ini -> IO [(FilePath, String)]
 +    serverSandboxPaths ini = do
++      sslFile <- lookupEnv "SSL_CERT_FILE"
++      sslDir <- lookupEnv "SSL_CERT_DIR"
 +      certOverride <- lookupEnv "SYSTEM_CERTIFICATE_PATH"
 +      let textPath section key perms =
 +            maybe [] (\p -> [(T.unpack p, perms)]) $ eitherToMaybe $ lookupValue section key ini
 +          staticPaths = textPath "WEB" "static_path" "rwc"
 +          namesEnabled = fromMaybe False $ iniOnOff "NAMES" "enable" ini
-+          namesPaths =
-+            if namesEnabled
-+              then ("/etc/ssl/cert.pem", "r") : maybe [] (\p -> if null p then [] else [(p, "r")]) certOverride
-+              else []
++          nonEmpty (Just value) | not (null value) = Just value
++          nonEmpty _ = Nothing
++          splitDirs value = case break (== ':') value of
++            (dir, []) -> [dir | not (null dir)]
++            (dir, _ : rest) -> [dir | not (null dir)] <> splitDirs rest
++          sslPaths =
++            maybe [] (\path -> [(path, "r")]) (nonEmpty sslFile)
++              <> map (\dir -> (dir, "r")) (maybe [] splitDirs sslDir)
++          namesPaths
++            | not namesEnabled = []
++            | not (null sslPaths) = sslPaths
++            | otherwise = case nonEmpty certOverride of
++                Just path -> [(path, "r")]
++                Nothing -> [("/etc/ssl/cert.pem", "r")]
++      let x509cfg = defaultX509Config
++          configPaths =
++            [ (combine cfgPath (caCrtFile x509cfg), "r"),
++              (combine cfgPath (serverCrtFile x509cfg), "r"),
++              (combine cfgPath (serverKeyFile x509cfg), "r"),
++              (combine cfgPath (fingerprintFile x509cfg), "r"),
++              (iniFile, "r")
++            ]
 +      pure $
-+        [ (cfgPath, "r"),
-+          (logPath, "rwc"),
-+          ("/dev/random", "r"),
-+          ("/dev/urandom", "r"),
-+          ("/etc/resolv.conf", "r"),
-+          ("/etc/hosts", "r"),
-+          ("/etc/services", "r"),
-+          ("/etc/protocols", "r"),
-+          ("/etc/localtime", "r")
-+        ]
++        configPaths
++          <> [ (logPath, "rwc"),
++               ("/dev/random", "r"),
++               ("/dev/urandom", "r"),
++               ("/etc/resolv.conf", "r"),
++               ("/etc/hosts", "r"),
++               ("/etc/services", "r"),
++               ("/etc/protocols", "r"),
++               ("/etc/localtime", "r")
++             ]
 +          <> staticPaths
 +          <> textPath "WEB" "cert" "r"
 +          <> textPath "WEB" "key" "r"

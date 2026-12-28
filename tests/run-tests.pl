@@ -667,10 +667,35 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
             qr/foreign import ccall unsafe "pledge"/,
             "$profile removed raw pledge FFI declarations"
         );
-        like( $patch, qr/"sendfd"/,
-            "$profile allows sendfd for bounded file-worker IPC" );
+        unlike( $patch, qr/"sendfd"/,
+            "$profile does not grant sendfd to server sandboxes" );
         like( $patch, qr/"recvfd"/,
             "$profile allows recvfd for bounded file-worker IPC" );
+        like( $patch, qr/OpenBSD\.isSetugid/,
+            "$profile rejects set-ID execution before sandboxing" );
+        like(
+            $patch,
+            qr/prepareServerDirectories serverPaths dbPaths = do\n\+\s+rejectSetugid/,
+            "$profile rejects set-ID execution before creating directories"
+        );
+        like( $patch, qr/validateRuleIsolation/,
+            "$profile rejects writable overlap with read-only paths" );
+        like( $patch, qr/splitPathComponents/,
+            "$profile rejects parent components in sandbox paths" );
+        like(
+            $patch,
+            qr/basePromises = \[Stdio, Rpath, Wpath, Cpath, Inet, Dns\]/,
+            "$profile defines the least-privilege base promise set"
+        );
+        unlike(
+            $patch,
+            qr/basePromises = \[[^\]]*\b(?:Exec|Error|Proc|Id|Chown|ProtExec)\b/,
+            "$profile omits forbidden promises from the base set"
+        );
+        like( $patch, qr/"unix" -> pure Unix/,
+            "$profile accepts unix as an extra sandbox promise" );
+        like( $patch, qr/"recvfd" -> pure Recvfd/,
+            "$profile accepts recvfd as an extra sandbox promise" );
 
         open $fh, '<:raw',
           "patches/$profile/patch-src_Simplex_FileTransfer_Server_Main_hs"
@@ -693,6 +718,70 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
         );
         like( $main_patch, qr/validateStoreIsolation/,
             "$profile rejects file-store overlap with other unveiled paths" );
+        like( $main_patch, qr/configPaths/,
+            "$profile reveals exact configuration files instead of the directory" );
+        like( $main_patch, qr/\["unix", "recvfd"\]/,
+            "$profile grants only unix and recvfd to the split parent" );
+        unlike( $main_patch, qr/\["unix", "sendfd", "recvfd"\]/,
+            "$profile does not grant sendfd to the split parent" );
+        like( $main_patch, qr/runAction `finally` when privsep stopFileWorker/,
+            "$profile stops and reaps the worker on server exit" );
+        like( $main_patch, qr/runPrivsepWorkerIfRequested/,
+            "$profile dispatches the worker before server initialization" );
+
+        open $fh, '<:raw',
+          "patches/$profile/patch-apps_xftp-server_Main_hs"
+          or die "open XFTP app patch: $!\n";
+        my $app_patch = do { local $/; <$fh> // '' };
+        close $fh;
+        like( $app_patch, qr/runPrivsepWorkerIfRequested/,
+            "$profile dispatches the worker before global logging" );
+
+        open $fh, '<:raw',
+          "patches/$profile/patch-src_Simplex_Messaging_Server_Main_hs"
+          or die "open SMP Main patch: $!\n";
+        my $smp_main_patch = do { local $/; <$fh> // '' };
+        close $fh;
+        like( $smp_main_patch, qr/configPaths/,
+            "$profile reveals exact SMP configuration files" );
+        like( $smp_main_patch, qr/lookupEnv "SSL_CERT_FILE"/,
+            "$profile handles SSL_CERT_FILE for the NAMES trust store" );
+        like( $smp_main_patch, qr/lookupEnv "SSL_CERT_DIR"/,
+            "$profile handles SSL_CERT_DIR for the NAMES trust store" );
+        like( $smp_main_patch, qr/sandboxServerWith dbPromises/,
+            "$profile applies the SMP sandbox with database promises" );
+        like(
+            $smp_main_patch,
+            qr/postgresSandbox connstr/,
+            "$profile derives PostgreSQL sandbox paths before startup"
+        );
+        unlike(
+            $smp_main_patch,
+            qr/^\+.*\b(?:Exec|Error|Proc|ProtExec)\b/m,
+            "$profile omits forbidden promises from SMP Main"
+        );
+
+        open $fh, '<:raw',
+          "patches/$profile/patch-src_Simplex_Messaging_Server_hs"
+          or die "open SMP Server patch: $!\n";
+        my $smp_server_patch = do { local $/; <$fh> // '' };
+        close $fh;
+        like(
+            $smp_server_patch,
+            qr/installHandler sigTERM stopHandler Nothing/,
+            "$profile handles SIGTERM for orderly SMP shutdown"
+        );
+
+        open $fh, '<:raw',
+          "patches/$profile/patch-src_Simplex_FileTransfer_Server_hs"
+          or die "open XFTP Server patch: $!\n";
+        my $xftp_server_patch = do { local $/; <$fh> // '' };
+        close $fh;
+        like(
+            $xftp_server_patch,
+            qr/installHandler sigTERM stopHandler Nothing/,
+            "$profile handles SIGTERM in XFTP server"
+        );
 
         open $fh, '<:raw',
           "patches/$profile/patch-src_Simplex_FileTransfer_Transport_hs"
@@ -773,16 +862,92 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
             "$profile spawns the worker with native per-child exec promises" );
         like( $privsep_patch, qr/OpenBSD\.unveilAndLock/,
             "$profile locks worker unveil rules" );
+        like( $privsep_patch, qr/eLOOP, eNOTDIR/,
+            "$profile treats symlink and non-directory paths as missing exists targets" );
+        like( $privsep_patch, qr/setFileMode checked 0o700/,
+            "$profile creates a fresh store root with mode 0700" );
         like(
             $privsep_patch,
-            qr/workerFinalPromises =/,
-            "$profile defines worker final promise set"
+            qr/workerInitialPromises =\n\+\s*\[Stdio, Rpath, Wpath, Cpath, Unix, Sendfd, Unveil, ProtExec\]/,
+            "$profile defines the worker exec-ceiling promise set"
+        );
+        like(
+            $privsep_patch,
+            qr/workerFinalPromises =\n\+\s*\[Stdio, Rpath, Wpath, Cpath, Unix, Sendfd\]/,
+            "$profile defines the least-privilege worker final promise set"
         );
         unlike(
             $privsep_patch,
-            qr/workerFinalPromises[^\n]*\b(?:Exec|Error)\b/,
-            "$profile omits exec and error promises from the worker"
+            qr/workerFinalPromises =\n\+\s*\[[^\]]*\b(?:Exec|Error|Proc|Id|Chown|ProtExec|Recvfd)\b/s,
+            "$profile omits forbidden and recvfd promises from the worker"
         );
+        like(
+            $privsep_patch,
+            qr/storageWorker :: IO \(Maybe FileWorker\)/,
+            "$profile has an explicit no-fallback storage mode"
+        );
+        like(
+            $privsep_patch,
+            qr/file worker is required but unavailable/,
+            "$profile fails closed when split mode has no worker"
+        );
+        like(
+            $privsep_patch,
+            qr/Ipc\.spawnPledgedWithEnv/,
+            "$profile supplies a filtered worker environment"
+        );
+        like(
+            $privsep_patch,
+            qr/validateRootPermissions/,
+            "$profile validates store root ownership and permissions"
+        );
+        like(
+            $privsep_patch,
+            qr/validateWorkerRoot _ =/,
+            "$profile defines fail-closed non-OpenBSD root validation"
+        );
+        like(
+            $privsep_patch,
+            qr/Refusing to run a file worker/,
+            "$profile rejects set-ID worker execution"
+        );
+        like(
+            $privsep_patch,
+            qr/storageFileExists .*MonadIO m/,
+            "$profile keeps the storage wrapper polymorphic"
+        );
+        like(
+            $privsep_patch,
+            qr/workerProtocolFailure/,
+            "$profile invalidates the worker on protocol errors"
+        );
+        like(
+            $privsep_patch,
+            qr/peerClosed e/,
+            "$profile distinguishes clean EOF from protocol failure"
+        );
+        like(
+            $privsep_patch,
+            qr/\["LC_ALL", "LC_CTYPE", "LANG", "TZ"\]/,
+            "$profile passes only required locale environment variables"
+        );
+        like(
+            $privsep_patch,
+            qr/Ipc\.setCloseOnExec ipcFd True/,
+            "$profile marks the worker IPC descriptor close-on-exec"
+        );
+        like(
+            $privsep_patch,
+            qr/Errno c == ePIPE/,
+            "$profile treats only clean boundary EOF as a normal peer close"
+        );
+        like(
+            $privsep_patch,
+            qr/setUserIDMode/,
+            "$profile rejects set-ID bits on the store root"
+        );
+
+
         like(
             $privsep_patch,
             qr/nofollow = True/,
@@ -808,7 +973,7 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
         for my $name (
             qw(patch-add_cbits_ipc_c patch-add_src_System_OpenBSD_Ipc_hs
             patch-internal_initgroups_header patch-openbsd_cabal
-            patch-system_openbsd_hs)
+            patch-system_openbsd_hs patch-test_Spec_hs)
           )
         {
             ok( -f "$base/$name", "$profile includes $name" );
@@ -836,6 +1001,35 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
             "$profile creates the socket pair close-on-exec" );
         like( $c_patch, qr/hs_ipc_unlink_at/,
             "$profile provides unlinkat relative to an opened directory" );
+        like( $c_patch, qr/ipc_wait_ready/,
+            "$profile enforces a total frame deadline" );
+        like( $c_patch, qr/sigprocmask\(SIG_BLOCK/,
+            "$profile blocks signals around the native fork" );
+        like( $c_patch, qr/MSG_DONTWAIT/,
+            "$profile uses nonblocking I/O after poll for frame deadlines" );
+        like( $c_patch, qr/avail - CMSG_LEN\(0\)/,
+            "$profile closes visible descriptors from truncated ancillary data" );
+        like( $c_patch, qr/waitpid\(pid/,
+            "$profile reaps a failed spawn child" );
+        like( $c_patch, qr/ipc_child_fail/,
+            "$profile reports spawn failures through a close-on-exec pipe" );
+        unlike( $c_patch, qr/recv\(sock, payload/,
+            "$profile validates ancillary data on every receive chunk" );
+        like(
+            $c_patch,
+            qr/errno = got_header == 0 \? EPIPE : EPROTO/,
+            "$profile distinguishes clean boundary EOF from truncated frames"
+        );
+        like(
+            $c_patch,
+            qr/pipe2\(pfd, O_CLOEXEC\)/,
+            "$profile creates the spawn error pipe close-on-exec atomically"
+        );
+        like(
+            $c_patch,
+            qr/fcntl\(pfd\[1\], F_DUPFD, 5\)/,
+            "$profile relocates the error-pipe write end away from stdio"
+        );
         open $fh, '<:raw', "$base/patch-add_src_System_OpenBSD_Ipc_hs"
           or die "open $base/patch-add_src_System_OpenBSD_Ipc_hs: $!\n";
         my $h_patch = do { local $/; <$fh> // '' };
@@ -844,6 +1038,10 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
             "$profile bounds IPC payload length" );
         like( $h_patch, qr/spawnPledged/,
             "$profile exposes typed spawn helper" );
+        like( $h_patch, qr/spawnPledgedWithEnv/,
+            "$profile snapshots the worker environment explicitly" );
+        like( $h_patch, qr/uninterruptibleMask_/,
+            "$profile masks descriptor ownership during receive" );
         open $fh, '<:raw', "$base/patch-openbsd_cabal"
           or die "open $base/patch-openbsd_cabal: $!\n";
         my $cabal_patch = do { local $/; <$fh> // '' };
@@ -876,6 +1074,16 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
         qr/Haskell OpenBSD commit/,
         'build.pl records the haskell-openbsd commit pin in build metadata'
     );
+    like(
+        $build_source,
+        qr/Haskell OpenBSD source SHA256/,
+        'build.pl records the haskell-openbsd source digest'
+    );
+    like(
+        $build_source,
+        qr/Cabal index state/,
+        'build.pl records the pinned Cabal index state'
+    );
     like( $build_source, qr/mq\/haskell-openbsd/,
         'build.pl ships the haskell-openbsd runtime license notice' );
     like( $build_source, qr/SIMPLEX_SOURCE_CACHE/,
@@ -897,6 +1105,16 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
         $publish_source,
         qr/Haskell OpenBSD commit/,
         'publish.pl verifies the haskell-openbsd commit pin'
+    );
+    like(
+        $publish_source,
+        qr/ho_pins\{chat\}/,
+        'publish.pl cross-checks both haskell-openbsd manifest pins'
+    );
+    like(
+        $publish_source,
+        qr/source_index_state/,
+        'publish.pl verifies the Cabal index state against the source bundle'
     );
     like( $publish_source, qr/haskell-openbsd/,
         'publish.pl allowlists the haskell-openbsd runtime license' );
@@ -940,14 +1158,65 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
       or die "open sources/mq.tsv: $!\n";
     my $mq_manifest = do { local $/; <$fh> // '' };
     close $fh;
-    my ($haskell_openbsd_commit) = $mq_manifest =~
-/^haskell-openbsd\t[0-9a-f]{64}\t\S+\/([0-9a-f]{40})$/m;
+    my ($haskell_openbsd_digest, $haskell_openbsd_commit) = $mq_manifest =~
+/^haskell-openbsd\t([0-9a-f]{64})\t\S+\/([0-9a-f]{40})$/m;
     like(
         $privsep_doc,
         defined $haskell_openbsd_commit
           ? qr/\Q$haskell_openbsd_commit\E/
           : qr/^$/,
         'privilege-separation doc records the pinned haskell-openbsd commit'
+    );
+    like(
+        $privsep_doc,
+        defined $haskell_openbsd_digest
+          ? qr/\Q$haskell_openbsd_digest\E/
+          : qr/^$/,
+        'privilege-separation doc records the pinned haskell-openbsd digest'
+    );
+    open $fh, '<:raw', 'man/xftp-server.1' or die "open xftp man: $!\n";
+    my $xftp_man = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $xftp_man, qr/^\.It Ev SIMPLEX_PRIVSEP$/m,
+        'xftp manual documents the privsep environment variable' );
+    open $fh, '<:raw', 'sources/common.project' or die "open common.project: $!\n";
+    my $common_project = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $common_project, qr/^index-state:\s*\d{4}-/m,
+        'shared Cabal project pins the Hackage index state' );
+    open $fh, '<:raw', 'scripts/test-chat.pl' or die "open test-chat.pl: $!\n";
+    my $test_chat = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $test_chat, qr/split-sent\.bin/,
+        'lifecycle chat driver uploads a file through the split worker' );
+    open $fh, '<:raw', 'scripts/test-packages.sh'
+      or die "open test-packages.sh: $!\n";
+    my $test_packages = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $test_packages, qr/\+RTS', '-N2', '-RTS'/,
+        'lifecycle direct worker probe exercises two RTS capabilities' );
+    like( $test_packages, qr/\+RTS -N2 -RTS start/,
+        'lifecycle split parent exercises two RTS capabilities' );
+    like( $test_packages, qr/waitpid\(\$pid, 0\) == \$pid && \$\? != 0/,
+        'lifecycle worker protocol failure requires a nonzero exit' );
+    like( $test_packages, qr/waitpid\(\$pid, 0\) == \$pid && \$\? == 0/,
+        'lifecycle worker clean EOF requires a zero exit' );
+    like( $test_packages, qr/XFTP worker EOF checks passed/,
+        'lifecycle exercises clean EOF and truncated worker frames' );
+    like( $test_packages, qr/server = base ",inet,dns"/,
+        'lifecycle expects the base network promise set' );
+    like( $test_packages, qr/server = server ",recvfd"/,
+        'lifecycle expects recvfd only on the split parent' );
+    like( $test_packages, qr/worker = base ",unix,sendfd"/,
+        'lifecycle expects only unix and sendfd on the worker' );
+    unlike( $test_packages, qr/sendfd,recvfd/,
+        'lifecycle no longer expects sendfd or recvfd on both roles' );
+    like( $test_packages, qr/file-store root is not owned by the service user/,
+        'lifecycle probes store root ownership rejection' );
+    like(
+        $test_packages,
+        qr/file-store root must not grant group, other or set-ID permissions/,
+        'lifecycle probes store mode and set-ID rejection'
     );
     like( $privsep_doc, qr/SIMPLEX_PRIVSEP/,
         'privilege-separation doc documents the experimental opt-in' );
@@ -1469,6 +1738,95 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
     close $fh;
     like( $message, qr/SIMPLEX_SOURCE_CACHE/,
         'build.pl offline failure explains SIMPLEX_SOURCE_CACHE' );
+}
+
+{
+    my $work = tempdir( CLEANUP => 1 );
+    my ($copy_ok) = run_command( 'cp', '-R', $project, "$work/repo" );
+    if ($copy_ok) {
+        remove_tree("$work/repo/.git");
+        my $read_text = sub {
+            my ($path) = @_;
+            open my $fh, '<:raw', $path or die "open $path: $!\n";
+            my $text = do { local $/; <$fh> // '' };
+            close $fh or die "close $path: $!\n";
+            return $text;
+        };
+        my $write_text = sub {
+            my ( $path, $text ) = @_;
+            open my $fh, '>:raw', $path or die "open $path: $!\n";
+            print {$fh} $text or die "write $path: $!\n";
+            close $fh or die "close $path: $!\n";
+        };
+        my $check = sub {
+            return
+              run_command( 'perl', "$work/repo/scripts/check-manifests.pl" );
+        };
+        my @cases = (
+            [
+                'rejects an undated Cabal index-state',
+                'sources/common.project',
+                sub {
+                    my ($text) = @_;
+                    $text =~ s/^index-state:\s*\S+$/index-state: yesterday/m
+                      or die "index-state not found\n";
+                    return $text;
+                },
+            ],
+            [
+                'rejects a mismatched openbsd Cabal constraint',
+                'patches/mq/main/patch-simplexmq_cabal',
+                sub {
+                    my ($text) = @_;
+                    $text =~ s/openbsd ==3\.0\.\*/openbsd ==2.0.*/
+                      or die "openbsd constraint not found\n";
+                    return $text;
+                },
+            ],
+            [
+                'rejects a haskell-openbsd digest conflict',
+                'sources/mq.tsv',
+                sub {
+                    my ($text) = @_;
+                    $text =~ s/^(haskell-openbsd\t)[0-9a-f]{64}/${1}0000000000000000000000000000000000000000000000000000000000000000/m
+                      or die "haskell-openbsd record not found\n";
+                    return $text;
+                },
+            ],
+            [
+                'rejects an invalid haskell-openbsd version',
+                'sources/versions.tsv',
+                sub {
+                    my ($text) = @_;
+                    $text =~ s/^haskell-openbsd\t\S+$/haskell-openbsd\t3.0/m
+                      or die "haskell-openbsd version not found\n";
+                    return $text;
+                },
+            ],
+            [
+                'rejects a missing haskell-openbsd pin',
+                'sources/chat.tsv',
+                sub {
+                    my ($text) = @_;
+                    $text =~ s/^haskell-openbsd\t[^\n]*\n//m
+                      or die "haskell-openbsd pin not found\n";
+                    return $text;
+                },
+            ],
+        );
+        for my $case (@cases) {
+            my ( $label, $rel, $mutate ) = @$case;
+            my $path   = "$work/repo/$rel";
+            my $before = $read_text->($path);
+            $write_text->( $path, $mutate->($before) );
+            my ( $ok, $out ) = $check->();
+            ok( !$ok, "check-manifests $label" );
+            $write_text->( $path, $before );
+        }
+    }
+    else {
+        fail('copy repository for manifest mutation tests');
+    }
 }
 
 done_testing();

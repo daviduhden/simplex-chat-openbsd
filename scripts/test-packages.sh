@@ -90,6 +90,8 @@ network=0
 cluster=0
 services=
 pg=/var/simplex/pg
+bad_store=/var/simplex/xftp-files-unsafe
+root_store=/var/simplex/xftp-files-rootowned
 cleanup() {
     result=$?
     trap - EXIT HUP INT TERM
@@ -131,7 +133,7 @@ cleanup() {
             ifconfig lo99 destroy
         fi
     fi
-    rm -rf "$private"
+    rm -rf "$bad_store" "$root_store" "$private"
     exit "$result"
 }
 trap cleanup EXIT
@@ -219,6 +221,15 @@ reject_start xftp "SIMPLEX_PRIVSEP=1 XFTP_SERVER_CFG_PATH=$probe" \
 probe_ini "$xftp_ini" "s|^path = .*|path = $probe/link|" xftp
 reject_start xftp "SIMPLEX_PRIVSEP=1 XFTP_SERVER_CFG_PATH=$probe" \
     'file-store path must be canonical and must not traverse symlinks'
+install -d -m 755 -o _simplexxftp -g _simplexxftp "$bad_store"
+probe_ini "$xftp_ini" "s|^path = .*|path = $bad_store|" xftp
+reject_start xftp "SIMPLEX_PRIVSEP=1 XFTP_SERVER_CFG_PATH=$probe" \
+    'file-store root must not grant group, other or set-ID permissions'
+install -d -m 700 -o root -g wheel "$root_store"
+probe_ini "$xftp_ini" "s|^path = .*|path = $root_store|" xftp
+reject_start xftp "SIMPLEX_PRIVSEP=1 XFTP_SERVER_CFG_PATH=$probe" \
+    'file-store root is not owned by the service user'
+rm -rf "$bad_store" "$root_store"
 if [ "$backend" = postgresql ]; then
     for relay in smp xftp; do
         reject_start "$relay" PGSERVICE=invalid 'PostgreSQL service files are not supported'
@@ -260,7 +271,9 @@ my $pid = fork // die $!;
 if (!$pid) {
     close $parent;
     fcntl($child, F_SETFD, 0) or die $!;
-    exec '/usr/local/bin/xftp-server', '--privsep-file-worker', fileno($child), $root;
+    # Exercise the worker runtime and IPC with two capabilities.
+    exec '/usr/local/bin/xftp-server', '+RTS', '-N2', '-RTS',
+        '--privsep-file-worker', fileno($child), $root;
     die $!;
 }
 close $child;
@@ -299,8 +312,71 @@ exchange(13, 'nested/file', 14, "\x00");
 syswrite($parent, pack('a4C4N', 'SXPI', 1, 13, 0, 0, 65537)) == 12 or die $!;
 my $end = sysread($parent, my $byte, 1);
 die "Expected IPC shutdown\n" unless defined($end) && $end == 0;
-waitpid($pid, 0) == $pid && $? == 0 or die "Worker failed to exit cleanly\n";
+waitpid($pid, 0) == $pid && $? != 0
+    or die "Worker did not fail closed on an oversized frame\n";
 print "XFTP worker IPC checks passed\n";
+PERL
+
+# Verify clean EOF exits normally while a truncated frame fails closed.
+route -T99 exec su -s /bin/ksh _simplexxftp -c 'umask 077; exec perl -' <<'PERL'
+use strict;
+use warnings;
+use Socket qw(AF_UNIX SOCK_STREAM);
+use Fcntl qw(F_SETFD);
+use File::Temp qw(tempdir);
+alarm 30;
+my $dir = tempdir('/tmp/simplex-worker-eof.XXXXXXXX', CLEANUP => 1);
+my $root = "$dir/store";
+mkdir $root or die $!;
+sub start_worker {
+    my ($parent_ref) = @_;
+    socketpair(my $parent, my $child, AF_UNIX, SOCK_STREAM, 0) or die $!;
+    my $pid = fork // die $!;
+    if (!$pid) {
+        close $parent;
+        fcntl($child, F_SETFD, 0) or die $!;
+        exec '/usr/local/bin/xftp-server', '+RTS', '-N2', '-RTS',
+            '--privsep-file-worker', fileno($child), $root;
+        die $!;
+    }
+    close $child;
+    $$parent_ref = $parent;
+    return $pid;
+}
+sub read_exact {
+    my ($sock, $length) = @_;
+    my $buf = '';
+    while (length($buf) < $length) {
+        sysread($sock, $buf, $length - length($buf), length($buf))
+            or die "Short IPC reply\n";
+    }
+    return $buf;
+}
+sub handshake {
+    my ($sock) = @_;
+    my $hello = pack('a4C4N', 'SXPI', 1, 1, 0, 0, 6) . 'SXFTW1';
+    syswrite($sock, $hello) == length($hello) or die "Short IPC write\n";
+    my ($magic, $version, $reply, $flags, $reserved, $size) =
+        unpack('a4C4N', read_exact($sock, 12));
+    die "Invalid handshake reply\n" unless $magic eq 'SXPI' && $version == 1 &&
+        $reply == 2 && !$flags && !$reserved && $size == 6;
+    die "Invalid handshake body\n" unless read_exact($sock, $size) eq 'SXFTW1';
+}
+my $parent;
+my $pid = start_worker(\$parent);
+handshake($parent);
+close $parent;
+waitpid($pid, 0) == $pid && $? == 0
+    or die "Clean EOF did not exit the worker successfully\n";
+$pid = start_worker(\$parent);
+handshake($parent);
+# Complete a header claiming 4 payload bytes, send 2, then close.
+my $partial = pack('a4C4N', 'SXPI', 1, 13, 0, 0, 4) . 'xy';
+syswrite($parent, $partial) == length($partial) or die "Short IPC write\n";
+close $parent;
+waitpid($pid, 0) == $pid && $? != 0
+    or die "Truncated frame did not fail closed\n";
+print "XFTP worker EOF checks passed\n";
 PERL
 
 check_sandbox() {
@@ -317,8 +393,8 @@ check_sandbox() {
             base = "stdio,rpath,wpath,cpath"
             server = base ",inet,dns"
             if (backend == "postgresql" || count == 2) server = server ",unix"
-            if (count == 2) server = server ",sendfd,recvfd"
-            worker = base ",unix,sendfd,recvfd"
+            if (count == 2) server = server ",recvfd"
+            worker = base ",unix,sendfd"
         }
         $NF == program {
             print
@@ -368,10 +444,12 @@ rcctl stop xftp_server
 rcctl disable xftp_server
 services=smp_server
 # Exercise the experimental worker separately from the service defaults.
-# Detach every standard descriptor from the guest SSH channel. Use the
-# session PID for graceful shutdown, then bound the wait for both roles.
+# Run the split parent with two RTS capabilities while the default rc.d
+# services use the compiled single-capability default. Detach every standard
+# descriptor from the guest SSH channel. Use the session PID for graceful
+# shutdown, then bound the wait for both roles.
 route -T99 exec su -s /bin/ksh _simplexxftp -c \
-    'umask 077; export SIMPLEX_PRIVSEP=1; exec /usr/local/bin/xftp-server start --confirm-migrations up' \
+    'umask 077; export SIMPLEX_PRIVSEP=1; exec /usr/local/bin/xftp-server +RTS -N2 -RTS start --confirm-migrations up' \
     </dev/null >"$private/xftp.log" 2>&1 &
 worker_session=$!
 ready 8443
@@ -388,7 +466,10 @@ if pgrep -T 99 -u _simplexxftp -x xftp-server; then
     echo "XFTP worker did not exit" >&2
     exit 1
 fi
-wait "$worker_session" || [ "$?" = 143 ]
+if ! wait "$worker_session"; then
+    echo "XFTP server did not stop cleanly" >&2
+    exit 1
+fi
 rcctl stop smp_server
 rcctl disable smp_server
 services=

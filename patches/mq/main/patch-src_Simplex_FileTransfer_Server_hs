@@ -6,7 +6,7 @@ server holds only stream descriptors received from the file worker.
 Index: src/Simplex/FileTransfer/Server.hs
 --- src/Simplex/FileTransfer/Server.hs.orig
 +++ src/Simplex/FileTransfer/Server.hs
-@@ -54,6 +54,7 @@ import Simplex.FileTransfer.Server.Contr
+@@ -54,6 +54,7 @@
  import Simplex.FileTransfer.Server.Env
  import Simplex.FileTransfer.Server.Prometheus
  import Simplex.FileTransfer.Server.Stats
@@ -14,7 +14,13 @@ Index: src/Simplex/FileTransfer/Server.hs
  import Simplex.FileTransfer.Server.Store
  import Simplex.FileTransfer.Server.StoreLog
  import Simplex.FileTransfer.Transport
-@@ -90,7 +91,7 @@ import System.Random (getStdRandom, rand
+@@ -85,12 +86,13 @@
+ import System.Exit (exitFailure)
+ import System.FilePath ((</>))
+ import System.IO (hPrint, hPutStrLn, universalNewlineMode)
++import System.Posix.Signals (Handler (Catch), installHandler, sigINT, sigTERM)
+ #ifdef slow_servers
+ import System.Random (getStdRandom, randomR)
  #endif
  import UnliftIO
  import UnliftIO.Concurrent (threadDelay)
@@ -23,7 +29,31 @@ Index: src/Simplex/FileTransfer/Server.hs
  import qualified UnliftIO.Exception as E
 
  type M s a = ReaderT (XFTPEnv s) IO a
-@@ -455,7 +456,7 @@ processRequest XFTPTransportRequest {thP
+@@ -139,12 +141,23 @@
+   raceAny_
+     ( runServer
+         : expireFiles fileExpiration
++        : sigIntHandlerThread
+         : serverStatsThread_ cfg
+           <> prometheusMetricsThread_ cfg
+           <> controlPortThread_ cfg
+     )
+     `finally` stopServer
+   where
++    sigIntHandlerThread :: M s ()
++    sigIntHandlerThread = do
++      stopFlag <- newEmptyTMVarIO
++      let stopAction = atomically $ void $ tryPutTMVar stopFlag ()
++          stopHandler = Catch stopAction
++      void $ liftIO $ installHandler sigINT stopHandler Nothing
++      void $ liftIO $ installHandler sigTERM stopHandler Nothing
++      atomically $ readTMVar stopFlag
++      logNote "Received termination signal, stopping server..."
++
+     runServer :: M s ()
+     runServer = do
+       srvCreds@(chain, pk) <- asks tlsServerCreds
+@@ -455,7 +468,7 @@
                send $ byteString t
                -- timeout sending file in the same way as receiving
                forM_ serverFile_ $ \ServerFile {filePath, fileSize, sbState} -> do
@@ -32,7 +62,7 @@ Index: src/Simplex/FileTransfer/Server.hs
            done
 
  #ifdef slow_servers
-@@ -614,14 +615,14 @@ processXFTPRequest ent HTTP2Body {bodyPa
+@@ -614,14 +627,14 @@
            release fPath = do
              us <- asks usedStorage
              atomically $ modifyTVar' us $ subtract (fromIntegral size)
@@ -49,7 +79,7 @@ Index: src/Simplex/FileTransfer/Server.hs
            where
              sendFile = do
                g <- asks random
-@@ -667,7 +668,7 @@ deleteOrBlockServerFile_ :: FileStoreCla
+@@ -667,7 +680,7 @@
  deleteOrBlockServerFile_ FileRec {filePath, fileInfo} stat storeAction = mask_ $ runExceptT $ do
    path <- readTVarIO filePath
    stats <- asks serverStats
@@ -58,7 +88,7 @@ Index: src/Simplex/FileTransfer/Server.hs
    st <- asks fileStore
    ExceptT $ liftIO $ storeAction st
    forM_ path $ \_ -> do
-@@ -701,8 +702,8 @@ expireServerFiles itemDelay expCfg = do
+@@ -701,8 +714,8 @@
        forM_ expired $ \(_, filePath_, _) -> do
          mapM_ threadDelay itemDelay
          forM_ filePath_ $ \fp ->

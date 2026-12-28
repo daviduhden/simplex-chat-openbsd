@@ -31,10 +31,12 @@ my %versions;
     close $versions_file or die "close sources/versions.tsv: $!\n";
 }
 for my $key (
-    qw(chat mq package ghc cabal-install openbsd-stable source-date-epoch))
+    qw(chat mq package ghc cabal-install openbsd-stable source-date-epoch haskell-openbsd))
 {
     die "Missing $key in sources/versions.tsv\n" unless defined $versions{$key};
 }
+die "Invalid haskell-openbsd version in sources/versions.tsv\n"
+  unless $versions{'haskell-openbsd'} =~ /\A[0-9]+\.[0-9]+\.[0-9]+\z/;
 my $package_version = $versions{package};
 my $expected_ghc    = $versions{ghc};
 my $expected_cabal  = $versions{'cabal-install'};
@@ -348,10 +350,12 @@ sub verify_package {
 # archive allowlists stay synchronized with scripts/build.pl.
 my @documentation = qw(
   README.md architecture.md audit.md bootstrap.md building.md chat-update.md
-  file-server.ini.example mq-update.md native-validation.md openbsd-patches.md
-  packaging.md privilege-separation.md release.md reproducibility.md security.md
-  services.md simplex-chat.md simplex-openbsd-pkg.pub smp-server.ini.example
-  smp-server.md test-inventory.md toolchain.md xftp-server.md
+  file-server.ini.example ghc-runtime.md haskell-openbsd.md login.conf.example
+  mq-update.md native-validation.md openbsd-patches.md packaging.md privsep-architecture.md
+  privsep-ipc.md privsep-testing.md privsep.md privilege-separation.md release.md
+  reproducibility.md sandbox.md security.md services.md simplex-chat.md
+  simplex-openbsd-pkg.pub smp-server.ini.example smp-server.md test-inventory.md
+  toolchain.md xftp-server.md
 );
 
 # Exact runtime and source archive member contracts; keep these lists in sync
@@ -898,6 +902,46 @@ m{\A[0-9a-f]{64}  (?:chat|mq)/(?:[A-Za-z0-9._+-]+/)*[A-Za-z0-9._+-]+\z}
                 die "$key disagrees with the source manifest for $label\n"
                   unless defined $pin && $pin eq $commit;
             }
+            my %ho_pins;
+            for my $profile (qw(chat mq)) {
+                my ($record) = grep { /^haskell-openbsd\t/ } split /\n/,
+                  $source->{"sources/$profile.tsv"};
+                die "Missing haskell-openbsd in $profile manifest for $label\n"
+                  unless defined $record;
+                my ( $dest, $digest, $url ) = split /\t/, $record;
+                my ($pin) = $url =~ m{/([0-9a-f]{40})\z};
+                die "Invalid haskell-openbsd pin in $profile manifest for $label\n"
+                  unless defined $pin
+                  && defined $digest
+                  && $digest =~ /\A[0-9a-f]{64}\z/;
+                $ho_pins{$profile} = [ $digest, $pin ];
+            }
+            die "haskell-openbsd pin differs between chat and mq for $label\n"
+              unless $ho_pins{chat}[0] eq $ho_pins{mq}[0]
+              && $ho_pins{chat}[1] eq $ho_pins{mq}[1];
+            my ($ho_version) =
+              $build_info =~ /^Haskell OpenBSD version: (\S+)$/m;
+            my ($versions_text) = $source->{'sources/versions.tsv'};
+            my ($manifest_ho_version) =
+              $versions_text =~ /^haskell-openbsd\t(\S+)$/m;
+            die "Missing or invalid haskell-openbsd version metadata for $label\n"
+              unless defined $ho_version
+              && defined $manifest_ho_version
+              && $ho_version eq $manifest_ho_version
+              && $ho_version eq $versions{'haskell-openbsd'};
+            my ($ho_digest) =
+              $build_info =~ /^Haskell OpenBSD source SHA256: ([0-9a-f]{64})$/m;
+            die "Missing or invalid Haskell OpenBSD source digest for $label\n"
+              unless defined $ho_digest && $ho_digest eq $ho_pins{mq}[0];
+            my ($cabal_index_state) =
+              $build_info =~ /^Cabal index state: (\S+)$/m;
+            my ($source_index_state) =
+              ( $source->{'sources/common.project'} // '' ) =~
+              /^index-state:\s*(\S+)\s*$/m;
+            die "Missing or inconsistent Cabal index state for $label\n"
+              unless defined $cabal_index_state
+              && defined $source_index_state
+              && $cabal_index_state eq $source_index_state;
             for my $check (
                 [ 'Toolchain GHC source SHA256', 'ghc', 'ghc' ],
                 [

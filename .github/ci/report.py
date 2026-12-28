@@ -12,7 +12,7 @@ import time
 import xml.etree.ElementTree as ET
 
 env = os.environ
-minimum = {"chat": 100, "mq": 100, "openbsd": 50, "lifecycle": 1}
+minimum = {"chat": 100, "mq": 100, "openbsd": 81, "lifecycle": 1}
 
 
 def stable_release():

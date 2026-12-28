@@ -96,7 +96,7 @@ my %versions;
     close $versions_file or die "close sources/versions.tsv: $!\n";
 }
 for my $key (
-    qw(chat mq package ghc cabal-install openbsd-stable source-date-epoch))
+    qw(chat mq package ghc cabal-install openbsd-stable source-date-epoch haskell-openbsd))
 {
     die "Missing $key in sources/versions.tsv\n" unless defined $versions{$key};
 }
@@ -693,6 +693,25 @@ for my $backend (@backends) {
     my $chat_mq_commit         = source_pin( 'chat', 'simplexmq' );
     my $mq_commit              = source_pin( 'mq',   'main' );
     my $haskell_openbsd_commit = source_pin( 'mq',   'haskell-openbsd' );
+    my $haskell_openbsd_chat_commit = source_pin( 'chat', 'haskell-openbsd' );
+    die "Chat and MQ haskell-openbsd pins differ\n"
+      unless $haskell_openbsd_commit eq $haskell_openbsd_chat_commit;
+    my $haskell_openbsd_digest = source_digest( 'mq', 'haskell-openbsd' );
+    my $haskell_openbsd_chat_digest = source_digest( 'chat', 'haskell-openbsd' );
+    die "Chat and MQ haskell-openbsd digests differ\n"
+      unless $haskell_openbsd_digest eq $haskell_openbsd_chat_digest;
+    for my $profile (qw(chat mq)) {
+        my $cabal = open_read("$source/$profile/haskell-openbsd/openbsd.cabal");
+        my ($actual_openbsd_version) = $cabal =~ /^version:\s*(\S+)/mi;
+        die "Unexpected haskell-openbsd version in $profile tree\n"
+          unless defined $actual_openbsd_version
+          && $actual_openbsd_version eq $versions{'haskell-openbsd'};
+    }
+    my $common_project = open_read("$project/sources/common.project");
+    my ($cabal_index_state) = $common_project =~ /^index-state:\s*(\S+)\s*$/m;
+    die "sources/common.project does not pin index-state\n"
+      unless defined $cabal_index_state
+      && $cabal_index_state =~ /\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\z/;
     my $ghc_digest   = source_digest( 'ghc', 'ghc' );
     my $cabal_commit = source_pin( 'cabal-install', 'cabal-install' );
     my $cabal_digest = source_digest( 'cabal-install', 'cabal-install' );
@@ -713,7 +732,10 @@ for my $backend (@backends) {
             "Chat commit: $chat_commit",
             "Chat SimpleXMQ commit: $chat_mq_commit",
             "MQ commit: $mq_commit",
+            "Haskell OpenBSD version: $versions{'haskell-openbsd'}",
             "Haskell OpenBSD commit: $haskell_openbsd_commit",
+            "Haskell OpenBSD source SHA256: $haskell_openbsd_digest",
+            "Cabal index state: $cabal_index_state",
             "OpenBSD: $release $channel",
             "Architecture: $arch",
             "Kernel: $kernel_line",

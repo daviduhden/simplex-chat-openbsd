@@ -297,6 +297,34 @@ else {
     die "File contents differ\n"
       unless compare( 'sent.bin', 'received.bin' ) == 0;
     exchange( $bob, $alice, 'after-restart' );
+    # Exercise the split XFTP worker's write, digest and read paths while it
+    # owns the file store for this phase.
+    open my $split_out, '>:raw', 'split-sent.bin'
+      or die "Create split-sent.bin: $!";
+    print $split_out pack( 'C*', reverse( 0 .. 255 ) ) x 1024
+      or die "Write split-sent.bin: $!";
+    close $split_out or die "Close split-sent.bin: $!";
+    request( $alice, "/f \@bob $home/split-sent.bin", 'newChatItems' );
+    await_event( $alice, 'sndFileCompleteXFTP' );
+    my $split_file;
+    for ( 1 .. 60 ) {
+        my $split_history = request( $bob, '/tail @alice 50', 'chatItems' );
+        ($split_file) = grep {
+            defined
+              && $_->{fileName} eq 'split-sent.bin'
+              && $_->{fileProtocol} eq 'xftp'
+          }
+          map { $_->{chatItem}{file} } @{ $split_history->{chatItems} };
+        last if $split_file;
+        sleep 1;
+    }
+    die "Missing split XFTP invitation\n"
+      unless $split_file && $split_file->{fileId} =~ /^\d+$/;
+    request( $bob, "/fr $split_file->{fileId} encrypt=off $home/split-received.bin",
+        'rcvFileAccepted' );
+    await_event( $bob, 'rcvFileComplete' );
+    die "Split file contents differ\n"
+      unless compare( 'split-sent.bin', 'split-received.bin' ) == 0;
 }
 request( $_, '/_stop', 'chatStopped' ) for ( $alice, $bob );
 if ( $backend eq 'sqlite' ) {

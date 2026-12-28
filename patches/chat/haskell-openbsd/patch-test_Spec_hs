@@ -1,9 +1,262 @@
-Report the number of registered native cases before executing them.
+Report the number of registered native cases before executing them and
+add native regression tests for System.OpenBSD.Ipc framing, descriptor
+passing, malformed frames, relative removal and native spawn promises.
 
 Index: test/Spec.hs
 --- test/Spec.hs.orig
 +++ test/Spec.hs
-@@ -1626,6 +1626,7 @@ main :: IO ()
+@@ -36,7 +36,7 @@
+ import Data.ByteString qualified as BS
+ import Data.List (isInfixOf, nub)
+ import Data.Word (Word8)
+-import Foreign.C.Error (Errno (..), eBADF, eINVAL, eNOENT, ePERM, throwErrno)
++import Foreign.C.Error (Errno (..), eAGAIN, eBADF, eINVAL, eNOENT, ePERM, ePIPE, throwErrno)
+ import Foreign.C.Types (CInt (..), CSize (..))
+ import Foreign.Marshal.Alloc (free, mallocBytes)
+ import Foreign.Marshal.Array (allocaArray, peekArray)
+@@ -69,17 +69,24 @@
+     stdout,
+  )
+ import System.Posix.Directory (changeWorkingDirectory)
++import System.Posix.Files (createSymbolicLink)
+ import System.Posix.IO (
++    FdOption (CloseOnExec),
++    OpenMode (ReadOnly),
+     closeFd,
+     createPipe,
++    defaultFileFlags,
+     dup,
+     dupTo,
+     fdToHandle,
+     handleToFd,
++    openFd,
++    queryFdOption,
+     stdError,
+     stdInput,
+     stdOutput,
+  )
++import System.Posix.IO.ByteString qualified as IOBS
+ import System.Posix.Process (
+     ProcessStatus (..),
+     executeFile,
+@@ -102,6 +109,7 @@
+ import System.Timeout (timeout)
+
+ import System.OpenBSD
++import qualified System.OpenBSD.Ipc as Ipc
+
+ foreign import ccall unsafe "unistd.h _exit"
+     c__exit :: CInt -> IO ()
+@@ -159,6 +167,13 @@
+         Left (_ :: IOException) -> pure Pass
+         Right _ -> pure (Fail ("expected an IOError: " ++ context))
+
++expectIOException :: String -> IO a -> IO ()
++expectIOException context action = do
++    result <- try action
++    case result of
++        Left (_ :: IOException) -> pure ()
++        Right _ -> fail ("expected an IOException: " ++ context)
++
+ -- | The numeric code behind an 'Errno'.  'Errno' has no 'Show' instance.
+ errnoValue :: Errno -> CInt
+ errnoValue (Errno code) = code
+@@ -1034,6 +1049,182 @@
+         Left (_ :: IOException) -> pure ()
+         Right _ -> fail "getpeereid succeeded on a regular file"
+
++-- IPC tests
++
++ipcFrameTest :: IO Result
++ipcFrameTest = inChild "ipc-frames" $ do
++    (a, b) <- Ipc.createSocketPair
++    cloexecA <- queryFdOption a CloseOnExec
++    cloexecB <- queryFdOption b CloseOnExec
++    when (not cloexecA || not cloexecB) $
++        fail "socketpair descriptors are not close-on-exec"
++    Ipc.sendIpcMessage a (Ipc.IpcMessage 42 (BS.pack [1, 2, 3]) Nothing)
++    reply <- Ipc.recvIpcMessage b
++    case reply of
++        Ipc.IpcMessage kind payload Nothing
++            | kind == 42 && payload == BS.pack [1, 2, 3] -> pure ()
++        _ -> fail ("unexpected IPC reply: " ++ show reply)
++    Ipc.sendIpcMessage a (Ipc.IpcMessage 41 BS.empty Nothing)
++    empty <- Ipc.recvIpcMessage b
++    case empty of
++        Ipc.IpcMessage kind payload Nothing
++            | kind == 41 && BS.null payload -> pure ()
++        _ -> fail ("unexpected empty IPC reply: " ++ show empty)
++    let maxPayload = BS.replicate Ipc.maxIpcPayload 0x41
++    Ipc.sendIpcMessage a (Ipc.IpcMessage 250 maxPayload Nothing)
++    large <- Ipc.recvIpcMessage b
++    case large of
++        Ipc.IpcMessage kind payload Nothing
++            | kind == 250 && payload == maxPayload -> pure ()
++        _ -> fail "maximum IPC payload did not round-trip"
++    expectIOException "oversized IPC payload" $
++        Ipc.sendIpcMessage a (Ipc.IpcMessage 1 (BS.replicate (Ipc.maxIpcPayload + 1) 0) Nothing)
++    expectIOException "negative IPC descriptor" $
++        Ipc.sendIpcMessage a (Ipc.IpcMessage 1 BS.empty (Just (Fd (-1))))
++    closeFd b
++    expectIOException "IPC send to closed peer" $
++        Ipc.sendIpcMessage a (Ipc.IpcMessage 1 BS.empty Nothing)
++    closeFd a
++    (eofA, eofB) <- Ipc.createSocketPair
++    closeFd eofA
++    assertErrno ePIPE "clean IPC EOF" (Ipc.recvIpcMessage eofB)
++    closeFd eofB
++
++ipcDescriptorTest :: IO Result
++ipcDescriptorTest = inChild "ipc-descriptor" $ do
++    (a, b) <- Ipc.createSocketPair
++    source <- openFd "/dev/null" ReadOnly defaultFileFlags
++    Ipc.sendIpcMessage a (Ipc.IpcMessage 9 (BS.pack [7]) (Just source))
++    reply <- Ipc.recvIpcMessage b
++    case reply of
++        Ipc.IpcMessage kind payload (Just received) -> do
++            when (kind /= 9 || payload /= BS.pack [7]) $
++                fail "descriptor frame payload mismatch"
++            cloexec <- queryFdOption received CloseOnExec
++            when (not cloexec) $
++                fail "received descriptor is not close-on-exec"
++            closeFd source
++            stillOpen <- queryFdOption received CloseOnExec
++            when (not stillOpen) $
++                fail "received descriptor was not independent of sender"
++            closeFd received
++        _ -> fail ("unexpected descriptor reply: " ++ show reply)
++    closeFd a
++    closeFd b
++
++ipcMalformedFrameTest :: IO Result
++ipcMalformedFrameTest = inChild "ipc-malformed" $ do
++    let expectFailure label raw = do
++            (a, b) <- Ipc.createSocketPair
++            _ <- IOBS.fdWrite a (BS.pack raw)
++            closeFd a
++            result <- try (Ipc.recvIpcMessage b) :: IO (Either IOException Ipc.IpcMessage)
++            closeFd b
++            case result of
++                Left _ -> pure ()
++                Right _ -> fail ("accepted malformed IPC frame: " ++ label)
++    expectFailure "magic" [0x53, 0x58, 0x50, 0x00, 1, 13, 0, 0, 0, 0, 0, 0]
++    expectFailure "version" [0x53, 0x58, 0x50, 0x49, 2, 13, 0, 0, 0, 0, 0, 0]
++    expectFailure "flags" [0x53, 0x58, 0x50, 0x49, 1, 13, 0x80, 0, 0, 0, 0, 0]
++    expectFailure "reserved" [0x53, 0x58, 0x50, 0x49, 1, 13, 0, 1, 0, 0, 0, 0]
++    expectFailure "oversized" [0x53, 0x58, 0x50, 0x49, 1, 13, 0, 0, 0, 1, 0, 1]
++    expectFailure "truncated" [0x53, 0x58, 0x50, 0x49, 1, 13, 0, 0, 0, 0, 0, 4, 1, 2]
++    (slowA, slowB) <- Ipc.createSocketPair
++    Ipc.setSocketTimeouts slowB 50 0
++    _ <- IOBS.fdWrite slowA (BS.pack [0x53, 0x58])
++    assertErrno eAGAIN "whole-frame receive deadline" (Ipc.recvIpcMessage slowB)
++    closeFd slowA
++    closeFd slowB
++
++ipcUnlinkTest :: IO Result
++ipcUnlinkTest = inChild "ipc-unlink" $ do
++    pid <- getProcessID
++    let dir = "/tmp/openbsd-ipc-unlink-" ++ show pid
++        file = dir ++ "/file"
++        linkPath = dir ++ "/link"
++        target = dir ++ "/target"
++    ignoreIOException (removeFile file)
++    ignoreIOException (removeFile linkPath)
++    ignoreIOException (removeFile target)
++    ignoreIOException (removeDirectory dir)
++    createDirectoryIfMissing True dir
++    writeFile file "file"
++    writeFile target "target"
++    createSymbolicLink "target" linkPath
++    dirFd <- openFd dir ReadOnly (defaultFileFlags {directory = True})
++    Ipc.unlinkAt dirFd "file"
++    fileExists <- doesFileExist file
++    when fileExists (fail "unlinkAt did not remove regular file")
++    Ipc.unlinkAt dirFd "link"
++    linkExists <- doesFileExist linkPath
++    when linkExists (fail "unlinkAt did not remove symbolic link")
++    targetExists <- doesFileExist target
++    when (not targetExists) (fail "unlinkAt followed a final symbolic link")
++    forM_ ["", ".", "..", "a/b"] $ \bad ->
++        expectIOException ("unlinkAt invalid name " ++ show bad) (Ipc.unlinkAt dirFd bad)
++    closeFd dirFd
++    removeFile target
++    removeDirectory dir
++
++ipcSpawnPledgedTest :: IO Result
++ipcSpawnPledgedTest = withExecPledgeProbe $ \probe ->
++    inChild "ipc-spawn" $ do
++        nullHandle <- openFile "/dev/null" WriteMode
++        nullFd <- handleToFd nullHandle
++        _ <- dupTo nullFd stdOutput
++        _ <- dupTo nullFd stdError
++        when (nullFd > stdError) (closeFd nullFd)
++        hClose nullHandle
++        (a, b) <- Ipc.createSocketPair
++        pid <- Ipc.spawnPledged [Stdio] probe [] a
++        closeFd a
++        closeFd b
++        status <- waitForProcess pid
++        case status of
++            Just (Exited ExitSuccess) -> pure ()
++            other -> fail ("spawnPledged target failed: " ++ show other)
++        (c, d) <- Ipc.createSocketPair
++        pid2 <- Ipc.spawnPledged [Stdio] probe ["violate"] c
++        closeFd c
++        closeFd d
++        status2 <- waitForProcess pid2
++        case status2 of
++            Just (Terminated signal _) | signal == sigABRT -> pure ()
++            other -> fail ("spawnPledged violation was not SIGABRT: " ++ show other)
++        (e, f) <- Ipc.createSocketPair
++        expectIOException "spawnPledged without promises" $
++            Ipc.spawnPledged [] probe [] e
++        expectIOException "spawnPledged with invalid keep fd" $
++            Ipc.spawnPledged [Stdio] probe [] (Fd 1)
++        expectIOException "spawnPledged with excessive keep fd" $
++            Ipc.spawnPledged [Stdio] probe [] (Fd (fromIntegral (Ipc.maxIpcFd + 1)))
++        expectIOException "spawnPledged with missing executable" $
++            Ipc.spawnPledged [Stdio] "/nonexistent-simplex-helper" [] e
++        expectIOException "spawnPledged with empty executable" $
++            Ipc.spawnPledged [Stdio] "" [] e
++        expectIOException "spawnPledged with empty argument" $
++            Ipc.spawnPledged [Stdio] probe [""] e
++        expectIOException "spawnPledged with invalid environment" $
++            Ipc.spawnPledgedWithEnv [Stdio] probe [] [("", "x")] e
++        closeFd e
++        closeFd f
++        (g1, g2) <- Ipc.createSocketPair
++        noStdio <- forkProcess $ do
++            closeFd stdInput
++            closeFd stdOutput
++            closeFd stdError
++            pid3 <- Ipc.spawnPledged [Stdio] probe [] g1
++            status3 <- waitForProcess pid3
++            case status3 of
++                Just (Exited ExitSuccess) -> exitImmediately ExitSuccess
++                _ -> exitImmediately (ExitFailure 1)
++        closeFd g1
++        closeFd g2
++        status3 <- waitForProcess noStdio
++        case status3 of
++            Just (Exited ExitSuccess) -> pure ()
++            other -> fail ("spawnPledged with closed stdio failed: " ++ show other)
++
+ -- process-title tests
+
+ {- | Coordinate with a child over pipes to inspect its process title
+@@ -1612,6 +1803,11 @@
+     , ("random: arc4random works under pledge stdio", arc4randomPledgeTest)
+     , ("proc: daemonize detaches the process", daemonizeTest)
+     , ("proc: daemonize can preserve cwd and streams", daemonizePreserveTest)
++    , ("ipc: frames round-trip and validate bounds", ipcFrameTest)
++    , ("ipc: descriptor ownership and CLOEXEC", ipcDescriptorTest)
++    , ("ipc: malformed frames fail closed", ipcMalformedFrameTest)
++    , ("ipc: unlinkAt removes relative entries", ipcUnlinkTest)
++    , ("ipc: spawnPledged executes and enforces promises", ipcSpawnPledgedTest)
+     ]
+ #ifdef OPENBSD_80
+         ++ [("proc: getExecPath returns an absolute path", getExecPathTest)]
+@@ -1626,6 +1822,7 @@
  main = do
      hSetBuffering stdout LineBuffering
  #if defined(openbsd_HOST_OS)

@@ -6,3 +6,4 @@ ghc-bootstrap	9.10.3
 cabal-install	3.16.1.0
 openbsd-stable	8.0
 source-date-epoch	1798305304
+haskell-openbsd	3.0.0

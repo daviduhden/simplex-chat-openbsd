@@ -33,7 +33,7 @@ for my $line ( read_lines('sources/versions.tsv') ) {
     $versions{$1} = $2;
 }
 for my $key (
-    qw(chat mq package ghc ghc-bootstrap cabal-install openbsd-stable source-date-epoch)
+    qw(chat mq package ghc ghc-bootstrap cabal-install openbsd-stable source-date-epoch haskell-openbsd)
   )
 {
     die "Missing versions.tsv key: $key\n" unless defined $versions{$key};
@@ -41,6 +41,8 @@ for my $key (
 die "Invalid source-date-epoch in versions.tsv\n"
   unless $versions{'source-date-epoch'} =~ /\A[0-9]+\z/
   && $versions{'source-date-epoch'} <= 2147483647;
+die "Invalid haskell-openbsd version in versions.tsv\n"
+  unless $versions{'haskell-openbsd'} =~ /\A[0-9]+\.[0-9]+\.[0-9]+\z/;
 
 my @source_files = qw(
   sources/chat.tsv
@@ -386,6 +388,16 @@ for my $profile (qw(chat mq)) {
 my $common_project = join "\n", read_lines('sources/common.project');
 die "sources/common.project must enable +openbsd80 for package openbsd\n"
   unless $common_project =~ /^package openbsd\s*\n\s+flags:\s*\+openbsd80\s*$/m;
+die "sources/common.project must pin a dated Hackage index-state\n"
+  unless $common_project =~
+  /^index-state:\s*[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\s*$/m;
+my ($haskell_openbsd_series) = $versions{'haskell-openbsd'} =~ /\A([0-9]+\.[0-9]+)\.[0-9]+\z/;
+for my $profile (qw(chat mq)) {
+    my $group = $profile eq 'chat' ? 'simplexmq' : 'main';
+    my $cabal = join "\n", read_lines("patches/$profile/$group/patch-simplexmq_cabal");
+    die "simplexmq Cabal patch must constrain openbsd $haskell_openbsd_series.*\n"
+      unless $cabal =~ /openbsd ==\Q$haskell_openbsd_series\E\.\*/;
+}
 for my $line ( split /\n/, $common_project ) {
     next if $line =~ /^\s*--/;
     die "Remote project directive in sources/common.project: $line\n"
@@ -492,21 +504,11 @@ for my $pair (
 
 # Every patch must have a description preamble and Index header, no CRLF, and
 # no trailing whitespace on added lines. Hunk replay verifies exact context.
+my @patch_groups = grep { -d } glob 'patches/*/*';
 for my $file (
     sort grep { -f }
     map       { glob "$_/*" }
-    qw(
-    patches/ghc/common patches/ghc/amd64 patches/ghc/arm64
-    patches/ghc/stable patches/ghc/current
-    patches/cabal-install/common patches/cabal-install/amd64
-    patches/cabal-install/arm64 patches/cabal-install/stable
-    patches/cabal-install/current
-    patches/chat/main patches/chat/simplexmq patches/chat/haskell-openbsd
-    patches/chat/network patches/chat/entropy patches/chat/direct-sqlcipher
-    patches/chat/unix-time patches/chat/warp patches/mq/main
-    patches/mq/haskell-openbsd patches/mq/network patches/mq/entropy
-    patches/mq/direct-sqlcipher patches/mq/unix-time patches/mq/warp
-    )
+    @patch_groups
   )
 {
     next unless $file =~ m{/patch-[^/]+\z} || $file =~ m{/[A-Za-z]+Config\.h\z};

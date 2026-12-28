@@ -24,8 +24,10 @@ mq)
     ;;
 openbsd)
     package=openbsd
+    index_state=$(sed -n 's/^index-state:[[:space:]]*//p' "$root/sources/common.project")
+    [ -n "$index_state" ] || { echo "Missing index-state in sources/common.project" >&2; exit 1; }
     cd ../haskell-openbsd
-    printf 'packages: .\nindex-state: 2026-11-28T00:00:00Z\npackage openbsd\n  flags: +openbsd80\n' >cabal.project
+    printf 'packages: .\nindex-state: %s\npackage openbsd\n  flags: +openbsd80\n' "$index_state" >cabal.project
     ;;
 *) exit 2 ;;
 esac

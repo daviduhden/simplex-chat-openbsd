@@ -1,0 +1,51 @@
+Handle SIGTERM as well as SIGINT so rcctl stop and restart use the same
+orderly shutdown path that persists store logs and stats.
+
+Index: src/Simplex/Messaging/Server.hs
+--- src/Simplex/Messaging/Server.hs.orig
++++ src/Simplex/Messaging/Server.hs
+@@ -69,7 +69,6 @@
+ import Data.ByteString.Short (ShortByteString)
+ import qualified Data.ByteString.Short as SB
+ import Data.Constraint (Dict (..))
+-import Data.Dynamic (toDyn)
+ import Data.Either (fromRight, isRight, partitionEithers)
+ import Data.Foldable (foldrM)
+ import Data.Functor (($>), (<&>))
+@@ -98,7 +97,6 @@
+ import qualified Data.X509 as X
+ import qualified Data.X509.Validation as XV
+ import GHC.Conc (listThreads, threadStatus)
+-import GHC.Conc.Signal
+ import GHC.Conc.Sync (threadLabel)
+ import GHC.IORef (atomicSwapIORef)
+ import GHC.Stats (getRTSStats)
+@@ -140,6 +138,7 @@
+ import System.Exit (exitFailure, exitSuccess)
+ import System.IO (hPrint, hPutStrLn, hSetNewlineMode, universalNewlineMode)
+ import System.Mem.Weak (deRefWeak)
++import System.Posix.Signals (Handler (Catch), installHandler, sigINT, sigTERM)
+ import UnliftIO (timeout)
+ import UnliftIO.Concurrent
+ import UnliftIO.Directory (doesFileExist, renameFile)
+@@ -219,13 +218,13 @@
+
+     sigIntHandlerThread :: M s ()
+     sigIntHandlerThread = do
+-      flagINT <- newEmptyTMVarIO
+-      let sigINT = 2 -- CONST_SIGINT value
+-          sigIntAction = \_ptr -> atomically $ void $ tryPutTMVar flagINT ()
+-          sigIntHandler = Just (sigIntAction, toDyn ())
+-      void $ liftIO $ setHandler sigINT sigIntHandler
+-      atomically $ readTMVar flagINT
+-      logNote "Received SIGINT, stopping server..."
++      stopFlag <- newEmptyTMVarIO
++      let stopAction = atomically $ void $ tryPutTMVar stopFlag ()
++          stopHandler = Catch stopAction
++      void $ liftIO $ installHandler sigINT stopHandler Nothing
++      void $ liftIO $ installHandler sigTERM stopHandler Nothing
++      atomically $ readTMVar stopFlag
++      logNote "Received termination signal, stopping server..."
+
+     stopServer :: Server s -> M s ()
+     stopServer s = do
