@@ -1,4 +1,4 @@
-.Dd December 27, 2026
+.Dd December 28, 2026
 .Dt SIMPLEX-CHAT 1
 .Os
 .Sh NAME
@@ -8,9 +8,19 @@
 .Nm
 .Op Fl d Ar database
 .Op Fl k Ar key
+.Op Fl -backup-directory Ar directory
+.Op Fl -disable-backup
+.Op Fl -disable-vacuum
 .Op Fl s Ar servers
 .Op Fl -xftp-server Ar servers
 .Op Fl x
+.Op Fl -socks-proxy Ar address
+.Op Fl -socks-mode Ar mode
+.Op Fl -host-mode Ar mode
+.Op Fl -required-host-mode
+.Op Fl -smp-proxy Ar mode
+.Op Fl -smp-proxy-fallback Ar mode
+.Op Fl -tcp-timeout Ar seconds
 .Op Fl -files-folder Ar directory
 .Op Fl -temp-folder Ar directory
 .Op Fl -pool-size Ar count
@@ -18,8 +28,9 @@
 .Op Fl -create-schema
 .Op Fl y | Fl -yes-migrate
 .Op Fl e Ar command Op Fl t Ar seconds
+.Op Fl -user-display-name Ar name
 .Nm
-.Fl h | Fl v
+.Op Fl h | Fl -help | Fl v | Fl -version
 .Sh DESCRIPTION
 .Nm
 exchanges end-to-end encrypted messages and files over SimpleX.
@@ -29,10 +40,13 @@ On the first run, follow the prompts to create a local profile.
 .Pp
 The installed package determines the storage backend.
 The SQLite variant stores profiles in two local files.
-SQLCipher encryption requires a nonempty key.
+SQLCipher encryption is optional and requires a nonempty key on every
+start after the first encrypted start.
 The PostgreSQL variant stores the chat and agent schemas in a PostgreSQL
 database and requires libpq.
-Install the pgcrypto extension in the database before first use.
+Install the
+.Sy pgcrypto
+extension in the database before first use.
 Protect the database, backups and remote connections separately.
 .Pp
 The client runs with the invoking user's permissions.
@@ -57,13 +71,13 @@ to list local contact names,
 for chat commands and
 .Ic /quit
 to exit.
-.Pp
-The following options control the session.
-.Bl -tag -width Ds
+.Sh OPTIONS
+.Bl -tag -width "--backup-directory"
 .It Fl -create-schema
 Create missing PostgreSQL schemas.
 Without this option, both schemas must already exist and belong to the
 connecting role.
+This option applies only to the PostgreSQL variant.
 .It Fl d Ar database , Fl -database Ar database
 For the SQLite variant, use the specified path prefix for the chat and agent
 databases.
@@ -80,18 +94,42 @@ which uses the default local Unix-domain socket, role
 .Ql simplex ,
 and database
 .Ql simplex_v1 .
+.It Fl -backup-directory Ar directory
+Store SQLite migration backups in
+.Ar directory
+instead of the profile directory.
+This option applies only to the SQLite variant.
+.It Fl -disable-backup
+Disable the automatic SQLite backup taken before a migration.
+Back up both database files manually before using this option.
+This option applies only to the SQLite variant.
+.It Fl -disable-vacuum
+Do not vacuum the SQLite database after applying migrations.
+This option applies only to the SQLite variant.
 .It Fl e Ar command , Fl -execute Ar command
 Run one chat command and exit.
 Quote commands containing spaces.
 .It Fl -files-folder Ar directory
 Use this directory for sent and received files.
+.It Fl -host-mode Ar mode
+Prefer public or onion server hosts.
+The value
+.Cm onion
+selects onion hosts when a SOCKS proxy with isolate-by-auth is used;
+.Cm public
+selects public hosts.
+.It Fl -required-host-mode
+Refuse connections when the preferred server host type is unavailable.
 .It Fl h , Fl -help
 Display command-line options.
 .It Fl k Ar key , Fl -key Ar key
 Use a SQLCipher key for a new or previously encrypted SQLite profile.
 The default is an empty key.
 Command arguments can reveal the key in process listings and shell history.
+On open failure, an encrypted profile also prompts for its key when run
+interactively.
 Back up both databases before changing their key.
+This option applies only to the SQLite variant.
 .It Fl -pool-size Ar count
 Set the PostgreSQL connection pool size.
 The default is 1.
@@ -110,6 +148,38 @@ producing schemas
 and
 .Ql simplex_v1_agent_schema .
 This option applies only to the PostgreSQL variant.
+.It Fl -smp-proxy Ar mode
+Select private message routing:
+.Cm always ,
+.Cm unknown
+(the default),
+.Cm unprotected
+or
+.Cm never .
+.It Fl -smp-proxy-fallback Ar mode
+Allow direct connections when private routing is unavailable:
+.Cm no ,
+.Cm protected
+(the default, when the client address is protected) or
+.Cm yes .
+.It Fl -socks-proxy Ar address
+Use the SOCKS5 proxy at
+.Ar address .
+Accept the forms
+.Li ipv4:port
+and
+.Li :port ;
+authentication may be supplied in the proxy string supported by the
+client.
+.Fl x
+selects the local proxy at
+.Li 127.0.0.1:9050 .
+.It Fl -socks-mode Ar mode
+Select
+.Cm always
+(the default) to send relay connections through the SOCKS5 proxy, or
+.Cm onion
+to use the proxy for onion-only relays and allow public relays directly.
 .It Fl t Ar seconds , Fl -time Ar seconds
 Wait this long after sending the command specified with
 .Fl e
@@ -119,6 +189,11 @@ The default is three seconds.
 Use this directory for temporary transfers.
 Choose a private directory on the same filesystem as the download
 destination so completed files can be renamed.
+.It Fl -tcp-timeout Ar seconds
+Set the TCP timeout in seconds.
+The default is 7 seconds without a SOCKS5 proxy and 15 seconds with one.
+.It Fl -user-display-name Ar name
+Set the display name when creating a new profile.
 .It Fl v , Fl -version
 Display version information.
 Ignore the upstream installer suggestion.
@@ -127,12 +202,41 @@ Use
 to update the OpenBSD package.
 .It Fl x
 Use a local SOCKS5 proxy on port 9050.
+This is equivalent to selecting
+.Li 127.0.0.1:9050
+with
+.Fl -socks-proxy .
 .It Fl -xftp-server Ar servers
 Use the specified XFTP server addresses.
 Pass multiple addresses as one quoted, space-separated argument.
 .It Fl y , Fl -yes-migrate
 Automatically confirm forward database migrations.
 Back up the SQLite profile files or PostgreSQL database first.
+.It Fl -mute
+Start with notifications muted.
+.It Fl -chat-server-port Ar port
+Set the local chat server port.
+.El
+.Pp
+The upstream parser also accepts additional terminal, logging, relay,
+bot and file-acceptance options beyond the common options listed here.
+Run
+.Nm
+.Fl h
+or
+.Fl -help
+to list every option accepted by the installed build.
+The client also provides interactive chat commands; enter
+.Ic /help
+for topics and
+.Ic /help files
+for file transfers.
+.Sh ENVIRONMENT
+.Bl -tag -width HOME
+.It Ev HOME
+Used to locate the default
+.Pa ~/.simplex
+profile directory and user configuration.
 .El
 .Sh FILES
 .Bl -tag -width Ds
@@ -140,9 +244,18 @@ Back up the SQLite profile files or PostgreSQL database first.
 Default chat database for the SQLite/SQLCipher variant.
 .It Pa ~/.simplex/simplex_v1_agent.db
 Default messaging agent database for the SQLite/SQLCipher variant.
-.It Pa /usr/local/share/simplex/docs/simplex-chat.md
-Profile, transfer and recovery instructions.
+.It Pa /usr/local/share/simplex/docs/administration/simplex-chat.md
+Profile, transfer, relay, proxy and recovery instructions.
+.It Pa /usr/local/share/simplex/docs/administration/storage.md
+SQLite, SQLCipher and PostgreSQL storage details.
 .El
+.Sh EXIT STATUS
+.Nm
+exits 0 when the requested command or interactive session completes
+normally and greater than 0 on a usage, configuration, database,
+migration or network error.
+Database and file errors are printed to standard error or the terminal
+before exit.
 .Sh EXAMPLES
 Open a separate SQLite profile without encryption.
 .Bd -literal -offset indent
@@ -154,6 +267,11 @@ simplex-chat -d "$HOME/.simplex/work"
 Create the default PostgreSQL schemas on the first run.
 .Bd -literal -offset indent
 simplex-chat --create-schema
+.Ed
+.Pp
+Use a private proxy for all relay connections.
+.Bd -literal -offset indent
+simplex-chat --socks-proxy 127.0.0.1:9050 --socks-mode always
 .Ed
 .Pp
 Show help from an existing default profile and exit.
@@ -169,11 +287,52 @@ Send a file to a connected contact at the chat prompt.
 The recipient can accept the transfer with
 .Ic /fr Ar file_id Ar path
 using the displayed transfer ID.
+.Sh DIAGNOSTICS
+A wrong SQLCipher key or unreadable database file prevents the profile
+from opening; check the key and file permissions before replacing the
+profile.
+A PostgreSQL connection failure prints the connection string and the
+underlying libpq error; test the role, database, schema, socket or host,
+and password file with
+.Xr psql 1
+as the same user.
+A migration failure leaves the database unchanged when SQLite backups
+are enabled; preserve the backup and the original database files.
 .Sh SEE ALSO
 .Xr pkg_add 1 ,
+.Xr pkg_info 1 ,
+.Xr psql 1 ,
 .Xr smp-server 1 ,
 .Xr xftp-server 1
 .Rs
 .%T SimpleX Chat CLI Guide
 .%U https://github.com/simplex-chat/simplex-chat/blob/3fd286b2a678121af3bea70f883f9d1da6317560/docs/CLI.md
 .Re
+.Sh AUTHORS
+The simplex-chat-openbsd distribution is maintained by
+.An David Uhden Collado .
+SimpleX Chat and SimpleXMQ are developed by their upstream contributors.
+.Sh CAVEATS
+The PostgreSQL variant stores the profile in a database and does not
+provide SQLCipher encryption for that database.
+The SQLite variant stores the database key in command-line arguments
+only at startup; a lost key cannot be recovered from the database file.
+MQ and Chat snapshots can share the same upstream version across
+different rolling distributions; identify a build by its dated tag and
+package digest.
+.Sh SECURITY CONSIDERATIONS
+The client runs outside the server pledge and unveil policy.
+Use a private directory with mode 0700 and
+.Ic umask 077
+for profile databases, attachments and temporary files.
+The default SQLite key is empty; set a nonempty key when encryption is
+required and protect it separately from the database.
+Command arguments, environment variables and terminal output can expose
+keys, connection strings, invitations and message content.
+Installing the SQLCipher or PostgreSQL package does not protect the
+host from a compromised user account or a malicious database server.
+See
+.Pa /usr/local/share/simplex/docs/security/overview.md
+and
+.Pa /usr/local/share/simplex/docs/security/threat-model.md
+for deployment limits.

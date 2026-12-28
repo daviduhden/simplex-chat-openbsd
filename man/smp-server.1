@@ -9,121 +9,51 @@
 .Cm init
 .Op Fl a Ar algorithm
 .Op Fl -disable-store-log
-.Op Fl -disable-web
-.Op Fl -accept-reports Ar on | off
+.Op Fl -daily-stats
 .Op Fl -ip Ar address
 .Op Fl n Ar hostname
+.Op Fl -password Ar password | Fl -no-password
+.Op Fl -control-port Ar port
+.Op Fl -socks-proxy Ar proxy
+.Op Fl -own-domains Ar domains
+.Op Fl -source-code Ar uri
+.Op Fl -web-path Ar directory
+.Op Fl -disable-web
+.Op Fl -accept-reports Ar on | off
 .Op Fl y
-.Op Ar options
 .Nm
 .Cm start
-.Op Fl -confirm-migrations Ar direction
-.Op Ar options
+.Op Fl -confirm-migrations Ar up | down
+.Op Fl -maintenance
+.Op Fl -compact-log
+.Op Fl -log-level Ar level
+.Op Fl -skip-warnings
 .Nm
 .Cm cert
-.Op Ar options
+.Op Fl a Ar algorithm
+.Op Fl -cn Ar name
 .Nm
 .Cm delete
 .Nm
 .Cm database
-.Ar command
-.Op Ar options
+.Cm import | export | delete
+.Op Fl d Ar connstr
+.Op Fl -database Ar connstr
+.Op Fl -schema Ar schema
+.Op Fl -pool-size Ar count
+.Op Fl -table Ar all | queues | messages
 .Nm
-.Fl h | Fl v
+.Fl h | Fl -help | Fl v | Fl -version
 .Sh DESCRIPTION
 .Nm
 relays end-to-end encrypted messages between SimpleX clients.
 Use
 .Fl h
-after a subcommand to list its options.
-.Bl -tag -width database
-.It Cm init
-Create the server configuration and TLS credentials.
-Use empty configuration and state directories.
-Initialization clears their contents when the INI file is absent.
-Use
-.Fl y
-.Pq Fl -yes
-to accept defaults without prompting.
-Non-interactive initialization requires
-.Fl -accept-reports Ar on
-or
-.Fl -accept-reports Ar off ;
-interactive initialization prompts for link reporting.
-This generates a random password for creating queues.
-Protect the printed address and service logs because they can include it.
-Use
-.Fl -disable-web
-to omit the embedded web listener.
-The
-.Fl n
-.Pq Fl -fqdn
-option sets the host name used in the TLS certificate.
-Without a host name,
-.Fl -ip
-supplies the certificate name and defaults to 127.0.0.1.
-The listener ports are set by
-.Ic port
-in the
-.Sq TRANSPORT
-section of the configuration file.
-The generated configuration lists 5223 and 443.
-Remove 443 before an unprivileged start.
-Check the separate web listener settings as well.
-.It Cm start
-Read the configuration and run the server in the foreground.
-In the PostgreSQL variant, the server applies database schema migrations when
-starting with the database storage modes.
-The
-.Fl -confirm-migrations
-option accepts
-.Ar up
-or
-.Ar down .
-.Ar up
-applies pending forward migrations and refuses downgrades.
-.Ar down
-also permits downgrade migrations and must only be used after verifying a
-backup and binary compatibility.
-Without the option, the server asks for confirmation interactively.
-The provided
-.Cm smp_server
-service script passes
-.Fl -confirm-migrations Cm up
-so unattended starts apply forward migrations and refuse downgrades.
-Take a database backup before restarting an upgraded server.
-.It Cm cert
-Generate replacement online TLS server credentials using the server CA.
-.It Cm delete
-After confirmation, recursively remove the configuration and log
-directories, including the credentials and any local state stored there.
-Stop the service and back up those directories before using this command.
-On the packaged service paths, the service account can erase
-credentials but cannot remove the configuration directory from
-.Pa /etc/simplex .
-Deletion may stop before removing state.
-Avoid this command when uninstalling the package.
-Reinitializing generates a different server identity.
-.It Cm database Ar command
-Manage PostgreSQL queue and message stores in the PostgreSQL variant.
-Use
-.Ic import
-to import existing store logs,
-.Ic export
-to write store logs, or
-.Ic delete
-to print the
-.Xr psql 1
-command and schema removal statement.
-Specify the target with
-.Fl -database
-and
-.Fl -schema .
-For a combined import, retain both log files and let the importer
-create the target schema.
-.El
+after a subcommand to list all options, including operator and hosting
+metadata accepted by
+.Cm init .
 .Pp
-The SQLite package provides memory storage with an optional store log.
+The sqlite variant provides memory storage with an optional store log.
 The PostgreSQL variant keeps memory and store-log storage available and adds
 optional PostgreSQL storage configured with
 .Ic store_queues ,
@@ -183,10 +113,46 @@ and optional
 .Ic report_webhook_auth
 .Pq basic or bearer
 to send new reports as JSON POST requests with bounded retries.
-Plain HTTP with authentication is permitted only for loopback hosts.
+Plain HTTP with authentication is permitted only for loopback names and
+the literal host
+.Li 0.0.0.0 ,
+which is not a safe remote destination; use HTTPS for remote webhooks
+and place the webhook listener behind loopback or firewall controls.
 HTTP and HTTPS webhooks initialize the TLS client trust store, so a
 configured webhook adds the selected CA trust-store path to the sandbox
 rules.
+The NAMES resolver and webhook client select a trust store from nonempty
+.Ev SSL_CERT_FILE
+and
+.Ev SSL_CERT_DIR ,
+otherwise nonempty
+.Ev SYSTEM_CERTIFICATE_PATH ,
+otherwise
+.Pa /etc/ssl/cert.pem .
+.Ss Outbound proxy and names
+The
+.Sq PROXY
+section configures outbound SOCKS5 proxying and private message
+forwarding:
+.Ic socks_proxy ,
+.Ic socks_mode
+(default
+.Ql onion ),
+.Ic host_mode ,
+.Ic required_host_mode ,
+.Ic own_server_domains ,
+.Ic client_concurrency
+and
+.Ic forward_workers .
+The optional
+.Sq NAMES
+resolver can use an HTTP or HTTPS endpoint configured with
+.Ic enable ,
+.Ic resolver_endpoint
+and related settings.
+Review these settings and their trust paths with the
+.Pa /usr/local/share/simplex/docs/administration/configuration.md
+guide.
 .Ss OpenBSD sandboxing
 The
 .Ox
@@ -212,9 +178,9 @@ promise and write permission for the selected socket file.
 A TCP connection alone does not require that promise.
 Configure explicit TLS and password file paths.
 PostgreSQL service files are rejected in the sandboxed start path.
-Empty sandbox paths, paths containing NUL, CR, or LF bytes, root path rules,
-invalid sandbox permissions, non-decimal or out-of-range PostgreSQL ports, and
-Unix socket hosts containing control characters or
+Empty sandbox paths, control characters in paths, root path rules,
+invalid sandbox permissions, non-decimal or out-of-range PostgreSQL ports,
+and Unix socket hosts containing control characters or
 .Ql .
 or
 .Ql ..
@@ -223,7 +189,7 @@ Keep the PostgreSQL data directory outside all service paths.
 The
 .Dq exec ,
 .Dq error ,
-.Dq proc ,
+.Dq proc
 and
 .Dq prot_exec
 promises are not requested.
@@ -236,12 +202,19 @@ closing stores.
 The administrative
 .Cm init ,
 .Cm cert ,
-.Cm delete ,
+.Cm delete
 and
 .Cm database
 commands are not sandboxed.
-The current TCP listener prefers IPv4 on OpenBSD; configure and test the
-selected address family separately.
+The current TCP listener binds a wildcard address on one selected family
+and prefers IPv4 when both are available; there is no option to request
+IPv6 or bind both families, so ordinary dual-stack hosts listen on IPv4
+only.
+The
+.Ic host
+value is used for the advertised address, not to restrict bind
+interfaces.
+Inspect actual sockets and publish only addresses that are bound.
 .Ss Running as a service
 The package provides the
 .Cm smp_server
@@ -254,6 +227,10 @@ for example
 If web serving is enabled, configure its listeners as well.
 After editing the configuration, restart the service with
 .Xr rcctl 8 .
+An OpenBSD login class named
+.Cm smp_server
+can limit the service's resources; see
+.Xr login.conf 5 .
 .Pp
 The
 .Fl a
@@ -274,9 +251,156 @@ the server invokes base
 so ED448 is not usable with the packaged server.
 Keep the CA private key offline after initialization and retain the CA
 certificate and online server credentials on the host.
+The serving process never unveils
+.Pa ca.key
+or the configuration directory; the unsandboxed certificate command
+uses the CA key during renewal.
 Verify the server address and fingerprint printed by
 .Cm init
 before sharing them with clients.
+.Sh OPTIONS
+.Bl -tag -width database
+.It Cm init
+Create the server configuration and TLS credentials.
+Use empty configuration and state directories.
+Initialization clears their contents when the INI file is absent.
+Use
+.Fl y
+.Pq Fl -yes
+to accept defaults without prompting.
+Non-interactive initialization requires
+.Fl -accept-reports Ar on | off ;
+interactive initialization prompts for link reporting.
+Use
+.Fl -no-password
+to allow queue creation without a password, or
+.Fl -password Ar password
+to set one; otherwise initialization generates a random password.
+Protect the printed address and service logs because they can include it.
+Use
+.Fl -disable-store-log
+to disable the default queue store log and
+.Fl -daily-stats
+to enable daily statistics.
+Use
+.Fl -disable-web
+to omit the embedded web listener and
+.Fl -web-path Ar directory
+to select its generated static directory.
+The
+.Fl n
+.Pq Fl -fqdn
+option sets the host name used in the TLS certificate.
+Without a host name,
+.Fl -ip
+supplies the certificate name and defaults to 127.0.0.1.
+The listener ports are set by
+.Ic port
+in the
+.Sq TRANSPORT
+section of the configuration file.
+The generated configuration lists 5223 and 443.
+Remove 443 before an unprivileged start.
+Check the separate web listener settings as well.
+The
+.Fl -socks-proxy
+option enables an outbound SOCKS5 proxy for forwarding messages to
+onion-only servers.
+.Fl -own-domains
+declares this server's own host names.
+.Fl -source-code
+sets the source URI recorded in server information.
+.It Cm start
+Read the configuration and run the server in the foreground.
+In the PostgreSQL variant, the server applies database schema migrations when
+starting with the database storage modes.
+In the pinned code the queue store always applies pending forward
+queue-schema migrations at startup without prompting, and the
+.Fl -confirm-migrations
+option cannot authorize a queue-schema downgrade.
+The option controls the PostgreSQL message store.
+It accepts
+.Cm up
+or
+.Cm down .
+.Cm up
+applies pending forward message-store migrations and refuses downgrades.
+.Cm down
+also permits message-store downgrade migrations and must only be used
+after verifying a backup and binary compatibility.
+Without the option, the server asks for message-store migration
+confirmation interactively.
+The provided
+.Cm smp_server
+service script passes
+.Pq Fl -confirm-migrations Cm up
+so unattended message-store starts apply forward migrations and refuse
+downgrades.
+Take a database backup before restarting an upgraded server.
+.Fl -maintenance ,
+.Fl -compact-log ,
+.Fl -log-level
+and
+.Fl -skip-warnings
+adjust maintenance and diagnostic behavior for
+.Cm start ;
+review the generated configuration and service logs before using them
+unattended.
+.It Cm cert
+Generate replacement online TLS server credentials using the server CA.
+Use
+.Fl a
+to select the signature algorithm and
+.Fl -cn
+to set the certificate common name.
+.It Cm delete
+After confirmation, recursively remove the configuration and log
+directories, including the credentials and any local state stored there.
+Stop the service and back up those directories before using this command.
+On the packaged service paths, the service account can erase
+credentials but cannot remove the configuration directory from
+.Pa /etc/simplex .
+Deletion may stop before removing state.
+Avoid this command when uninstalling the package.
+Reinitializing generates a different server identity.
+.It Cm database Ar command
+Manage PostgreSQL queue and message stores in the PostgreSQL variant.
+Use
+.Ic import
+to import existing store logs,
+.Ic export
+to write store logs, or
+.Ic delete
+to print the
+.Xr psql 1
+command and schema removal statement.
+These commands do not read
+.Ic db_connection ,
+.Ic db_schema
+or
+.Ic db_pool_size
+from the server configuration; supply the target with
+.Fl -database ,
+.Fl -schema
+and
+.Fl -pool-size .
+The default target is
+.Li postgresql://smp@/smp_server_store
+with schema
+.Li smp_server .
+Use
+.Fl -table
+to select
+.Cm queues ,
+.Cm messages
+or
+.Cm all .
+A combined import needs
+.Ic enable = on
+in
+.Sq STORE_LOG
+and an absent target schema; read the storage guide before importing.
+.El
 .Sh ENVIRONMENT
 The following environment variables override the default configuration and
 state directories for manual invocations.
@@ -287,6 +411,12 @@ The installed service uses the directories listed under
 Override the configuration directory for manual invocations.
 .It Ev SMP_SERVER_LOG_PATH
 Override the log and local state directory for manual invocations.
+.It Ev SSL_CERT_FILE , Ev SSL_CERT_DIR
+Override the CA trust store used by the NAMES resolver and configured
+report webhook client when either variable is nonempty.
+.It Ev SYSTEM_CERTIFICATE_PATH
+Fallback CA trust-store path when the SSL overrides are unset or empty
+and a resolver or report webhook is configured.
 .El
 .Sh FILES
 .Bl -tag -width Ds
@@ -296,15 +426,35 @@ Server configuration.
 TLS credentials, including
 .Pa ca.crt ,
 .Pa server.crt ,
+.Pa server.key ,
 and
-.Pa server.key .
+.Pa fingerprint .
+Keep
+.Pa ca.key
+offline or in protected backup storage.
 .It Pa /var/simplex/smp-server/
-Local state and log directory.
+Local state and log directory, including
+.Pa smp-server-store.log ,
+.Pa smp-server-messages.log ,
+.Pa smp-server-ntfs.log
+and optional statistics files.
 .It Pa /etc/rc.d/smp_server
 Service script.
-.It Pa /usr/local/share/simplex/docs/services.md
+.It Pa /usr/local/share/simplex/docs/administration/services.md
 Account creation, PostgreSQL and recovery procedures.
+.It Pa /usr/local/share/simplex/docs/administration/smp-server.md
+Relay administration guide.
+.It Pa /usr/local/share/simplex/docs/administration/configuration.md
+Configuration reference.
 .El
+.Sh EXIT STATUS
+.Nm
+exits 0 on successful completion, including a clean signal-driven
+shutdown, and greater than 0 when initialization, configuration,
+credential, sandbox, database or network setup fails.
+Startup errors are written to standard error and, for the service, to
+syslog through
+.Xr logger 1 .
 .Sh EXAMPLES
 After preparing the account and private directories, initialize
 a new instance as
@@ -331,13 +481,86 @@ doas rcctl enable smp_server
 doas rcctl start smp_server
 doas rcctl check smp_server
 .Ed
+.Pp
+Test a PostgreSQL connection as the service user before enabling
+database storage.
+.Bd -literal -offset indent
+doas -u _simplexsmp psql -X -w \\
+    'host=/tmp port=5432 dbname=smp_server_store user=smp passfile=/etc/simplex/smp-server/pgpass' \\
+    -c 'SELECT current_user, current_database()'
+.Ed
+.Sh DIAGNOSTICS
+A wrong or missing certificate private key causes startup to fail.
+Verify file ownership by the service account and mode 0600.
+An unprivileged start on port 443 fails; change the transport and web
+ports in the INI file before starting the service.
+A PostgreSQL sandbox rejection names the offending service file, port,
+socket path or overlapping path; correct the configuration rather than
+weakening the sandbox.
+A PostgreSQL login failure should be tested with
+.Xr psql 1
+using the same host, role, database and passfile.
+A startup failure after a package update can indicate an unavailable
+shared library; compare
+.Pa BUILDINFO ,
+the kernel and the installed package repository.
 .Sh SEE ALSO
+.Xr logger 1 ,
+.Xr openssl 1 ,
+.Xr pkg_add 1 ,
+.Xr pkg_info 1 ,
+.Xr psql 1 ,
 .Xr simplex-chat 1 ,
 .Xr xftp-server 1 ,
 .Xr pledge 2 ,
 .Xr unveil 2 ,
+.Xr login.conf 5 ,
+.Xr newsyslog.conf 5 ,
+.Xr rc.d 8 ,
 .Xr rcctl 8
 .Rs
 .%T SimpleX Messaging Protocol
 .%U https://github.com/simplex-chat/simplexmq/blob/ad705f55510defbded8849c1293cf018285458fb/protocol/simplex-messaging.md
 .Re
+.Sh AUTHORS
+The simplex-chat-openbsd distribution is maintained by
+.An David Uhden Collado .
+SimpleX Chat and SimpleXMQ are developed by their upstream contributors.
+.Sh CAVEATS
+The PostgreSQL variant is required for database-backed queue and message
+storage; the sqlite variant supports memory and store-log modes only.
+Database import commands do not inherit database settings from the INI
+file.
+The service uses forward migrations on unattended starts and refuses
+downgrades; the pinned SMP queue store always applies queue-schema
+migrations forward at startup, even on manual starts or with
+.Fl -confirm-migrations Cm down .
+Restoring an older schema requires restoring a matching backup.
+Initialization writes
+.Sq WEB
+.Ic cert
+and
+.Ic key
+paths but does not create
+.Pa web.crt
+or
+.Pa web.key ;
+provision them before enabling embedded HTTPS.
+OpenBSD-current packages depend on the exact snapshot and library ABI
+recorded in the candidate metadata.
+.Sh SECURITY CONSIDERATIONS
+The serving process is confined by pledge and unveil with exact
+configuration and credential files, writable state directories and no
+exec or error promises.
+The administrative commands run outside this sandbox and must be run as
+the service account with a private umask.
+Never run
+.Cm delete
+on packaged service paths as a substitute for package removal; it can
+destroy credentials and stop before clearing state.
+Plain HTTP webhook authentication is accepted for
+.Li 0.0.0.0
+and loopback names by the pinned validation code; prefer HTTPS for any
+remote destination.
+Protect the queue creation password, server identity and logs as
+credentials.

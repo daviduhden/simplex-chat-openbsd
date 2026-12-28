@@ -1,4 +1,4 @@
-.Dd December 27, 2026
+.Dd December 28, 2026
 .Dt XFTP-SERVER 1
 .Os
 .Sh NAME
@@ -16,111 +16,33 @@
 .Op Fl -web-path Ar directory
 .Nm
 .Cm start
-.Op Fl -confirm-migrations Ar direction
+.Op Fl -confirm-migrations Ar up | down
 .Nm
 .Cm cert
-.Op Ar options
+.Op Fl a Ar algorithm
+.Op Fl -cn Ar name
 .Nm
 .Cm delete
 .Nm
-.Cm database Ar command
+.Cm database
+.Cm import | export
 .Nm
-.Fl h | Fl v
+.Fl h | Fl -help | Fl v | Fl -version
 .Sh DESCRIPTION
 .Nm
 stores encrypted file data for uploads and downloads by SimpleX clients.
+It is also invoked upstream as
+.Sy file-server ;
+the installed executable and configuration file use the
+.Nm
+and
+.Pa file-server.ini
+names.
 Use
 .Fl h
-after a subcommand to list its options.
-.Bl -tag -width database
-.It Cm init
-Create the server configuration and TLS credentials.
-Use this command only for initial setup.
-It clears the contents of the configuration and log directories,
-including any file store placed inside them.
-.Fl p
-.Pq Fl -path
-specifies the file store directory and
-.Fl q
-.Pq Fl -quota
-specifies its storage limit, for example
-.Li 100gb .
-Both options are required.
-The
-.Fl n
-.Pq Fl -fqdn
-option sets the host name used in the TLS certificate.
-Without a host name,
-.Fl -ip
-supplies the certificate name and defaults to 127.0.0.1.
-The generated configuration listens on port 443.
-Select an unprivileged port before starting.
-New uploads are allowed without a password by default.
-Set
-.Ic create_password
-in the
-.Sq AUTH
-section to restrict uploads.
-Use
-.Ic new_files
-with value
-.Ql off
-to refuse new uploads while allowing existing downloads.
-.It Cm start
-Read the configuration and run the server in the foreground.
-In the PostgreSQL variant, the server applies database schema migrations when
-.Ic store_files
-is set to
-.Ql database .
-The
-.Fl -confirm-migrations
-option accepts
-.Ar up
-or
-.Ar down .
-.Ar up
-applies pending forward migrations and refuses downgrades.
-.Ar down
-also permits downgrade migrations and must only be used after verifying a
-backup and binary compatibility.
-Without the option, the server asks for confirmation interactively.
-The provided
-.Cm xftp_server
-service script passes
-.Fl -confirm-migrations Cm up
-so unattended starts apply forward migrations and refuse downgrades.
-Take a database backup before restarting an upgraded server.
-.It Cm cert
-Generate replacement online TLS server credentials using the server CA.
-.It Cm delete
-After confirmation, recursively remove the configuration and log
-directories, including any file store placed inside them.
-A file store outside those directories is left on disk.
-Stop the service and back up its credentials and state before using
-this command.
-On the packaged service paths, the service account can erase
-credentials but cannot remove the configuration directory from
-.Pa /etc/simplex .
-Deletion may stop before removing state.
-Avoid this command when uninstalling the package.
-Reinitializing generates a different server identity.
-.It Cm database Ar command
-Manage the PostgreSQL file metadata store in the PostgreSQL variant.
-Use
-.Ic import
-to import an existing store log or
-.Ic export
-to write a store log.
-Both commands use the connection and schema in the server configuration.
-Stop the service and back up the log, metadata and file store together.
-An import renames the existing log with a
-.Pa .bak
-suffix.
-An export refuses to overwrite a log.
-Neither operation moves file contents.
-.El
+after a subcommand to list all options.
 .Pp
-The SQLite package provides memory storage with an optional store log.
+The sqlite variant provides memory storage with an optional store log.
 The PostgreSQL variant keeps memory and store-log storage available and adds
 optional PostgreSQL storage configured with
 .Ic store_files ,
@@ -155,10 +77,13 @@ logs and generated web files in the configured directories.
 Only the exact configuration and credential files are unveiled rather
 than the whole configuration directory.
 Writable rules that overlap
-read-only configuration, key, certificate or database paths are rejected.
+read-only configuration, key, certificate or database paths are rejected,
+and set-user-ID execution is refused.
 The default process can access the configured file store directly.
-In experimental split mode the store root must be owned by the service
-user with mode 0700, no set-ID bits and no symlink traversal.
+In experimental split mode the store root must be absolute, canonical,
+owned by the service user, and have no group, other or set-ID permission
+bits; 0700 is recommended.
+Symlink traversal and overlap with other unveiled paths reject startup.
 Keep the store path stable across restarts.
 The server handles
 .Dv SIGINT
@@ -175,9 +100,9 @@ promise and write permission for the selected socket file.
 A TCP connection alone does not require that promise.
 Configure explicit TLS and password file paths.
 PostgreSQL service files are rejected in the sandboxed start path.
-Empty sandbox paths, paths containing NUL, CR, or LF bytes, root path rules,
-invalid sandbox permissions, non-decimal or out-of-range PostgreSQL ports, and
-Unix socket hosts containing control characters or
+Empty sandbox paths, control characters in paths, root path rules,
+invalid sandbox permissions, non-decimal or out-of-range PostgreSQL ports,
+and Unix socket hosts containing control characters or
 .Ql .
 or
 .Ql ..
@@ -186,7 +111,7 @@ Keep the PostgreSQL data directory outside all service paths.
 The default start path does not request
 .Dq exec ,
 .Dq error ,
-.Dq proc ,
+.Dq proc
 or
 .Dq prot_exec .
 The experimental file worker described below uses a transient
@@ -195,33 +120,41 @@ startup promise for the dynamic loader and drops it before serving.
 The administrative
 .Cm init ,
 .Cm cert ,
-.Cm delete ,
+.Cm delete
 and
 .Cm database
 commands are not sandboxed.
+The TCP listener binds a wildcard address on one selected family,
+preferring IPv4 when both are available; there is no option to request
+IPv6 or bind both families, so ordinary dual-stack hosts listen on IPv4
+only.
+The
+.Ic host
+value is used for the advertised address, not to restrict bind
+interfaces.
+Inspect actual sockets and publish only addresses that are bound.
 .Ss Experimental file-store privilege separation
 Setting the environment variable
 .Ev SIMPLEX_PRIVSEP
 to
 .Li 1
 enables experimental file-store privilege separation.
-The supplied service keeps this mode disabled.
-In this mode the configured
+The supplied
+.Cm xftp_server
+service does not set
+.Ev SIMPLEX_PRIVSEP
+itself; ensure the rc.d environment leaves it unset or set to
+.Li 0
+for direct storage.
+In split mode the configured
 .Sq FILES
 .Ic path
-must be absolute, canonical, and separate from every other unveiled path
-(including configuration, log/state, static, web, and PostgreSQL paths).
+must be absolute, canonical, owned by the service user, have no group,
+other or set-ID permission bits, and remain separate from every other
+unveiled path including configuration, log/state, static, web and
+PostgreSQL paths.
 Symlink traversal and overlapping paths reject startup, and the
 network-facing server process no longer unveils the file-store directory.
-Before applying its own sandbox, the server starts a fresh
-.Nm
-process with process title
-.Dq xftp-server: file-worker
-that owns only the canonical store root under its own locked unveil rule and
-pledge set without
-.Dq exec
-or
-.Dq error .
 The parent adds the
 .Dq unix
 and
@@ -231,21 +164,28 @@ promises and receives one descriptor per bounded IPC frame using
 the worker needs only
 .Dq unix
 and
-.Dq sendfd .
-Stored contents are streamed directly over the descriptor.
+.Dq sendfd
+and has no Internet or DNS access.
+Stored contents are streamed directly over the returned descriptor.
 The worker is stopped and reaped when the server exits, and malformed,
 oversized or truncated frames and other protocol violations exit the
 worker with a nonzero status.
 Once split mode is selected, a missing or failed worker is a hard error
 and direct storage access is never used as a fallback.
 Values other than unset, empty,
-.Li 0 ,
+.Li 0
 or
 .Li 1
 reject startup, as do invalid, relative, root, symlinked, overlapping or
 unsafe store paths and IPC errors.
-Review the validation record for the installed version before using
-this experimental mode.
+This mode shares the service account's UID and remains experimental;
+review the current validation status before enabling it on a production
+relay.
+See
+.Pa /usr/local/share/simplex/docs/security/privilege-matrix.md
+and
+.Pa /usr/local/share/simplex/docs/architecture/ipc.md
+for the process and protocol details.
 .Ss Running as a service
 The package provides the
 .Cm xftp_server
@@ -259,6 +199,10 @@ for example
 If web serving is enabled, configure its listeners as well.
 After editing the configuration, restart the service with
 .Xr rcctl 8 .
+An OpenBSD login class named
+.Cm xftp_server
+can limit the service's resources; see
+.Xr login.conf 5 .
 .Pp
 The
 .Fl a
@@ -278,6 +222,111 @@ ED448 is not usable with the packaged server because LibreSSL does not
 implement it.
 Keep the CA private key offline after initialization and retain the CA
 certificate and online server credentials on the host.
+The serving process never unveils
+.Pa ca.key
+or the configuration directory; the unsandboxed certificate command
+uses the CA key during renewal.
+.Sh OPTIONS
+.Bl -tag -width database
+.It Cm init
+Create the server configuration and TLS credentials.
+Use this command only for initial setup.
+It clears the contents of the configuration and log directories,
+including any file store placed inside them.
+.Fl p
+.Pq Fl -path
+specifies the file store directory and
+.Fl q
+.Pq Fl -quota
+specifies its storage limit, for example
+.Li 100gb .
+Both options are required.
+Use
+.Fl -disable-store-log
+to disable the default metadata store log.
+The
+.Fl n
+.Pq Fl -fqdn
+option sets the host name used in the TLS certificate.
+Without a host name,
+.Fl -ip
+supplies the certificate name and defaults to 127.0.0.1.
+.Fl -web-path
+selects the generated static site directory.
+The generated configuration listens on port 443.
+Select an unprivileged port before starting.
+New uploads are allowed without a password by default.
+Set
+.Ic create_password
+in the
+.Sq AUTH
+section to restrict uploads.
+Use
+.Ic new_files
+with value
+.Ql off
+to refuse new uploads while allowing existing downloads.
+.It Cm start
+Read the configuration and run the server in the foreground.
+In the PostgreSQL variant, the server applies database schema migrations when
+.Ic store_files
+is set to
+.Ql database .
+The
+.Fl -confirm-migrations
+option accepts
+.Cm up
+or
+.Cm down .
+.Cm up
+applies pending forward migrations and refuses downgrades.
+.Cm down
+also permits downgrade migrations and must only be used after verifying a
+backup and binary compatibility.
+Without the option, the server asks for confirmation interactively.
+The provided
+.Cm xftp_server
+service script passes
+.Pq Fl -confirm-migrations Cm up
+so unattended starts apply forward migrations and refuse downgrades.
+Take a database backup before restarting an upgraded server.
+.It Cm cert
+Generate replacement online TLS server credentials using the server CA.
+Use
+.Fl a
+to select the signature algorithm and
+.Fl -cn
+to set the certificate common name.
+.It Cm delete
+After confirmation, recursively remove the configuration and log
+directories, including any file store placed inside them.
+A file store outside those directories is left on disk.
+Stop the service and back up its credentials and state before using
+this command.
+On the packaged service paths, the service account can erase
+credentials but cannot remove the configuration directory from
+.Pa /etc/simplex .
+Deletion may stop before removing state.
+Avoid this command when uninstalling the package.
+Reinitializing generates a different server identity.
+.It Cm database Ar command
+Manage the PostgreSQL file metadata store in the PostgreSQL variant.
+Use
+.Ic import
+to import an existing store log or
+.Ic export
+to write a store log.
+These commands use the connection and schema from the server
+configuration.
+Stop the service and back up the log, metadata and file store together.
+An import creates an absent schema, applies forward migrations and
+refuses a schema that already contains file metadata; an existing log is
+renamed with a
+.Pa .bak
+suffix.
+An export refuses to overwrite a log.
+Neither operation moves file contents.
+.El
 .Sh ENVIRONMENT
 The following environment variables override the default configuration and
 state directories for manual invocations.
@@ -296,31 +345,53 @@ to enable the experimental split file-store worker for
 Unset, empty, or
 .Li 0
 select direct storage; any other value rejects startup.
-The default service keeps direct storage enabled.
+The default service keeps direct storage enabled unless the environment
+contains
+.Ev SIMPLEX_PRIVSEP Ns = Ns Li 1 .
 .El
 .Sh FILES
 .Bl -tag -width Ds
 .It Pa /etc/simplex/xftp-server/file-server.ini
 Server configuration.
 .It Pa /etc/simplex/xftp-server/
-TLS credentials.
+TLS credentials, including
+.Pa ca.crt ,
+.Pa server.crt ,
+.Pa server.key ,
+and
+.Pa fingerprint .
+Keep
+.Pa ca.key
+offline or in protected backup storage.
 .It Pa /var/simplex/xftp-server/
 Local state and log directory.
 The default store log is
 .Pa file-server-store.log
-in this directory.
+in this directory; optional statistics files have separate names.
 .It Pa /etc/rc.d/xftp_server
 Service script.
-.It Pa /usr/local/share/simplex/docs/services.md
+.It Pa /usr/local/share/simplex/docs/administration/services.md
 Account creation, PostgreSQL and recovery procedures.
+.It Pa /usr/local/share/simplex/docs/administration/xftp-server.md
+File relay administration guide.
+.It Pa /usr/local/share/simplex/docs/administration/configuration.md
+Configuration reference.
 .El
+.Sh EXIT STATUS
+.Nm
+exits 0 on successful completion, including a clean signal-driven
+shutdown, and greater than 0 when initialization, configuration,
+credential, sandbox, database or network setup fails.
+Startup errors are written to standard error and, for the service, to
+syslog through
+.Xr logger 1 .
 .Sh EXAMPLES
 After preparing the account and private directories, initialize
 a new instance as
 .Sy _simplexxftp .
 .Bd -literal -offset indent
 umask 077
-/usr/local/bin/xftp-server init -n xftp.example.org \e
+/usr/local/bin/xftp-server init -n xftp.example.org \\
     --path /var/simplex/xftp-files --quota 100gb
 .Ed
 .Pp
@@ -341,13 +412,82 @@ doas rcctl enable xftp_server
 doas rcctl start xftp_server
 doas rcctl check xftp_server
 .Ed
+.Pp
+Start the experimental split worker from a stopped service for a
+manual test.
+.Bd -literal -offset indent
+doas -u _simplexxftp env SIMPLEX_PRIVSEP=1 \\
+    /usr/local/bin/xftp-server start --confirm-migrations up
+.Ed
+.Sh DIAGNOSTICS
+Startup fails when the configured store is invalid, overlaps another
+unveiled path, is a symlink, or has unsafe ownership or mode.
+Invalid
+.Ev SIMPLEX_PRIVSEP
+values reject startup instead of falling back to direct storage.
+A worker error makes subsequent file operations fail closed until the
+service is restarted.
+An unprivileged start on port 443 fails; select an unprivileged
+transport and web port.
+A PostgreSQL import into a schema that already contains file metadata
+fails; stop the service, preserve the existing data and choose an empty
+schema or restore a backup.
+A missing library after a package update indicates an ABI mismatch with
+the running OpenBSD snapshot; restore the matching package or snapshot.
 .Sh SEE ALSO
+.Xr logger 1 ,
+.Xr openssl 1 ,
+.Xr pkg_add 1 ,
+.Xr pkg_info 1 ,
+.Xr psql 1 ,
 .Xr simplex-chat 1 ,
 .Xr smp-server 1 ,
 .Xr pledge 2 ,
 .Xr unveil 2 ,
+.Xr login.conf 5 ,
+.Xr newsyslog.conf 5 ,
+.Xr rc.d 8 ,
 .Xr rcctl 8
 .Rs
 .%T SimpleX File Transfer Protocol
 .%U https://github.com/simplex-chat/simplexmq/blob/ad705f55510defbded8849c1293cf018285458fb/protocol/xftp.md
 .Re
+.Sh AUTHORS
+The simplex-chat-openbsd distribution is maintained by
+.An David Uhden Collado .
+SimpleX Chat and SimpleXMQ are developed by their upstream contributors.
+.Sh CAVEATS
+The PostgreSQL variant is required for database-backed file metadata;
+the sqlite variant supports memory and store-log metadata only, while
+file contents always reside on disk.
+The experimental split worker shares the service UID, is disabled by
+default through the service configuration, and requires a canonical
+private store root without overlapping unveiled paths.
+A nonempty PostgreSQL schema is not overwritten by
+.Cm database import .
+If
+.Ic storage_quota
+is omitted from an existing configuration at startup, quota enforcement
+is disabled (effectively unlimited); keep an explicit quota.
+Initialization writes commented web certificate paths but does not create
+.Pa web.crt
+or
+.Pa web.key ;
+provision them before enabling embedded HTTPS.
+OpenBSD-current packages depend on the exact snapshot and library ABI
+recorded in the candidate metadata.
+.Sh SECURITY CONSIDERATIONS
+The default serving process is confined by pledge and unveil with exact
+configuration and credential files, writable state directories, safe
+store checks and no exec or error promises.
+The experimental split worker adds a descriptor-passing boundary and
+restricts the network process from unveiling the file store, but both
+roles share one UID and the mode remains opt-in and fail-closed.
+Keep configuration, logs, web files and the file store in separate
+directories with private ownership.
+The administrative commands run outside this sandbox and must be run as
+the service account with a private umask.
+Never rely on
+.Cm delete
+to erase a file store outside the packaged directories; remove it
+separately after backup and review.
