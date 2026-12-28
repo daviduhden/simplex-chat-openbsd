@@ -27,8 +27,8 @@ for backend in sqlite postgresql; do
         test -s "$tree/haskell-openbsd/test/Spec.hs"
         grep -Fq 'ipcFrameTest' "$tree/haskell-openbsd/test/Spec.hs"
         grep -Fqx "index-state: $index_state" "$tree/main/cabal.project.local"
-        grep -F "$pkg-test" docs/test-inventory.md
-        grep -F 'openbsd-tests' docs/test-inventory.md
+        grep -F "$pkg-test" docs/development/testing.md
+        grep -F 'openbsd-tests' docs/development/testing.md
     done
 done
 for channel in stable current; do

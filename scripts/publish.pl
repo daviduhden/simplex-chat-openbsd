@@ -349,13 +349,30 @@ sub verify_package {
 # Keep the bundled documentation list in one place so runtime and source
 # archive allowlists stay synchronized with scripts/build.pl.
 my @documentation = qw(
-  README.md architecture.md audit.md bootstrap.md building.md chat-update.md
-  file-server.ini.example ghc-runtime.md haskell-openbsd.md login.conf.example
-  mq-update.md native-validation.md openbsd-patches.md packaging.md privsep-architecture.md
-  privsep-ipc.md privsep-testing.md privsep.md privilege-separation.md release.md
-  reproducibility.md sandbox.md security.md services.md simplex-chat.md
-  simplex-openbsd-pkg.pub smp-server.ini.example smp-server.md test-inventory.md
-  toolchain.md xftp-server.md
+  README.md simplex-openbsd-pkg.pub
+  getting-started/installation.md getting-started/quick-start.md
+  getting-started/requirements.md getting-started/upgrading.md
+  administration/simplex-chat.md administration/smp-server.md
+  administration/xftp-server.md administration/services.md
+  administration/configuration.md administration/storage.md
+  administration/backup-and-restore.md administration/troubleshooting.md
+  building/overview.md building/bootstrap.md building/toolchain.md
+  building/dependencies.md building/source-manifests.md building/patches.md
+  building/offline-builds.md building/reproducibility.md building/packaging.md
+  architecture/overview.md architecture/components.md
+  architecture/openbsd-integration.md architecture/ghc-runtime.md
+  architecture/privilege-separation.md architecture/ipc.md
+  security/overview.md security/sandboxing.md security/pledge.md
+  security/unveil.md security/privilege-matrix.md security/supply-chain.md
+  security/threat-model.md
+  development/contributing.md development/testing.md
+  development/continuous-integration.md development/upstream-updates.md
+  development/release-process.md development/release-evidence.md
+  development/compatibility.md
+  reference/commands.md reference/environment-variables.md
+  reference/configuration-files.md reference/filesystem-layout.md
+  reference/supported-platforms.md reference/smp-server.ini.example
+  reference/file-server.ini.example reference/login.conf.example
 );
 
 # Exact runtime and source archive member contracts; keep these lists in sync
@@ -1104,7 +1121,7 @@ my $arch_note =
 my $notes = <<"NOTES";
 This independent project builds the SimpleX Chat terminal client, SMP and XFTP servers for OpenBSD outside the Ports tree. These packages are published by this project and are not affiliated with, sponsored by, or endorsed by the SimpleX Chat/SimpleXMQ developers or the OpenBSD project.
 
-The date identifies our rolling distribution of frozen upstream `master` snapshots, not an upstream release or an OpenBSD release. Package version **$package_version** uses Chat $versions{chat} at commit `$pins{chat}` ([source](https://github.com/simplex-chat/simplex-chat/commit/$pins{chat})) and SimpleXMQ $versions{mq} at commit `$pins{mq}` ([source](https://github.com/simplex-chat/simplexmq/commit/$pins{mq})), with GHC $expected_ghc and cabal-install $expected_cabal. Chat's upstream `cabal.project` still names an older SimpleXMQ tag; this distribution intentionally pairs the vendored and standalone MQ snapshots recorded above, as documented in the source reviews.
+The date identifies our rolling distribution of frozen upstream `master` snapshots, not an upstream release or an OpenBSD release. Package version **$package_version** uses Chat $versions{chat} at commit `$pins{chat}` ([source](https://github.com/simplex-chat/simplex-chat/commit/$pins{chat})) and SimpleXMQ $versions{mq} at commit `$pins{mq}` ([source](https://github.com/simplex-chat/simplexmq/commit/$pins{mq})), with GHC $expected_ghc and cabal-install $expected_cabal. Chat's upstream `cabal.project` still names an older SimpleXMQ tag; this distribution intentionally pairs the vendored and standalone MQ snapshots recorded above, as documented in the source manifest record.
 
 $arch_note
 
@@ -1118,7 +1135,7 @@ and library reports before installing on current. Snapshot ABIs can change.
 
 ## Installation and verification
 
-Download SHA256, SHA512, your **signify-signed** package and `$key`. Confirm the public key fingerprint independently. Installing the key trusts all packages it signs system-wide. The embedded signify signature covers each native package `.tgz`; the aggregate SHA256 and SHA512 manifests cover every release asset except themselves, including each native package. See [installation and key trust](https://github.com/$repo/blob/$tag/docs/packaging.md). Replace PACKAGE.tgz below and stop on any error.
+Download SHA256, SHA512, your **signify-signed** package and `$key`. Confirm the public key fingerprint independently. Installing the key trusts all packages it signs system-wide. The embedded signify signature covers each native package `.tgz`; the aggregate SHA256 and SHA512 manifests cover every release asset except themselves, including each native package. See [installation and key trust](https://github.com/$repo/blob/$tag/docs/getting-started/installation.md). Replace PACKAGE.tgz below and stop on any error.
 
 ```sh
 set -e
@@ -1135,7 +1152,7 @@ doas pkg_add ./PACKAGE.tgz
 pkg_info simplex-openbsd
 ```
 
-[Initialize private service directories and certificates](https://github.com/$repo/blob/$tag/docs/services.md) before enabling and starting smp_server and xftp_server with rcctl. Back up keys and databases before upgrading with `pkg_add -r ./PACKAGE.tgz`. Stop services before removing the installed package with `pkg_delete simplex-openbsd`. Keep your data backups separately.
+[Initialize private service directories and certificates](https://github.com/$repo/blob/$tag/docs/administration/services.md) before enabling and starting smp_server and xftp_server with rcctl. Back up keys and databases before upgrading with `pkg_add -r ./PACKAGE.tgz`. Stop services before removing the installed package with `pkg_delete simplex-openbsd`. Keep your data backups separately.
 
 ## Assets and validation
 

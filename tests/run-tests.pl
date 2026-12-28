@@ -567,9 +567,9 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
         'publish.pl derives the release version from sources/versions.tsv'
     );
 
-    for my $doc ( sort glob 'docs/*.md' ) {
-        ( my $name = $doc ) =~ s{\A.*/}{};
-        like( $publish_source, qr/\b\Q$name\E\b/,
+    for my $doc ( sort glob 'docs/*.md docs/*/*.md' ) {
+        ( my $name = $doc ) =~ s{\Adocs/}{};
+        like( $publish_source, qr/\Q$name\E/,
             "publish.pl allowlists bundled doc $doc" );
     }
 }
@@ -1150,8 +1150,8 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
         qr/^\h*124\h*\|\h*137\h*\|\h*143\h*\)\s*die "xftp-server timed out/m,
         'native smoke test distinguishes timeout from worker rejection'
     );
-    open $fh, '<:raw', 'docs/privilege-separation.md'
-      or die "open privilege-separation.md: $!\n";
+    open $fh, '<:raw', 'docs/security/privilege-matrix.md'
+      or die "open privilege-matrix.md: $!\n";
     my $privsep_doc = do { local $/; <$fh> // '' };
     close $fh;
     open $fh, '<:raw', 'sources/mq.tsv'
@@ -1165,14 +1165,14 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
         defined $haskell_openbsd_commit
           ? qr/\Q$haskell_openbsd_commit\E/
           : qr/^$/,
-        'privilege-separation doc records the pinned haskell-openbsd commit'
+        'privilege-matrix doc records the pinned haskell-openbsd commit'
     );
     like(
         $privsep_doc,
         defined $haskell_openbsd_digest
           ? qr/\Q$haskell_openbsd_digest\E/
           : qr/^$/,
-        'privilege-separation doc records the pinned haskell-openbsd digest'
+        'privilege-matrix doc records the pinned haskell-openbsd digest'
     );
     open $fh, '<:raw', 'man/xftp-server.1' or die "open xftp man: $!\n";
     my $xftp_man = do { local $/; <$fh> // '' };
@@ -1219,11 +1219,11 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
         'lifecycle probes store mode and set-ID rejection'
     );
     like( $privsep_doc, qr/SIMPLEX_PRIVSEP/,
-        'privilege-separation doc documents the experimental opt-in' );
+        'privilege-matrix doc documents the experimental opt-in' );
     unlike(
         $privsep_doc,
         qr/not added to the pinned source set/,
-        'privilege-separation doc no longer claims haskell-openbsd is absent'
+        'privilege-matrix doc no longer claims haskell-openbsd is absent'
     );
 }
 
@@ -1876,6 +1876,128 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
     }
     else {
         fail('copy repository for manifest mutation tests');
+    }
+}
+
+
+{
+    my $work = tempdir( CLEANUP => 1 );
+    my ($copy_ok) = run_command( 'cp', '-R', $project, "$work/repo" );
+    if ($copy_ok) {
+        remove_tree("$work/repo/.git");
+        my $read_text = sub {
+            open my $fh, '<:raw', $_[0] or die "open $_[0]: $!\n";
+            my $text = do { local $/; <$fh> // '' };
+            close $fh or die "close $_[0]: $!\n";
+            return $text;
+        };
+        my $write_text = sub {
+            open my $fh, '>:raw', $_[0] or die "open $_[0]: $!\n";
+            print {$fh} $_[1] or die "write $_[0]: $!\n";
+            close $fh or die "close $_[0]: $!\n";
+        };
+        my $check = sub {
+            return run_command( 'perl', "$work/repo/scripts/check-docs.pl" );
+        };
+        my ( $pass, $out ) = $check->();
+        ok( $pass, 'check-docs accepts repository documentation' )
+          or diag($out);
+        my @cases = (
+            [
+                'rejects a broken relative link',
+                sub {
+                    my ($text) = @_;
+                    return "$text\n[missing](getting-started/missing.md)\n";
+                },
+                'docs/README.md',
+            ],
+            [
+                'rejects an unknown heading anchor',
+                sub {
+                    my ($text) = @_;
+                    return "$text\n[anchor](getting-started/quick-start.md#missing-section)\n";
+                },
+                'docs/README.md',
+            ],
+            [
+                'rejects an unknown same-page anchor',
+                sub {
+                    my ($text) = @_;
+                    return "$text\n[same](#missing-local-anchor)\n";
+                },
+                'docs/README.md',
+            ],
+            [
+                'rejects links escaping the installed docs tree',
+                sub {
+                    my ($text) = @_;
+                    return "$text\n[outside](../CHANGELOG.md)\n";
+                },
+                'docs/README.md',
+            ],
+            [
+                'rejects stale current versions',
+                sub {
+                    my ($text) = @_;
+                    $text =~ s/7\.2\.0\.1/9.9.9/g or die "version not found\n";
+                    return $text;
+                },
+                'README.md',
+            ],
+            [
+                'rejects agent instructions in human docs',
+                sub {
+                    my ($text) = @_;
+                    return "$text\nRead AGENTS.md before editing.\n";
+                },
+                'docs/README.md',
+            ],
+            [
+                'rejects agent links in human docs',
+                sub {
+                    my ($text) = @_;
+                    return "$text\n[internal](../agents/README.md)\n";
+                },
+                'docs/README.md',
+            ],
+            [
+                'rejects missing required skill sections',
+                sub {
+                    my ($text) = @_;
+                    $text =~ s/^## Checks\n.*?(?=^## )//ms
+                      or die "skill section not found\n";
+                    return $text;
+                },
+                '.agents/skills/simplex-docs/SKILL.md',
+            ],
+            [
+                'rejects policy marker drift',
+                sub {
+                    my ($text) = @_;
+                    $text =~ s/Validate amd64 first/Validate elsewhere/
+                      or die "policy marker not found\n";
+                    return $text;
+                },
+                'AGENTS.md',
+            ],
+        );
+        for my $case (@cases) {
+            my ( $label, $mutate, $rel ) = @$case;
+            my $path   = "$work/repo/$rel";
+            my $before = $read_text->($path);
+            $write_text->( $path, $mutate->($before) );
+            my ( $ok, $log ) = $check->();
+            ok( !$ok, "check-docs $label" );
+            $write_text->( $path, $before );
+        }
+        my $orphan = "$work/repo/docs/getting-started/orphan.md";
+        $write_text->( $orphan, "# Orphan\n" );
+        my ( $orphan_ok, $orphan_log ) = $check->();
+        ok( !$orphan_ok, 'check-docs rejects unlisted documentation pages' );
+        unlink $orphan or die "unlink $orphan: $!\n";
+    }
+    else {
+        fail('copy repository for documentation checker tests');
     }
 }
 

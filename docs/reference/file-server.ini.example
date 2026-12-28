@@ -1,0 +1,65 @@
+# Merge these settings into `/etc/simplex/xftp-server/file-server.ini`
+# created by `xftp-server init`. Keep the generated [INFORMATION] fields,
+# credentials, required [FILES] path and explicit storage_quota (omitting
+# storage_quota disables quota enforcement), and keep any [WEB] values you
+# need. init does not create web.crt or web.key; provision them separately
+# before enabling the embedded HTTPS listener. Component guide: ../administration/xftp-server.md
+# Configuration reference: ../administration/configuration.md
+# Storage and migration notes: ../administration/storage.md
+# Service and certificate setup: ../administration/services.md
+# Backup and restore: ../administration/backup-and-restore.md
+# Troubleshooting: ../administration/troubleshooting.md
+[STORE_LOG]
+# Persist file metadata in file-server-store.log when using memory
+# storage. File contents always remain under [FILES] path on disk.
+enable = on
+store_files = memory
+# PostgreSQL metadata requires the postgresql variant. Keep the
+# connection and schema matching the server configuration.
+# store_files = database
+# db_connection = postgresql://xftp@/xftp_server_store
+# db_schema = xftp_server
+# db_pool_size = 10
+# db_store_log = off
+expire_files_hours = 48
+# expire_files_hours_for_supporter = 168
+# expire_files_hours_for_legend = 504
+# Entitlement lifetimes must not be below expire_files_hours.
+# log_stats = off
+# prometheus_interval = 60
+
+[AUTH]
+# Set new_files = off to refuse uploads while allowing downloads.
+new_files = on
+# A create_password restricts new uploads; do not include whitespace, @,
+# : or /. Never commit real credentials to this example.
+# create_password = REPLACE_WITH_CREATE_PASSWORD
+# control_port_admin_password =
+# control_port_user_password =
+
+[TRANSPORT]
+# host is print/advertise only. Binding uses port below.
+# Replace the generated port 443 with an unprivileged port before start.
+port = 8443
+log_tls_errors = off
+# control_port = 5226
+
+[INACTIVE_CLIENTS]
+# ttl and check_interval are required when disconnect = on.
+disconnect = off
+# ttl = 21600
+# check_interval = 3600
+
+[FILES]
+# Keep the generated absolute path and explicit quota for your deployment.
+# Omitting storage_quota at start disables quota enforcement.
+# path = /var/simplex/xftp-files
+# storage_quota = 100gb
+
+[WEB]
+# Keep the generated static_path unless a different directory is intended.
+# The optional HTTP listener and HTTPS listener use separate keys:
+# http = 8000
+# https = 8443
+# cert = /etc/simplex/xftp-server/web.crt
+# key = /etc/simplex/xftp-server/web.key

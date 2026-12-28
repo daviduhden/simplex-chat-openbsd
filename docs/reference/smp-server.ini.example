@@ -1,0 +1,84 @@
+# Merge these settings into the file created by `smp-server init`.
+# Keep the generated [INFORMATION] fields, paths, credentials and any
+# other required values. Component guide: ../administration/smp-server.md
+# Configuration reference: ../administration/configuration.md
+# Storage and migration notes: ../administration/storage.md
+# Service and certificate setup: ../administration/services.md
+# Backup and restore: ../administration/backup-and-restore.md
+# Troubleshooting: ../administration/troubleshooting.md
+# The report opt-in, admin page and webhook keys below describe the
+# current source snapshot; the 2026-12-27 package predates them.
+[STORE_LOG]
+# Persist queues and messages in the store log when using memory stores.
+enable = on
+store_queues = memory
+store_messages = memory
+restore_messages = on
+# PostgreSQL storage requires the postgresql variant and both stores set
+# to database. Keep the connection and schema matching the database CLI.
+# store_queues = database
+# store_messages = database
+# db_connection = postgresql://smp@/smp_server_store
+# db_schema = smp_server
+# db_pool_size = 10
+# db_store_log = off
+# expire_messages_days = 21
+# log_stats = off
+# prometheus_interval = 60
+
+[AUTH]
+# Set new_queues = off to stop creating new queues while draining.
+new_queues = on
+# A create_password restricts new queues; do not include whitespace, @, :
+# or /. The generated address embeds it between the fingerprint and host.
+# create_password = REPLACE_WITH_CREATE_PASSWORD
+# control_port_admin_password =
+# control_port_user_password =
+# daily_block_queue_quota = 20
+
+[TRANSPORT]
+# host is print/advertise only. Binding uses the port list below.
+# Replace the generated `5223,443` with `5223` for an unprivileged start
+# without root, and enable only listeners you intend to expose.
+port = 5223
+log_tls_errors = off
+# control_port = 5224
+
+[PROXY]
+# Outgoing proxy for forwarding messages. socks_mode defaults to onion;
+# host_mode is public or onion, and required_host_mode enforces it.
+# socks_proxy = localhost:9050
+# socks_mode = onion
+# host_mode = public
+# required_host_mode = off
+# own_server_domains = example.org example.net
+# client_concurrency = 500
+# forward_workers = 8
+
+[NAMES]
+# Optional public-name resolver. Plain HTTP with resolver_auth is accepted
+# only for hosts 0.0.0.0, localhost, 127.0.0.1 and [::1].
+enable = off
+# resolver_endpoint = http://127.0.0.1:8000
+# resolver_auth = basic user:password
+# resolver_timeout_ms = 3000
+# resolver_max_response_bytes = 16000
+# resolver_concurrency = 5000
+
+[INACTIVE_CLIENTS]
+# ttl and check_interval are required when disconnect = on.
+disconnect = on
+ttl = 21600
+check_interval = 3600
+
+[WEB]
+# The embedded web listener is disabled when init used --disable-web and
+# the generated https, cert and key keys stay commented out. Disabling
+# link reports hides the page and refuses new reports while preserving
+# stored reports; accepting them is the default when the key is absent.
+accept_reports = off
+# report_confirmation = Thank you for your report.
+# admin_password =
+# admin_page_token =
+# report_webhook = https://hooks.example.com/smp
+# report_webhook_auth = basic user:password

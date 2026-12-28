@@ -40,9 +40,9 @@ Older snapshots remain available for investigation without a separate
 maintenance branch. Third-party builds fall outside this release process.
 
 See the [release history](https://github.com/daviduhden/simplex-chat-openbsd/releases)
-and [package verification instructions](../docs/packaging.md). The initial
-`2026-12-27` packages were unsigned. A checksum alone cannot authenticate
-a new signing key.
+and [package verification instructions](../docs/getting-started/installation.md).
+The initial `2026-12-27` packages were unsigned. A checksum alone cannot
+authenticate a new signing key.
 
 ## Disclosure
 
@@ -52,5 +52,7 @@ disclosure timing with the reporter, and credits accepted reports in
 Please allow time to verify a fix or mitigation before publishing details.
 There is no guaranteed response deadline or bug bounty.
 
-Maintainers should follow the [security operations guide](../docs/security.md)
-when assessing impact, reviewing build evidence and preparing a correction.
+Maintainers should follow the [security overview](../docs/security/overview.md),
+[threat model](../docs/security/threat-model.md) and
+[supply-chain guide](../docs/security/supply-chain.md) when assessing
+impact, reviewing build evidence and preparing a correction.

@@ -1,0 +1,17 @@
+# Optional OpenBSD login classes for the SimpleX services.
+# The rc.d service scripts are named smp_server and xftp_server.
+# rc.subr selects a login class with the same name when one exists in
+# /etc/login.conf or as /etc/login.conf.d/<service>, and otherwise uses
+# the daemon class. Merge these entries into /etc/login.conf and rebuild
+# its capability database with cap_mkdb(8) as described by login.conf(5),
+# or install matching fragments. Check the selected classes with
+# `rcctl get smp_server class` and `rcctl get xftp_server class`.
+# Adjust limits for the deployment.
+smp_server:\
+	:openfiles-cur=1024:\
+	:openfiles-max=4096:\
+	:tc=daemon:
+xftp_server:\
+	:openfiles-cur=1024:\
+	:openfiles-max=4096:\
+	:tc=daemon:
