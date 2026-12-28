@@ -656,7 +656,7 @@ for my $backend (@backends) {
         'cp', '-R',
         (
             map { "$project/$_" }
-              qw(sources patches scripts tests man rc.d docs README.md AGENTS.md SKILLS.md LICENSE)
+              qw(sources patches scripts tests man rc.d docs agents README.md AGENTS.md SKILLS.md LICENSE)
         ),
         $source
     );

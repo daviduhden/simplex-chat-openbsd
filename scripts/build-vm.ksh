@@ -32,7 +32,7 @@ case "$backend" in sqlite | postgresql | all) ;; *) exit 2 ;; esac
 # installed from packages; the workflow-built toolchain archive supplies them
 # in a private prefix.
 build_home=/home/simplexbuild
-input_paths="scripts sources patches tests man rc.d docs README.md AGENTS.md SKILLS.md LICENSE"
+input_paths="scripts sources patches tests man rc.d docs agents README.md AGENTS.md SKILLS.md LICENSE"
 for path in $input_paths; do
     [ -e "$path" ] || [ -L "$path" ] || {
         print -u2 -- "Missing repository input: $path"
@@ -43,7 +43,7 @@ for path in $input_paths; do
         exit 1
     }
 done
-if find scripts sources patches tests man rc.d docs -type l -print | grep -q .; then
+if find scripts sources patches tests man rc.d docs agents -type l -print | grep -q .; then
     print -u2 -- "Refusing symlinks inside input directories"
     exit 1
 fi
@@ -64,7 +64,7 @@ rm -rf "$build_home/artifact" "$build_home/out" "$build_home/toolchain" \
 for path in $input_paths; do
     rm -rf "${build_home:?}/$path"
 done
-cp -RPp scripts sources patches tests man rc.d docs README.md AGENTS.md SKILLS.md LICENSE "$build_home/"
+cp -RPp scripts sources patches tests man rc.d docs agents README.md AGENTS.md SKILLS.md LICENSE "$build_home/"
 [ -d toolchain ] || {
     print -u2 -- "Missing packaged toolchain artifact directory"
     exit 1

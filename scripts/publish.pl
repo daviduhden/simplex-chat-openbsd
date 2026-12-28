@@ -187,7 +187,7 @@ sub inspect_archive {
         }
     }
     my %source_roots = map { $_ => 1 }
-      qw(chat mq plans hackage downloads sources patches scripts tests man rc.d docs build-info README.md AGENTS.md SKILLS.md LICENSE);
+      qw(chat mq plans hackage downloads sources patches scripts tests man rc.d docs agents build-info README.md AGENTS.md SKILLS.md LICENSE);
     local $Archive::Tar::WARN = 0;
     my $next = Archive::Tar->iter( $path, 1 )
       or die "Cannot open archive: $path\n";
@@ -247,7 +247,7 @@ sub inspect_archive {
             if ( $mode eq 'source' ) {
                 $load_content = 1
                   if $name =~
-                  m{\A(?:sources|patches|scripts|tests|man|rc\.d|docs)/}
+                  m{\A(?:sources|patches|scripts|tests|man|rc\.d|docs|agents)/}
                   || $name eq 'README.md'
                   || $name eq 'AGENTS.md'
                   || $name eq 'SKILLS.md'
@@ -473,7 +473,7 @@ sub repo_static_files {
         }
     };
     for my $path (
-        qw(sources patches scripts tests man rc.d docs README.md AGENTS.md SKILLS.md LICENSE)
+        qw(sources patches scripts tests man rc.d docs agents README.md AGENTS.md SKILLS.md LICENSE)
       )
     {
         my @stat = lstat "$root/$path";
@@ -597,7 +597,7 @@ qr{\Asimplex-\Q$package_version\E-openbsd-([0-9]+\.[0-9]+)-\Q$channel\E-$arch-\Q
             for my $file ( sort keys %{ $source_capture{files} } ) {
                 next
                   unless $file =~
-                  m{\A(?:sources|patches|scripts|tests|man|rc\.d|docs)/}
+                  m{\A(?:sources|patches|scripts|tests|man|rc\.d|docs|agents)/}
                   || $file eq 'README.md'
                   || $file eq 'AGENTS.md'
                   || $file eq 'SKILLS.md'
@@ -1244,7 +1244,8 @@ unless ( ( $ENV{DIST_REBUILD} // '' ) eq 'true' ) {
             'sources',        'scripts',
             'patches',        'man',
             'rc.d',           'docs',
-            'tests',          '.github/workflows',
+            'agents',         'tests',
+            '.github/workflows',
             '.github/ci',     '.github/actions',
             'README.md',      'AGENTS.md',
             'SKILLS.md',      'LICENSE',
