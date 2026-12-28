@@ -128,29 +128,34 @@ sub symlink_escapes {
       || $target eq ''
       || $target =~ m{\A/}
       || $target =~ /[\0\r]/;
-    my @parts = split m{/}, $name;
-    pop @parts;
-    my @queue = split m{/}, $target;
+    my @parts;
     my $expansions = 0;
-    while (@queue) {
-        my $part = shift @queue;
-        next if $part eq '' || $part eq '.';
-        return 1 if $part eq '..' && !@parts;
-        if ( $part eq '..' ) {
-            pop @parts;
-            next;
+    my $resolve = sub {
+        my (@queue) = @_;
+        while (@queue) {
+            my $part = shift @queue;
+            next if $part eq '' || $part eq '.';
+            return 1 if $part eq '..' && !@parts;
+            if ( $part eq '..' ) {
+                pop @parts;
+                next;
+            }
+            my $candidate = join '/', @parts, $part;
+            if ( $symlinks && exists $symlinks->{$candidate} ) {
+                return 1 if ++$expansions > 40;
+                unshift @queue,
+                  grep { length } split m{/}, $symlinks->{$candidate};
+            }
+            else {
+                push @parts, $part;
+            }
         }
-        my $candidate = join '/', @parts, $part;
-        if ( $symlinks && exists $symlinks->{$candidate} ) {
-            return 1 if ++$expansions > 40;
-            unshift @queue,
-              grep { length } split m{/}, $symlinks->{$candidate};
-        }
-        else {
-            push @parts, $part;
-        }
-    }
-    return 0;
+        return 0;
+    };
+    my @parent = split m{/}, $name;
+    pop @parent;
+    return 1 if $resolve->(@parent);
+    return $resolve->( split m{/}, $target );
 }
 
 # Read members in archive order without extracting to disk; selected allowlisted
@@ -192,6 +197,21 @@ sub inspect_archive {
             my ($root) = split m{/}, $name, 2;
             die "Unexpected top-level entry in $path: $name\n"
               unless $source_roots{$root};
+            if ( $name =~ m{\Adownloads(?:/|\z)} ) {
+                die "Invalid downloaded archive name in $path: $name\n"
+                  if $member->is_dir
+                  ? $name ne 'downloads'
+                  : !$member->is_file
+                  || $name !~ m{\Adownloads/[0-9a-f]{64}\z};
+            }
+            if ( $name =~ m{\Ahackage(?:/|\z)} ) {
+                die "Unexpected Hackage member in $path: $name\n"
+                  if $member->is_dir
+                  ? $name !~ m{\Ahackage(?:/(?:chat|mq))?\z}
+                  : !$member->is_file
+                  || $name !~
+                  m{\Ahackage/(?:chat|mq)/(?:SHA256SUMS|[^/]+\.tar\.gz)\z};
+            }
         }
         my $bits = $member->mode;
         die "Unsafe member mode in $path: $key\n"
@@ -212,15 +232,6 @@ sub inspect_archive {
               if $mode eq 'runtime' && !defined $kind;
             if ( $mode eq 'source' && $capture ) {
                 $capture->{files}{$name} = 1;
-            }
-            if ( $mode eq 'source' && $name =~ m{\Adownloads/} ) {
-                die "Invalid downloaded archive name in $path: $name\n"
-                  unless $name =~ m{\Adownloads/[0-9a-f]{64}\z};
-            }
-            if ( $mode eq 'source' && $name =~ m{\Ahackage/} ) {
-                die "Unexpected Hackage member in $path: $name\n"
-                  unless $name =~
-                  m{\Ahackage/(?:chat|mq)/(?:SHA256SUMS|[^/]+\.tar\.gz)\z};
             }
             if ( defined $kind ) {
                 die "Empty member in $path: $name\n" unless $member->size;

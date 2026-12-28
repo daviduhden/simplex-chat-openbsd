@@ -272,29 +272,34 @@ sub validate_archive_paths {
 
     for my $link ( sort keys %symlink_target ) {
         my $target = $symlink_target{$link};
-        my @stack = split m{/}, $link;
-        pop @stack;
-        my @queue = split m{/}, $target;
+        my @stack;
         my $expansions = 0;
-        while (@queue) {
-            my $part = shift @queue;
-            next if $part eq '' || $part eq '.';
-            die "Escaping symlink in $url: $link -> $target\n"
-              if $part eq '..' && !@stack;
-            if ( $part eq '..' ) {
-                pop @stack;
-                next;
+        my $resolve = sub {
+            my (@queue) = @_;
+            while (@queue) {
+                my $part = shift @queue;
+                next if $part eq '' || $part eq '.';
+                return 1 if $part eq '..' && !@stack;
+                if ( $part eq '..' ) {
+                    pop @stack;
+                    next;
+                }
+                my $candidate = join '/', @stack, $part;
+                if ( exists $symlink_target{$candidate} ) {
+                    die "Symlink loop in $url: $link -> $target\n"
+                      if ++$expansions > 40;
+                    unshift @queue, grep { length } split m{/}, $symlink_target{$candidate};
+                }
+                else {
+                    push @stack, $part;
+                }
             }
-            my $candidate = join '/', @stack, $part;
-            if ( exists $symlink_target{$candidate} ) {
-                die "Symlink loop in $url: $link -> $target\n"
-                  if ++$expansions > 40;
-                unshift @queue, grep { length } split m{/}, $symlink_target{$candidate};
-            }
-            else {
-                push @stack, $part;
-            }
-        }
+            return 0;
+        };
+        my @parent = split m{/}, $link;
+        pop @parent;
+        die "Escaping symlink in $url: $link -> $target\n"
+          if $resolve->(@parent) || $resolve->( split m{/}, $target );
     }
 }
 
