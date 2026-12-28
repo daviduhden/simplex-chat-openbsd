@@ -164,9 +164,9 @@ The compiler and runtime also use
 validation override, or global warning suppression is used.
 
 `validate-toolchain.sh` requires metadata for the selected release, channel,
-and architecture, checks exact `ghc`/`ghc-pkg`/`ghci`/`cabal` availability and
-versions, checks `ghc-pkg check`, verifies that `ghc --print-libdir` resolves
-inside the prefix,
+and architecture, checks `ghc`, `ghc-pkg`, `ghci`, and `cabal` availability
+and exact compiler and package-tool versions, checks `ghc-pkg check`, verifies
+that `ghc --print-libdir` resolves inside the prefix,
 compiles and runs a Hello program in `TOOLCHAIN_WORKDIR` that also exercises
 OpenBSD `executablePath` (`getexecpath(3)`), builds and runs an offline
 GHC2024 Cabal executable that calls a C23 function through the FFI, and writes a validation
