@@ -1853,6 +1853,16 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
                     return $text;
                 },
             ],
+            [
+                'rejects a missing main record',
+                'sources/chat.tsv',
+                sub {
+                    my ($text) = @_;
+                    $text =~ s/^main\t[^\n]*\n//m
+                      or die "main record not found\n";
+                    return $text;
+                },
+            ],
         );
         for my $case (@cases) {
             my ( $label, $rel, $mutate ) = @$case;

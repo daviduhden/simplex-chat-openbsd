@@ -106,6 +106,10 @@ die "Missing haskell-openbsd pin in sources/chat.tsv\n"
   unless exists $records{'sources/chat.tsv'}{'haskell-openbsd'};
 die "Missing haskell-openbsd pin in sources/mq.tsv\n"
   unless exists $records{'sources/mq.tsv'}{'haskell-openbsd'};
+for my $file (qw(sources/chat.tsv sources/mq.tsv)) {
+    die "Missing main record in $file\n"
+      unless exists $records{$file}{'main'};
+}
 
 # Destinations shared by Chat and standalone MQ must pin identical bytes and
 # URLs; the PostgreSQL overlay must not collide with base profile records.
