@@ -214,9 +214,9 @@ Index: src/Simplex/FileTransfer/Agent.hs
 +  let total = totalSize chunks
 +  notify c sndFileEntityId $ SFPROG total total
 +  -- Local cleanup must not turn a completed upload into a file error.
-+  flip catchAllErrors (\e -> logError $ "XFTP snd worker error: " <> tshow e) $ do
++  flip catchAllErrors (\e -> logError $ "XFTP snd worker error: " <> tshow e) $
 +    lift . forM_ prefixPath $ removePath <=< toFSFilePath
-+    withStore' c $ \db -> updateSndFileComplete db sndFileId
++  withStore' c $ \db -> updateSndFileComplete db sndFileId
 +  -- SFDONE means both the persistent state and local cleanup are complete.
 +  notify c sndFileEntityId $ SFDONE sndDescr rcvDescrs (sndFileExpiresAt chunks)
 +

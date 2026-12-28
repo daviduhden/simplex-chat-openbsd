@@ -9,7 +9,7 @@ tracked and reaped. The default server path is unchanged.
 Index: src/Simplex/FileTransfer/Server/Privsep.hs
 --- /dev/null
 +++ src/Simplex/FileTransfer/Server/Privsep.hs
-@@ -0,0 +1,574 @@
+@@ -0,0 +1,573 @@
 +{-# LANGUAGE CPP #-}
 +{-# LANGUAGE LambdaCase #-}
 +{-# LANGUAGE NamedFieldPuns #-}
@@ -41,7 +41,7 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +  )
 +where
 +
-+import Control.Exception (finally, mask, onException, throwIO)
++import Control.Exception (bracket, finally, mask, onException, throwIO)
 +import Control.Monad (unless, when)
 +import Control.Monad.IO.Class (MonadIO, liftIO)
 +import Data.ByteString (ByteString)
@@ -300,9 +300,8 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +withStorageFile path mode action =
 +  readIORef activeFileWorker >>= \case
 +    Nothing -> withFile path mode action
-+    Just worker -> do
-+      handle <- openWorkerHandle worker path mode
-+      action handle `finally` hClose handle
++    Just worker ->
++      bracket (openWorkerHandle worker path mode) hClose action
 +
 +openWorkerHandle :: FileWorker -> FilePath -> IOMode -> IO Handle
 +openWorkerHandle worker path mode = do
