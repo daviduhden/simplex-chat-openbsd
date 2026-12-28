@@ -105,10 +105,10 @@ On a disposable OpenBSD guest, the manual test job uses
 prepares a separate component build. The Chat build invokes
 `sh scripts/test-chat-web.sh /absolute/path/to/tree/main` before Hspec.
 It uses Node 22 or later, installs the upstream npm lock with lifecycle
-scripts disabled, runs the badge web tests and builds the site in a
-temporary sibling directory. Only the resulting `dist` is moved into the
-test tree. For offline use prefill the npm cache and set
-`npm_config_cache` and `SIMPLEX_OFFLINE=1` for that step.
+scripts disabled, stages the source, tests and mock server in a temporary
+sibling directory, runs the badge web tests and builds the site. Only the
+resulting `dist` is moved into the test tree. For offline use prefill the
+npm cache and set `npm_config_cache` and `SIMPLEX_OFFLINE=1` for that step.
 
 The job first validates the restored toolchain in the guest. The
 openbsd suite uses a separate project under `haskell-openbsd/` with

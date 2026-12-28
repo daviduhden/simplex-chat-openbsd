@@ -33,7 +33,7 @@ esac
 stage=$(mktemp -d "$web/../.web-test.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
-cp -R package.json package-lock.json build.js check-tests.js tsconfig*.json public src test "$stage/"
+cp -R package.json package-lock.json build.js check-tests.js tsconfig*.json public src test mock "$stage/"
 cd "$stage"
 node -e 'if (Number(process.versions.node.split(".")[0]) < 22) process.exit(1)'
 node --version
