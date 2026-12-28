@@ -163,6 +163,9 @@ die "cabal-install source URL is not pinned to a commit\n"
   && $toolchain_metadata{'cabal-install'}[2] eq $cabal_commit;
 die "toolchain.tsv bootstrap GHC version disagrees with versions.tsv\n"
   unless $toolchain_metadata{'bootstrap-ghc'}[1] eq $versions{'ghc-bootstrap'};
+die "toolchain.tsv bootstrap GHC commit disagrees with stable ports pin\n"
+  unless $toolchain_metadata{'bootstrap-ghc'}[2] eq
+  'openbsd-ports:' . $toolchain_metadata{'openbsd-ports-stable'}[2] . '/lang/ghc';
 die "toolchain.tsv OpenBSD release disagrees with versions.tsv\n"
   unless $toolchain_metadata{'openbsd-ports-stable'}[1] eq
   $versions{'openbsd-stable'};
@@ -176,6 +179,19 @@ close $plan_fh or die "close sources/cabal-install.openbsd.json: $!\n";
 die "Invalid sources/cabal-install.openbsd.json dependencies\n"
   unless ref $cabal_plan eq 'HASH'
   && ref $cabal_plan->{dependencies} eq 'ARRAY';
+
+open my $xftp_lock_fh, '<:raw', 'sources/xftp-web.lock.json'
+  or die "open sources/xftp-web.lock.json: $!\n";
+my $xftp_lock = $json->decode( do { local $/; <$xftp_lock_fh> // '' } );
+close $xftp_lock_fh or die "close sources/xftp-web.lock.json: $!\n";
+die "Invalid sources/xftp-web.lock.json\n"
+  unless ref $xftp_lock eq 'HASH'
+  && ( $xftp_lock->{name} // '' ) eq '@simplex-chat/xftp-web'
+  && ( $xftp_lock->{lockfileVersion} // 0 ) == 3
+  && ref $xftp_lock->{packages} eq 'HASH'
+  && ref $xftp_lock->{packages}{''} eq 'HASH'
+  && ref $xftp_lock->{packages}{''}{dependencies} eq 'HASH'
+  && ref $xftp_lock->{packages}{''}{devDependencies} eq 'HASH';
 my %plan_bootstrap;
 my %local_components = (
     'Cabal-syntax'         => 'lib:Cabal-syntax',
@@ -209,6 +225,17 @@ for my $dep ( @{ $cabal_plan->{dependencies} } ) {
         die "Digest mismatch for $cabal in sources/bootstrap.tsv\n"
           unless $records{'sources/bootstrap.tsv'}{$cabal}[0] eq
           $dep->{cabal_sha256};
+        die "Invalid Hackage revision in cabal-install.openbsd.json\n"
+          unless ( $dep->{revision} // '' ) =~ /\A[0-9]+\z/;
+        my ( undef, $tar_url ) = @{ $records{'sources/bootstrap.tsv'}{$tar} };
+        die "Bootstrap tarball URL disagrees with plan for $dep->{package}\n"
+          unless $tar_url =~
+m{\Ahttps://hackage\.haskell\.org/package/\Q$dep->{package}-$dep->{version}\E/\Q$dep->{package}-$dep->{version}\E\.tar\.gz\z};
+        my ( undef, $cabal_url ) =
+          @{ $records{'sources/bootstrap.tsv'}{$cabal} };
+        die "Bootstrap revision URL disagrees with plan for $dep->{package}\n"
+          unless $cabal_url =~
+m{\Ahttps://hackage\.haskell\.org/package/\Q$dep->{package}-$dep->{version}\E/revision/\Q$dep->{revision}\E\.cabal\z};
         $plan_bootstrap{$tar}   = 1;
         $plan_bootstrap{$cabal} = 1;
     }
@@ -339,9 +366,10 @@ for my $profile (qw(chat mq)) {
               unless $text =~ /^\s*flags:\s*\+use-pkg-config\s*$/m;
         }
     }
-    my $chat_project = join "\n", read_lines("sources/$profile.project");
-    my $pg_project   = join "\n",
-      read_lines("sources/$profile.postgresql.project");
+    my $chat_project = join "\n",
+      grep { !/^\s*--/ } read_lines("sources/$profile.project");
+    my $pg_project = join "\n",
+      grep { !/^\s*--/ } read_lines("sources/$profile.postgresql.project");
     if ( $profile eq 'chat' ) {
         die "SQLite Chat project must disable client_postgres\n"
           unless $chat_project =~ /\s-client_postgres\b/;

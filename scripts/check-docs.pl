@@ -214,6 +214,10 @@ for my $file ( 'docs/architecture.md', 'docs/toolchain.md',
 my $digest = sha256_hex( read_file('docs/simplex-openbsd-pkg.pub') );
 problem( 'docs/packaging.md', 'Incorrect key fingerprint' )
   if index( $body{'docs/packaging.md'}, $digest ) < 0;
+my ($publish_fingerprint) =
+  read_file('scripts/publish.pl') =~ /my \$fingerprint\s*=\s*\x27([0-9a-f]{64})\x27/;
+problem( 'scripts/publish.pl', 'Package key fingerprint differs from docs key' )
+  unless defined $publish_fingerprint && $publish_fingerprint eq $digest;
 my ($list) =
   read_file('scripts/publish.pl') =~ /my \@documentation = qw\((.*?)\);/s;
 my @listed = sort grep { length } split /\s+/, $list // '';

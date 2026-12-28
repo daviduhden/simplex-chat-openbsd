@@ -502,6 +502,10 @@ sub run_command {
     );
     like( $source, qr/http-transport:\s*curl\b/,
         'build.pl selects the curl transport for Cabal' );
+    unlike( $source, qr/\$file !~ \/index\//,
+        'build.pl does not drop every Hackage archive whose name contains index' );
+    like( $source, qr/!\~\s+\/\\A\(\?:0\[0-9\]-\)\?index\\\.tar\\\.gz\\z\//,
+        'build.pl excludes only cabal index cache archives' );
 }
 
 {
@@ -932,9 +936,17 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
       or die "open privilege-separation.md: $!\n";
     my $privsep_doc = do { local $/; <$fh> // '' };
     close $fh;
+    open $fh, '<:raw', 'sources/mq.tsv'
+      or die "open sources/mq.tsv: $!\n";
+    my $mq_manifest = do { local $/; <$fh> // '' };
+    close $fh;
+    my ($haskell_openbsd_commit) = $mq_manifest =~
+/^haskell-openbsd\t[0-9a-f]{64}\t\S+\/([0-9a-f]{40})$/m;
     like(
         $privsep_doc,
-        qr/d081b2444b95a6536bc894b39dd61083e94bf340/,
+        defined $haskell_openbsd_commit
+          ? qr/\Q$haskell_openbsd_commit\E/
+          : qr/^$/,
         'privilege-separation doc records the pinned haskell-openbsd commit'
     );
     like( $privsep_doc, qr/SIMPLEX_PRIVSEP/,
@@ -1102,6 +1114,18 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
 }
 
 {
+    open my $fh, '<:raw', 'scripts/test-chat-web.sh'
+      or die "open test-chat-web.sh: $!\n";
+    my $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like(
+        $source,
+        qr/^\s*cp -R\b[^\n]*\bmock\b[^\n]*"\$stage\/"/m,
+        'chat web fixture copies the mock server directory into the stage'
+    );
+}
+
+{
     for
       my $man ( 'man/simplex-chat.1', 'man/smp-server.1', 'man/xftp-server.1' )
     {
@@ -1198,6 +1222,67 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
 }
 
 {
+    my $work = tempdir( CLEANUP => 1 );
+    make_path( "$work/bin", "$work/artifact", "$work/src/sub" );
+    open my $fake, '>:raw', "$work/bin/sha256" or die "open fake sha256: $!\n";
+    print {$fake} "#!/bin/sh\nexit 0\n";
+    close $fake;
+    chmod 0755, "$work/bin/sha256" or die "chmod fake sha256: $!\n";
+    symlink '..', "$work/src/sub/y" or die "symlink sub/y: $!\n";
+    symlink 'sub/y/..', "$work/src/x" or die "symlink x: $!\n";
+    my $archive = "$work/artifact/toolchain-openbsd-test.tar.gz";
+    my $tar_ok = system( 'tar', '-czf', $archive, '-C', "$work/src", '.' ) == 0;
+    ok( $tar_ok, 'test creates a synthetic symlink-chain archive' );
+    if ($tar_ok) {
+        open my $manifest, '>:raw', "$archive.sha256"
+          or die "open synthetic manifest: $!\n";
+        print {$manifest} "SHA256 (toolchain-openbsd-test.tar.gz) = test\n";
+        close $manifest;
+        my ( $ok, $stdout ) = run_command(
+            'env',            "PATH=$work/bin:$ENV{PATH}",
+            'sh',             'scripts/restore-toolchain.sh',
+            "$work/artifact", "$work/prefix"
+        );
+        ok( !$ok,
+            'restore-toolchain rejects a symlink chain escaping the archive root'
+        );
+        ok( !-e "$work/prefix",
+            'restore-toolchain leaves no prefix after rejecting a symlink chain'
+        );
+    }
+}
+
+{
+    my $work = tempdir( CLEANUP => 1 );
+    make_path( "$work/bin", "$work/artifact", "$work/src/bin" );
+    open my $fake, '>:raw', "$work/bin/sha256" or die "open fake sha256: $!\n";
+    print {$fake} "#!/bin/sh\nexit 0\n";
+    close $fake;
+    chmod 0755, "$work/bin/sha256" or die "chmod fake sha256: $!\n";
+    my $file_path = "$work/src/bin/group-writable";
+    open my $file, '>:raw', $file_path or die "open $file_path: $!\n";
+    print {$file} "payload\n";
+    close $file;
+    chmod 0664, $file_path or die "chmod $file_path: $!\n";
+    my $archive = "$work/artifact/toolchain-openbsd-test.tar.gz";
+    my $tar_ok = system( 'tar', '-czf', $archive, '-C', "$work/src", '.' ) == 0;
+    if ($tar_ok) {
+        open my $manifest, '>:raw', "$archive.sha256"
+          or die "open synthetic manifest: $!\n";
+        print {$manifest} "SHA256 (toolchain-openbsd-test.tar.gz) = test\n";
+        close $manifest;
+        my ( $ok, $stdout ) = run_command(
+            'env',            "PATH=$work/bin:$ENV{PATH}",
+            'sh',             'scripts/restore-toolchain.sh',
+            "$work/artifact", "$work/prefix"
+        );
+        ok( !$ok, 'restore-toolchain rejects a group-writable archive member' );
+        ok( !-e "$work/prefix",
+            'restore-toolchain leaves no prefix after rejecting group-write' );
+    }
+}
+
+{
     my $valid = tempdir( CLEANUP => 1 );
     my ($copy_ok) = run_command( 'cp', '-R', $project, "$valid/repo" );
     ok( $copy_ok, 'test copies repository for manifest regression checks' );
@@ -1237,6 +1322,23 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
           run_command( 'perl', "$valid/repo/scripts/check-manifests.pl" );
         ok( !$ok,
             'check-manifests rejects a PostgreSQL package in a SQLite list' );
+
+        my $mq_project_path = "$valid/repo/sources/mq.project";
+        open my $mq_in, '<:raw', $mq_project_path
+          or die "open $mq_project_path: $!\n";
+        my $mq_project = do { local $/; <$mq_in> // '' };
+        close $mq_in or die "close $mq_project_path: $!\n";
+        $mq_project =~ s/^\s*flags:.*-server_postgres.*\n//m
+          or die "mq.project flags line not found\n";
+        open my $mq_out, '>:raw', $mq_project_path
+          or die "open $mq_project_path: $!\n";
+        print {$mq_out} $mq_project or die "write $mq_project_path: $!\n";
+        close $mq_out or die "close $mq_project_path: $!\n";
+        ( $ok, $out ) =
+          run_command( 'perl', "$valid/repo/scripts/check-manifests.pl" );
+        ok( !$ok,
+            'check-manifests ignores comments when checking project storage flags'
+        );
     }
 }
 

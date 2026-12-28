@@ -209,6 +209,7 @@ sub validate_archive_paths {
         $roots{$root} = 1;
     }
     die "Unexpected archive layout: $url\n" unless keys %roots == 1;
+    my %symlink_target;
 
     my $verbose  = capture( 'tar', '-tvzf', $archive );
     my @metadata = split /\n/, $verbose;
@@ -231,20 +232,13 @@ sub validate_archive_paths {
               || $target =~ /[\0\r]/;
             my $name = $members[$index];
             $name =~ s{\A(?:\./)+}{};
-            my @parts = split m{/}, $name;
-            pop @parts;
-
-            for my $part ( split m{/}, $target ) {
-                next if $part eq '' || $part eq '.';
-                die "Escaping symlink in $url: $members[$index] -> $target\n"
-                  if $part eq '..' && !@parts;
-                if ( $part eq '..' ) {
-                    pop @parts;
-                }
-                else {
-                    push @parts, $part;
-                }
-            }
+            $name =~ s{/\z}{};
+            die "Invalid symlink path in $url: $members[$index]\n"
+              if $name eq ''
+              || $name eq '.'
+              || $name =~ m{(?:\A|/)\.{1,2}(?:/|\z)}
+              || $name =~ m{//};
+            $symlink_target{$name} = $target;
             next;
         }
         if ( $type eq 'h' ) {
@@ -275,6 +269,33 @@ sub validate_archive_paths {
         die "Unsafe archive member mode in $url: $members[$index]\n"
           if $mode =~ /[sStT]/;
     }
+
+    for my $link ( sort keys %symlink_target ) {
+        my $target = $symlink_target{$link};
+        my @stack = split m{/}, $link;
+        pop @stack;
+        my @queue = split m{/}, $target;
+        my $expansions = 0;
+        while (@queue) {
+            my $part = shift @queue;
+            next if $part eq '' || $part eq '.';
+            die "Escaping symlink in $url: $link -> $target\n"
+              if $part eq '..' && !@stack;
+            if ( $part eq '..' ) {
+                pop @stack;
+                next;
+            }
+            my $candidate = join '/', @stack, $part;
+            if ( exists $symlink_target{$candidate} ) {
+                die "Symlink loop in $url: $link -> $target\n"
+                  if ++$expansions > 40;
+                unshift @queue, grep { length } split m{/}, $symlink_target{$candidate};
+            }
+            else {
+                push @stack, $part;
+            }
+        }
+    }
 }
 
 # Remove group-write and world-write permissions from a verified extracted
@@ -293,6 +314,44 @@ sub strip_write_permissions {
 # setuid/setgid bits before it is moved into the prepared tree.
 sub validate_tree {
     my ( $root, $url ) = @_;
+    my $check_symlink = sub {
+        my ( $path, $target ) = @_;
+        die "Cannot read symlink $path: $!\n" unless defined $target;
+        die "Invalid symlink in $url: $path -> $target\n"
+          if $target eq '' || $target =~ /[\0\r]/;
+        die "Absolute symlink in $url: $path -> $target\n"
+          if File::Spec->file_name_is_absolute($target);
+        my $relative = File::Spec->abs2rel( $path, $root );
+        $relative =~ s{\A\./}{};
+        my @stack = split m{/}, $relative;
+        pop @stack;
+        my @queue = split m{/}, $target;
+        my $expansions = 0;
+        while (@queue) {
+            my $part = shift @queue;
+            next if $part eq '' || $part eq '.';
+            die "Escaping symlink in $url: $path -> $target\n"
+              if $part eq '..' && !@stack;
+            if ( $part eq '..' ) {
+                pop @stack;
+                next;
+            }
+            my $candidate = join '/', @stack, $part;
+            my $full = "$root/$candidate";
+            if ( -l $full ) {
+                die "Symlink loop in $url: $path -> $target\n"
+                  if ++$expansions > 40;
+                my $next = readlink $full;
+                die "Cannot read symlink $full: $!\n" unless defined $next;
+                die "Absolute symlink in $url: $full -> $next\n"
+                  if File::Spec->file_name_is_absolute($next);
+                unshift @queue, grep { length } split m{/}, $next;
+            }
+            else {
+                push @stack, $part;
+            }
+        }
+    };
     my @dirs = ($root);
     while ( defined( my $dir = pop @dirs ) ) {
         opendir my $handle, $dir or die "opendir $dir: $!\n";
@@ -304,17 +363,7 @@ sub validate_tree {
             die "Cannot lstat $path: $!\n" unless @stat;
             my $mode = $stat[2];
             if ( -l _ ) {
-                my $target = readlink $path;
-                die "Cannot read symlink $path: $!\n" unless defined $target;
-                die "Absolute symlink in $url: $path -> $target\n"
-                  if File::Spec->file_name_is_absolute($target);
-                my $resolved =
-                  File::Spec->canonpath( File::Spec->rel2abs( $target, $dir ) );
-                my $relative = File::Spec->abs2rel( $resolved, $root );
-                die "Escaping symlink in $url: $path -> $target\n"
-                  if $relative eq '..'
-                  || $relative =~ m{\A\.\./}
-                  || File::Spec->file_name_is_absolute($relative);
+                $check_symlink->( $path, readlink $path );
             }
             elsif ( -d _ ) {
                 die "Unsafe directory mode in $url: $path\n"

@@ -602,7 +602,8 @@ for my $backend (@backends) {
                         return if -l $_ || !-f _;
                         my $file = basename($_);
                         return
-                          unless $file =~ /\.tar\.gz\z/ && $file !~ /index/;
+                          unless $file =~ /\.tar\.gz\z/
+                          && $file !~ /\A(?:0[0-9]-)?index\.tar\.gz\z/;
                         my $dest = "$source/hackage/$profile/$file";
                         copy( $_, $dest ) or die "copy $_: $!\n";
                         my $digest =

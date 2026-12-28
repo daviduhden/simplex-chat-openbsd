@@ -118,18 +118,33 @@ sub archive_member_name {
     return $name;
 }
 
-# Lexically resolve a relative symlink from its archive member directory. Return
-# true for absolute/empty targets or targets that escape above the archive root.
+# Resolve a relative symlink from its archive member directory, following any
+# symlink in the same archive. Return true for absolute/empty targets, loops,
+# or targets that escape above the archive root.
 sub symlink_escapes {
-    my ( $name, $target ) = @_;
-    return 1 if !defined $target || $target eq '' || $target =~ m{\A/};
-    my @parts = grep { length && $_ ne '.' } split m{/}, $name;
+    my ( $name, $target, $symlinks ) = @_;
+    return 1
+      if !defined $target
+      || $target eq ''
+      || $target =~ m{\A/}
+      || $target =~ /[\0\r]/;
+    my @parts = split m{/}, $name;
     pop @parts;
-    for my $part ( split m{/}, $target ) {
-        next     if $part eq '' || $part eq '.';
+    my @queue = split m{/}, $target;
+    my $expansions = 0;
+    while (@queue) {
+        my $part = shift @queue;
+        next if $part eq '' || $part eq '.';
         return 1 if $part eq '..' && !@parts;
         if ( $part eq '..' ) {
             pop @parts;
+            next;
+        }
+        my $candidate = join '/', @parts, $part;
+        if ( $symlinks && exists $symlinks->{$candidate} ) {
+            return 1 if ++$expansions > 40;
+            unshift @queue,
+              grep { length } split m{/}, $symlinks->{$candidate};
         }
         else {
             push @parts, $part;
@@ -149,7 +164,7 @@ sub symlink_escapes {
 # world-writable), special files, and missing expected members are rejected.
 sub inspect_archive {
     my ( $path, $expected, $mode, $capture ) = @_;
-    my ( %contents, %seen, %file_seen, %dirs );
+    my ( %contents, %seen, %file_seen, %dirs, %symlink_target );
     $capture->{files}            = {} if $capture;
     $capture->{hackage_digests}  = {} if $capture;
     $capture->{download_digests} = {} if $capture;
@@ -180,7 +195,7 @@ sub inspect_archive {
         }
         my $bits = $member->mode;
         die "Unsafe member mode in $path: $key\n"
-          unless $member->is_symlink || !( $bits & oct('07002') );
+          unless $member->is_symlink || !( $bits & oct('07022') );
         if ( $member->is_dir ) {
             next if $name eq '';
             if ( $mode eq 'runtime' ) {
@@ -197,6 +212,15 @@ sub inspect_archive {
               if $mode eq 'runtime' && !defined $kind;
             if ( $mode eq 'source' && $capture ) {
                 $capture->{files}{$name} = 1;
+            }
+            if ( $mode eq 'source' && $name =~ m{\Adownloads/} ) {
+                die "Invalid downloaded archive name in $path: $name\n"
+                  unless $name =~ m{\Adownloads/[0-9a-f]{64}\z};
+            }
+            if ( $mode eq 'source' && $name =~ m{\Ahackage/} ) {
+                die "Unexpected Hackage member in $path: $name\n"
+                  unless $name =~
+                  m{\Ahackage/(?:chat|mq)/(?:SHA256SUMS|[^/]+\.tar\.gz)\z};
             }
             if ( defined $kind ) {
                 die "Empty member in $path: $name\n" unless $member->size;
@@ -257,10 +281,15 @@ sub inspect_archive {
             my $target = $member->linkname;
             die "Unsafe symlink in $path: $name -> " . ( $target // '' ) . "\n"
               if symlink_escapes( $name, $target );
+            $symlink_target{$name} = $target;
         }
         else {
             die "Unsupported member type in $path: $name\n";
         }
+    }
+    for my $name ( sort keys %symlink_target ) {
+        die "Unsafe symlink in $path: $name -> $symlink_target{$name}\n"
+          if symlink_escapes( $name, $symlink_target{$name}, \%symlink_target );
     }
     die "Cannot read archive $path: " . Archive::Tar->error . "\n"
       if Archive::Tar->error;
@@ -281,7 +310,7 @@ sub verify_package {
     while ( my $member = $next->() ) {
         my $file = $member->full_path;
         die "Unsafe package member $file\n"
-          unless $member->is_file && !( $member->mode & oct('07002') );
+          unless $member->is_file && !( $member->mode & oct('07022') );
         if ( $file eq '+CONTENTS' && !defined $plist ) {
             $plist = $member->get_content;
             next;

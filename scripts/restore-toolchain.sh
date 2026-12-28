@@ -80,6 +80,7 @@ perl -e '
     my ( $archive, $members_file ) = @ARGV;
     open my $mf, "<:raw", $members_file or die "open $members_file: $!\n";
     my %member_path;
+    my %symlink_target;
     while (<$mf>) {
         chomp;
         my $p = $_;
@@ -101,9 +102,9 @@ perl -e '
         my $type = substr( $mode, 0, 1 );
         die "Unsupported archive member type in $archive: $line\n"
           unless $type =~ /\A[-dlh]\z/;
-        die "Unsafe world-writable or special archive member mode in $archive: $line\n"
+        die "Unsafe group/world-writable or special archive member mode in $archive: $line\n"
           if $type ne "l"
-          && ( $mode =~ /[sStT]/ || substr( $mode, 8, 1 ) eq "w" );
+          && ( $mode =~ /[sStT]/ || substr( $mode, 5, 1 ) eq "w" || substr( $mode, 8, 1 ) eq "w" );
         if ( $type eq "l" ) {
             die "Cannot parse symlink member in $archive: $line\n"
               unless $line =~ / (\.\/.*?) -> (.*)\z/s;
@@ -115,19 +116,7 @@ perl -e '
               if $path eq ""
               || $path =~ m{(?:\A|/)\.{1,2}(?:/|\z)}
               || $path =~ m{//};
-            my @parts = split m{/}, $path;
-            pop @parts;
-            for my $part ( split m{/}, $target ) {
-                next if $part eq "" || $part eq ".";
-                die "Escaping symlink in $archive: $path -> $target\n"
-                  if $part eq ".." && !@parts;
-                if ( $part eq ".." ) {
-                    pop @parts;
-                }
-                else {
-                    push @parts, $part;
-                }
-            }
+            $symlink_target{$path} = $target;
             next;
         }
         if ( $type eq "h" ) {
@@ -154,6 +143,32 @@ perl -e '
             next;
         }
     }
+    for my $link ( sort keys %symlink_target ) {
+        my $target = $symlink_target{$link};
+        my @stack = split m{/}, $link;
+        pop @stack;
+        my @queue = split m{/}, $target;
+        my $expansions = 0;
+        while (@queue) {
+            my $part = shift @queue;
+            next if $part eq "" || $part eq ".";
+            die "Escaping symlink in $archive: $link -> $target\n"
+              if $part eq ".." && !@stack;
+            if ( $part eq ".." ) {
+                pop @stack;
+                next;
+            }
+            my $candidate = join "/", @stack, $part;
+            if ( exists $symlink_target{$candidate} ) {
+                die "Symlink loop in $archive: $link -> $target\n"
+                  if ++$expansions > 40;
+                unshift @queue, grep { length } split m{/}, $symlink_target{$candidate};
+            }
+            else {
+                push @stack, $part;
+            }
+        }
+    }
 ' "$archive" "$members" <"$verbose"
 rm -f "$members" "$verbose"
 
@@ -164,6 +179,44 @@ perl -e '
     use warnings;
     use File::Spec;
     my ( $root, $archive ) = @ARGV;
+    my $check_symlink = sub {
+        my ( $path, $target ) = @_;
+        die "Cannot read symlink $path: $!\n" unless defined $target;
+        die "Invalid symlink in $archive: $path -> $target\n"
+          if $target eq "" || $target =~ /[\0\r]/;
+        die "Absolute symlink in $archive: $path -> $target\n"
+          if File::Spec->file_name_is_absolute($target);
+        my $relative = File::Spec->abs2rel( $path, $root );
+        $relative =~ s{\A\./}{};
+        my @stack = split m{/}, $relative;
+        pop @stack;
+        my @queue = split m{/}, $target;
+        my $expansions = 0;
+        while (@queue) {
+            my $part = shift @queue;
+            next if $part eq "" || $part eq ".";
+            die "Escaping symlink in $archive: $path -> $target\n"
+              if $part eq ".." && !@stack;
+            if ( $part eq ".." ) {
+                pop @stack;
+                next;
+            }
+            my $candidate = join "/", @stack, $part;
+            my $full = "$root/$candidate";
+            if ( -l $full ) {
+                die "Symlink loop in $archive: $path -> $target\n"
+                  if ++$expansions > 40;
+                my $next = readlink $full;
+                die "Cannot read symlink $full: $!\n" unless defined $next;
+                die "Absolute symlink in $archive: $full -> $next\n"
+                  if File::Spec->file_name_is_absolute($next);
+                unshift @queue, grep { length } split m{/}, $next;
+            }
+            else {
+                push @stack, $part;
+            }
+        }
+    };
     my @dirs = ($root);
     while ( defined( my $dir = pop @dirs ) ) {
         opendir my $handle, $dir or die "opendir $dir: $!\n";
@@ -175,26 +228,16 @@ perl -e '
             die "Cannot lstat $path: $!\n" unless @stat;
             my $mode = $stat[2];
             if ( -l _ ) {
-                my $target = readlink $path;
-                die "Cannot read symlink $path: $!\n" unless defined $target;
-                die "Absolute symlink in $archive: $path -> $target\n"
-                  if File::Spec->file_name_is_absolute($target);
-                my $resolved =
-                  File::Spec->canonpath( File::Spec->rel2abs( $target, $dir ) );
-                my $relative = File::Spec->abs2rel( $resolved, $root );
-                die "Escaping symlink in $archive: $path -> $target\n"
-                  if $relative eq ".."
-                  || $relative =~ m{\A\.\./}
-                  || File::Spec->file_name_is_absolute($relative);
+                $check_symlink->( $path, readlink $path );
             }
             elsif ( -d _ ) {
                 die "Unsafe directory mode in $archive: $path\n"
-                  if $mode & oct("07002");
+                  if $mode & oct("07022");
                 push @dirs, $path;
             }
             elsif ( -f _ ) {
                 die "Unsafe file mode in $archive: $path\n"
-                  if $mode & oct("07002");
+                  if $mode & oct("07022");
             }
             else {
                 die "Unsupported file type in $archive: $path\n";
