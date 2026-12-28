@@ -5,7 +5,7 @@
 # are retained as workflow artifacts and are not published as releases.
 # Action references are pinned to immutable commit IDs. This standalone workflow
 # covers amd64. The release workflow gates emulated arm64 on full amd64
-# validation. See docs/toolchain.md for hardware checks.
+# validation. See docs/building/toolchain.md for hardware checks.
 name: Build private OpenBSD toolchain
 
 "on":
