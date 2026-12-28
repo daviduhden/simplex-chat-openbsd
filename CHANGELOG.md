@@ -14,9 +14,10 @@ for download links, checksums and the exact build environments.
   signed installation, service, worker IPC and removal checks.
 - Server patches validate paths before sandboxing and check descriptor
   setup failures in the IPC helper.
-- Snapshots update SimpleX Chat to 3fd286b2 and SimpleXMQ to ad705f55,
-  including report opt-in, webhook trust-store unveiling and migration
-  `20261225_operator_reports`.
+- Snapshots update SimpleX Chat to
+  `3fd286b2a678121af3bea70f883f9d1da6317560` and SimpleXMQ to
+  `ad705f55510defbded8849c1293cf018285458fb`, including report opt-in,
+  webhook trust-store unveiling and migration `20261225_operator_reports`.
 - Human documentation is reorganized by audience under `docs/`, with
   separate installation, administration, architecture, security,
   development and reference guides. Maintainer procedures remain

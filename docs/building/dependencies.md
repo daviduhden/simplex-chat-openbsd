@@ -17,7 +17,7 @@ The package sets are separated by build stage. Use `-Dsnap -U` with
 | --- | --- |
 | Toolchain bootstrap and build | `ghc` 9.10.3 (bootstrap only), `python%3`, `gmake`, `gtar--`, `autoconf%2.71`, `automake%1.16`, `metaauto`, `gmp`, `libffi`, `libiconv`, `dos2unix`, `xz`, `bash`. |
 | Application build | `git`, `gmp`, `libffi`, `libiconv`, `sqlcipher`, `zstd`, `dos2unix`, `curl`, `gtar--`; add `postgresql-client` for PostgreSQL variants. The private toolchain provides `ghc` and `cabal`; base provides `pkg-config`. |
-| Runtime dependencies | `gmp`, `libffi`, `libiconv`, `sqlcipher`, `zstd`; add `postgresql-client` for libpq. SQLCipher is linked by both variants. |
+| Runtime dependencies | `gmp`, `libffi`, `libiconv`, `sqlcipher`, `zstd`; add `postgresql-client` for libpq. The server executables link SQLCipher in both variants; Chat links SQLCipher only in the SQLite variant. |
 | Native tests | `node` (22 or later), `sqlite3`, `sqlcipher`, `zstd`, `dos2unix`, `curl`, `gtar--`; for PostgreSQL add `postgresql-client`, `postgresql-server` and `postgresql-contrib`. The OpenBSD suite needs base `cc`, static linking support, writable temporary storage and its fixture files. |
 | Packaging | Base `pkg_create`, `pkg_info`, `ldd`, `sha256`, `install`, `tar`, `awk`, `find`, `sort`, `mktemp`, `tr` and `perl`. |
 

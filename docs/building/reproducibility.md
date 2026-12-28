@@ -129,9 +129,9 @@ verification command. The native `pkg_add` package is a separate
   and generated `main/cabal.project.local`, the installed
   `network/include/HsNetworkConfig.h` and `unix-time/cbits/config.h`,
   and the generated `GitCommit.hs` with the verified MQ commit.
-- The source archive omits `.github/` workflow definitions and skill
-  directories. Static checks that inspect those paths therefore require a
-  full repository checkout, not only the source archive.
+- The source archive omits `.github/` workflow definitions and private
+  skill directories. Static checks that inspect those paths therefore
+  require a full repository checkout, not only the source archive.
 - `build-info.txt` distinguishes the distribution commit, upstream pins,
   package version, toolchain inputs, kernel, backend, architecture,
   selected installed packages, build jobs, source epoch and workflow. A

@@ -8,11 +8,12 @@ set -eu
 # private GHC 9.14.2 and cabal-install 3.16.1.0 toolchain produced by the
 # workflow's toolchain job into the unprivileged simplexbuild account, copies
 # the repository inputs listed below (scripts, sources, patches, tests, man, rc.d,
-# docs, README, AGENTS) into that account, validates the toolchain, runs
+# docs, agents, README, AGENTS, SKILLS) into that account, validates the toolchain, runs
 # scripts/build.pl there, and flattens the resulting variant files into out/
 # for upload-artifact. No OpenBSD ghc or cabal-install package is installed.
 # The guest is disposable, so accounts and packages are recreated on each run.
-# The copied repository inputs include README.md, AGENTS.md, and LICENSE.
+# The copied repository inputs include README.md, AGENTS.md, SKILLS.md, agents/,
+# and LICENSE; .github/ and .agents/skills/ stay in the repository checkout.
 [ "$#" -eq 1 ] || [ "$#" -eq 2 ] || exit 2
 channel=$1
 backend=${2:-sqlite}

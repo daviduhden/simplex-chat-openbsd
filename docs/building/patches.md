@@ -304,7 +304,7 @@ and provenance support that the current workflow does not yet implement.
    and [release process](../development/release-process.md).
 
 The original SimpleX patches and manuals drew on the
-[OpenBSD Ports work in progress](https://github.com/daviduhden/wip-openbsd-ports/tree/12121e5).
+[OpenBSD Ports work in progress](https://github.com/daviduhden/wip-openbsd-ports/tree/12121e59aed152b6cae61aedb6404b6bd67dc2bf).
 This repository carries its own inputs and applies them independently.
 Review the root BSD-3-Clause license and each upstream notice before
 redistributing modified sources.

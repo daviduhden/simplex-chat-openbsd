@@ -3,8 +3,9 @@ set -eu
 
 # Toolchain stage for a disposable OpenBSD guest. Runs as root, installs the
 # official packages needed to bootstrap/build or validate the private toolchain,
-# copies the repository inputs (including README.md, AGENTS.md, SKILLS.md, and LICENSE)
-# and any toolchain archive into the unprivileged simplexbuild account, and
+# copies the repository inputs (including README.md, AGENTS.md, SKILLS.md,
+# agents/, and LICENSE) and any toolchain archive into the unprivileged
+# simplexbuild account, and
 # then performs the work there.
 #
 #   toolchain-vm.ksh build stable|current amd64|arm64

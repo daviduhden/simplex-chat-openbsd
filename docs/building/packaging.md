@@ -164,8 +164,8 @@ trees, the original digest-addressed `downloads/` cache, `plans/`,
 `LICENSE`. Prepared trees include applied patches, installed
 `network/include/HsNetworkConfig.h` and `unix-time/cbits/config.h`,
 generated `main/cabal.project.local` and `GitCommit.hs`. The source
-bundle omits `.github/` workflow definitions and skill directories, so
-static checks that inspect those paths need a full checkout.
+bundle omits `.github/` workflow definitions and private skill
+directories, so static checks that inspect those paths need a full checkout.
 
 `build-info.txt` records the distribution commit, independent Chat and
 MQ pins, package version, toolchain inputs, OpenBSD release/channel,

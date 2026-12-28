@@ -40,7 +40,8 @@ The build chain has four main inputs and stages:
 ## Check inputs without compiling
 
 Static checks require a full repository checkout. The published source
-archive omits `.github/` workflow files and skill directories, so checks
+archive includes build inputs and repository instruction files, but
+omits `.github/` workflow files and private skill directories, so checks
 that inspect those paths cannot run from it.
 
 For strict validation, install Git, ksh, ShellCheck, actionlint, mandoc

@@ -69,9 +69,10 @@ The upstream cabal-install commit archive for `cabal-install-v3.16.1.0`
 is pinned by commit `8d1f5a33662be0db0654061fb53fb00e3f4417e0` and
 SHA-256 in `sources/cabal-install.tsv`. Its upstream plan targets a
 compiler whose `base` is older than GHC 9.14.2's `base-4.22.1.0`. The
-plan was adapted from the OpenBSD ports `devel/cabal-install` 3.16.1.0
-plan with `builtin` emptied and the local packages kept from the tagged
-source.
+plan was adapted from an earlier OpenBSD Ports `devel/cabal-install`
+3.16.1.0 plan; the pinned Ports reference commits now carry a newer
+cabal-install, so this custom plan keeps `builtin` emptied and the local
+packages from the tagged 3.16.1.0 source.
 
 | Local package | Version | Component(s) |
 | --- | --- | --- |

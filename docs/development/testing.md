@@ -89,7 +89,7 @@ native jobs and the openbsd diagnostic project must use the same value.
 | MQ, both server builds | Encoding, crypto, protocol versions, storage logs, batching, retries, locks, TLS, SMP in memory, proxies, agent API, name resolution, XFTP, web, reports and remote control |
 | MQ, SQLite | `-client_postgres -server_postgres`, SQLite agent migrations, schema dump, foreign key index checks and temporary files |
 | MQ, PostgreSQL servers | `-client_postgres +server_postgres` retains SQLite agent tests and adds database-backed SMP, notifications, proxy, XFTP operations and migrations |
-| MQ, PostgreSQL agent | Upstream also tests `+client_postgres +server_postgres +slow_servers`. This extra configuration covers the agent PostgreSQL schema and delayed XFTP responses. Track it separately from both server packages. |
+| MQ, PostgreSQL agent | Upstream also tests `+client_postgres +server_postgres +slow_servers`. This extra configuration covers the agent PostgreSQL schema and delayed XFTP responses. The manual release workflow does not currently run it; track and verify it separately from both server packages. |
 | openbsd, `+openbsd80` | Promise serialization, invalid input, pledge, unveil, descriptor and process behavior, credentials, privilege dropping, chroot, random and memory interfaces, plus local IPC framing, descriptor passing, malformed-frame rejection, relative removal and native spawn tests. |
 
 ## Preparing an isolated test run

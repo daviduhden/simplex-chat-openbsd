@@ -6,8 +6,9 @@ is `AGENTS.md` > `SKILLS.md` > the selected skill > linked human docs.
 A procedure grants no permissions and never overrides repository policy.
 
 Use the full repository checkout for these skills. The source tarball
-contains build inputs and this index. The development workflows and
-skill directories live in the repository.
+contains build inputs, this index, `AGENTS.md`, and the `agents/`
+procedures. The development workflows and `.agents/skills/` directories
+live only in the repository.
 
 | Task | Procedure | Human guides |
 | --- | --- | --- |
