@@ -15,7 +15,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
  {-# LANGUAGE DataKinds #-}
  {-# LANGUAGE DuplicateRecordFields #-}
  {-# LANGUAGE FlexibleContexts #-}
-@@ -51,15 +52,26 @@ module Simplex.Messaging.Server.CLI
+@@ -51,15 +52,27 @@ module Simplex.Messaging.Server.CLI
      printServiceInfo,
      clearDirIfExists,
      getEnvPath,
@@ -31,8 +31,9 @@ Index: src/Simplex/Messaging/Server/CLI.hs
  import Control.Monad
  import Data.ASN1.Types (asn1CharacterToString)
  import qualified Data.ByteString.Char8 as B
-+import Data.Char (digitToInt, isAlphaNum, isControl, isDigit, isHexDigit, isSpace, toLower)
++import Data.Char (isControl)
 +#if defined(dbServerPostgres)
++import Data.Char (digitToInt, isAlphaNum, isDigit, isHexDigit, isSpace, toLower)
 +import Data.List (intercalate)
 +import Data.Maybe (fromMaybe)
 +#endif
@@ -43,13 +44,16 @@ Index: src/Simplex/Messaging/Server/CLI.hs
  import Data.Text (Text)
  import qualified Data.Text as T
  import Data.Text.Encoding (encodeUtf8)
-@@ -78,15 +90,21 @@ import Simplex.Messaging.Server.QueueSto
+@@ -78,15 +91,24 @@ import Simplex.Messaging.Server.QueueSto
  import Simplex.Messaging.Transport (ASrvTransport, ATransport (..), TLS, Transport (..), simplexMQVersion)
  import Simplex.Messaging.Transport.Server (AddHTTP, loadFileFingerprint)
  import Simplex.Messaging.Transport.WebSockets (WS)
 -import Simplex.Messaging.Util (eitherToMaybe, whenM)
 -import System.Directory (doesDirectoryExist, listDirectory, removeDirectoryRecursive, removePathForcibly)
-+import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8, whenM)
++import Simplex.Messaging.Util (eitherToMaybe, whenM)
++#if defined(dbServerPostgres)
++import Simplex.Messaging.Util (safeDecodeUtf8)
++#endif
 +import System.Directory (canonicalizePath, createDirectoryIfMissing, doesDirectoryExist, listDirectory, makeAbsolute, removeDirectoryRecursive, removePathForcibly)
  import System.Environment (lookupEnv)
 -import System.Exit (exitFailure)
@@ -70,7 +74,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
  exitError :: String -> IO a
  exitError msg = putStrLn msg >> exitFailure
 
-@@ -116,7 +134,7 @@ defaultX509Config :: X509Config
+@@ -116,7 +138,7 @@ defaultX509Config :: X509Config
  defaultX509Config =
    X509Config
      { commonName = "127.0.0.1",
@@ -79,7 +83,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
        caKeyFile = "ca.key",
        caCrtFile = "ca.crt",
        serverKeyFile = "server.key",
-@@ -139,7 +157,7 @@ getCliCommand' cmdP version =
+@@ -139,7 +161,7 @@ getCliCommand' cmdP version =
      versionOption = infoOption version (long "version" <> short 'v' <> help "Show version")
 
  simplexmqVersionCommit :: String
@@ -88,7 +92,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 
  simplexmqCommit :: String
  simplexmqCommit = $(gitCommit)
-@@ -149,46 +167,69 @@ createServerX509 = createServerX509_ Tru
+@@ -149,46 +171,69 @@ createServerX509 = createServerX509_ Tru
 
  createServerX509_ :: Bool -> FilePath -> X509Config -> IO C.KeyHash
  createServerX509_ createCA cfgPath x509cfg = do
@@ -183,7 +187,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
          )
 
      saveFingerprint = do
-@@ -334,11 +375,11 @@ genOnline cfgPath CertOptions {signAlgor
+@@ -334,11 +379,11 @@ genOnline cfgPath CertOptions {signAlgor
  warnCAPrivateKeyFile :: FilePath -> X509Config -> IO ()
  warnCAPrivateKeyFile cfgPath X509Config {caKeyFile} =
    putStrLn $
@@ -200,7 +204,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
        <> combine cfgPath caKeyFile
        <> "\n----------"
 
-@@ -448,9 +489,9 @@ printServerTransports protocol ts = do
+@@ -448,9 +493,9 @@ printServerTransports protocol ts = do
      putStrLn $ "Serving " <> protocol <> " protocol on port " <> descr
      when addHTTP $ putStrLn $ "Serving static site on port " <> descr
    unless (any (\(p, _, _) -> p == "443") ts) $
@@ -213,7 +217,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 
  printSMPServerConfig :: [(ServiceName, ASrvTransport, AddHTTP)] -> ServerStoreCfg s -> IO ()
  printSMPServerConfig transports st = case dbStoreCfg st of
-@@ -475,3 +516,351 @@ clearDirIfExists path = whenM (doesDirec
+@@ -475,3 +520,351 @@ clearDirIfExists path = whenM (doesDirec
 
  getEnvPath :: String -> FilePath -> IO FilePath
  getEnvPath name def = maybe def (\case "" -> def; f -> f) <$> lookupEnv name
@@ -393,11 +397,11 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +    dropQuestion rest = rest
 +    parseParam param =
 +      let (key, valuePart) = break (== '=') param
-+          value = case valuePart of
++          rawValue = case valuePart of
 +            ('=' : rest) -> rest
 +            _ -> ""
 +          decodedKey = percentDecode key
-+          decodedValue = percentDecode value
++          decodedValue = percentDecode rawValue
 +       in if null decodedKey
 +            then Left "Invalid PostgreSQL URI parameter"
 +            else
@@ -419,9 +423,9 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +              rest1 <- case afterKey of
 +                ('=' : rest) -> Right (dropWhile isSpace rest)
 +                _ -> Left "Expected '=' in PostgreSQL connection string"
-+              (value, rest2) <- parseValue rest1
++              (parsedValue, rest2) <- parseValue rest1
 +              more <- go (dropWhile isSpace rest2)
-+              pure ((key, value) : more)
++              pure ((key, parsedValue) : more)
 +    parseValue ('\'' : rest) = parseQuoted [] rest
 +    parseValue rest = parseUnquoted [] rest
 +    parseUnquoted acc [] = Right (reverse acc, [])
@@ -469,24 +473,24 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +  where
 +    fieldValue key = lookupField fields key
 +    fieldOrEnv key envName = case fieldValue key of
-+      Just value | not (null value) -> Just value
++      Just entry | not (null entry) -> Just entry
 +      Just _ -> Nothing
 +      Nothing -> lookup envName env
 +    hasService = case fieldValue "service" of
-+      Just value | not (null value) -> True
++      Just entry | not (null entry) -> True
 +      _ -> case lookup "PGSERVICE" env of
 +        Just _ -> True
 +        Nothing -> False
 +    hostVal = case fieldValue "host" of
-+      Just value | not (null value) -> value
++      Just entry | not (null entry) -> entry
 +      Just _ -> "/tmp"
 +      Nothing -> fromMaybe "/tmp" (lookup "PGHOST" env)
 +    portVal = case fieldValue "port" of
-+      Just value | not (null value) -> value
++      Just entry | not (null entry) -> entry
 +      Just _ -> "5432"
 +      Nothing -> fromMaybe "5432" (lookup "PGPORT" env)
 +    hostAddrVal = case fieldValue "hostaddr" of
-+      Just value | not (null value) -> value
++      Just entry | not (null entry) -> entry
 +      Just _ -> ""
 +      Nothing -> fromMaybe "" (lookup "PGHOSTADDR" env)
 +    hosts = map (\host -> if null host then "/tmp" else host) (splitOn ',' hostVal)
@@ -553,8 +557,8 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +
 +lookupField :: [(String, String)] -> String -> Maybe String
 +lookupField fields key =
-+  case [decodeBytes value | (name, value) <- reverse fields, name == key] of
-+    value : _ -> Just value
++  case [decodeBytes val | (name, val) <- reverse fields, name == key] of
++    val : _ -> Just val
 +    [] -> Nothing
 +
 +decodeBytes :: String -> String
@@ -562,6 +566,6 @@ Index: src/Simplex/Messaging/Server/CLI.hs
 +
 +listAt :: [a] -> Int -> Maybe a
 +listAt xs index = case drop index xs of
-+  value : _ -> Just value
++  item : _ -> Just item
 +  [] -> Nothing
 +#endif

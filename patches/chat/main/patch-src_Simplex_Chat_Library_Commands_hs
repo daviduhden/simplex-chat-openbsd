@@ -7,15 +7,6 @@ callers.
 Index: src/Simplex/Chat/Library/Commands.hs
 --- src/Simplex/Chat/Library/Commands.hs.orig
 +++ src/Simplex/Chat/Library/Commands.hs
-@@ -110,7 +110,7 @@ import qualified Simplex.Chat.Util as U
- import Simplex.Chat.Web (webPreviewWorker)
- import Simplex.FileTransfer.Description (FileDescriptionURI (..), maxFileSizeHard)
- import Simplex.Messaging.Agent
--import Simplex.Messaging.Agent.Client (getAgentWorker, waitForUserNetwork, waitForWork, waitWhileSuspended, withWork_)
-+import Simplex.Messaging.Agent.Client (cancelWorker, getAgentWorker, waitForUserNetwork, waitForWork, waitWhileSuspended, withWork_)
- import Simplex.Messaging.Agent.Env.SQLite (ServerCfg (..), ServerRoles (..), Worker (..), allRoles)
- import Simplex.Messaging.Agent.Protocol
- import Simplex.Messaging.Agent.RetryInterval (RetryInterval (..), nextRetryDelay, withRetryInterval, withRetryIntervalCount)
 @@ -141,11 +141,10 @@ import Simplex.RemoteControl.Types (RCCt
  import System.Exit (ExitCode, exitSuccess)
  import System.FilePath (takeExtension, takeFileName, (</>))

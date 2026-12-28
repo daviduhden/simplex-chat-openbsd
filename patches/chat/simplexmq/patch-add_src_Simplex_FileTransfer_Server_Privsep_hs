@@ -54,7 +54,7 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +import System.Environment (lookupEnv)
 +import System.FilePath (dropTrailingPathSeparator, isAbsolute, isRelative, makeRelative, normalise, (</>))
 +import System.IO (Handle, IOMode (..), hClose, hSetBinaryMode, withFile)
-+import System.IO.Error (isDoesNotExistError, tryIOError, userError)
++import System.IO.Error (isDoesNotExistError, tryIOError)
 +import System.IO.Unsafe (unsafePerformIO)
 +
 +#if defined(openbsd_HOST_OS)

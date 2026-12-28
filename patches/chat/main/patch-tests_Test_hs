@@ -6,15 +6,7 @@ Allow opt-in terminal traces when investigating cleanup failures.
 Index: tests/Test.hs
 --- tests/Test.hs.orig
 +++ tests/Test.hs
-@@ -44,6 +44,7 @@ import ChatClient
- import ChatTests
- import ChatTests.DBUtils
- import Control.Logger.Simple
-+import System.Environment (lookupEnv)
- import Data.Time.Clock.System
- import BadgeTests
- import ImageTests
-@@ -67,12 +68,10 @@ import Simplex.Messaging.Agent.Store.Pos
+@@ -67,12 +67,11 @@ import Simplex.Messaging.Agent.Store.Pos
  import StoreService.Store.Postgres.Migrations (storeServiceSchemaMigrations)
  #else
  import ChatTests.Names (chatNamesTests)
@@ -24,6 +16,7 @@ Index: tests/Test.hs
  import SchemaDump
  import StoreService.Store.SQLite.Migrations (storeServiceSchemaMigrations)
 -import System.Info (os)
++import System.Environment (lookupEnv)
  import WebRTCTests
  #endif
 
