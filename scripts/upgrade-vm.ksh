@@ -49,6 +49,7 @@ current)
     fi
     ;;
 esac
-# Let the vmactions shell close its SSH session before rebooting.
-nohup ksh -c 'sleep 30; /sbin/reboot' \
+# Let the vmactions shell close its SSH session and finish copyback before
+# rebooting, including on slower emulated arm64 guests.
+nohup ksh -c 'sleep 60; /sbin/reboot' \
     </dev/null >/root/.simplex-upgrade/reboot.log 2>&1 &

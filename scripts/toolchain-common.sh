@@ -161,7 +161,9 @@ clean_toolchain_env() {
         HTTP_PROXY http_proxy HTTPS_PROXY https_proxy ALL_PROXY all_proxy \
         NO_PROXY no_proxy \
         LD_PRELOAD LD_LIBRARY_PATH XDG_CACHE_HOME XDG_CONFIG_HOME \
-        XDG_DATA_HOME XDG_STATE_HOME TMPDIR || true
+        XDG_DATA_HOME XDG_STATE_HOME TMPDIR \
+        GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
+        GIT_COMMON_DIR || true
     PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
     export PATH
     LC_ALL=en_US.UTF-8
@@ -203,6 +205,16 @@ toolchain_env() {
         ;;
     "$TOOLCHAIN_WORKDIR" | "$TOOLCHAIN_WORKDIR"/*)
         die "TOOLCHAIN_CACHE must not be inside TOOLCHAIN_WORKDIR"
+        ;;
+    esac
+    case $TOOLCHAIN_PREFIX in
+    "$TOOLCHAIN_CACHE" | "$TOOLCHAIN_CACHE"/*)
+        die "TOOLCHAIN_PREFIX must not be inside TOOLCHAIN_CACHE"
+        ;;
+    esac
+    case $TOOLCHAIN_WORKDIR in
+    "$TOOLCHAIN_CACHE" | "$TOOLCHAIN_CACHE"/*)
+        die "TOOLCHAIN_WORKDIR must not be inside TOOLCHAIN_CACHE"
         ;;
     esac
     require_integer GHC_BUILD_JOBS "$GHC_BUILD_JOBS"
@@ -276,6 +288,8 @@ check_ghc_tool() {
         die "Missing toolchain compiler: $TOOLCHAIN_PREFIX/bin/ghc"
     [ -x "$TOOLCHAIN_PREFIX/bin/ghc-pkg" ] ||
         die "Missing toolchain ghc-pkg: $TOOLCHAIN_PREFIX/bin/ghc-pkg"
+    [ -x "$TOOLCHAIN_PREFIX/bin/ghci" ] ||
+        die "Missing toolchain ghci: $TOOLCHAIN_PREFIX/bin/ghci"
     ghc_version=$("$TOOLCHAIN_PREFIX/bin/ghc" --numeric-version)
     [ "$ghc_version" = "$GHC_VERSION" ] ||
         die "Toolchain GHC $GHC_VERSION is required, found $ghc_version"

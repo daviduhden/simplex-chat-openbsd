@@ -109,6 +109,13 @@ bindist=$1
 stage="$TOOLCHAIN_PREFIX.stage.$$"
 mkdir "$stage"
 cp -RPp "$bindist/bin" "$bindist/lib" "$stage/"
+if [ ! -e "$stage/bin/ghci" ] && [ ! -L "$stage/bin/ghci" ]; then
+    cat >"$stage/bin/ghci" <<'EOF'
+#!/bin/sh
+exec "$(dirname -- "$0")/ghc" --interactive "$@"
+EOF
+    chmod 755 "$stage/bin/ghci"
+fi
 for extra in share docs man; do
     if [ -d "$bindist/$extra" ]; then
         cp -RPp "$bindist/$extra" "$stage/"

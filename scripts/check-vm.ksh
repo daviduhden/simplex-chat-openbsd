@@ -26,7 +26,7 @@ release=$(awk -F '\t' '$1 == "openbsd-stable" { print $2; found = 1 }
     exit 2
 }
 case $release in
-[0-9]*.[0-9]*) ;;
+[0-9]*\.[0-9]*) ;;
 *)
     echo "Invalid openbsd-stable version: $release" >&2; exit 2
     ;;

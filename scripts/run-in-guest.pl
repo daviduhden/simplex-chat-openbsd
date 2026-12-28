@@ -92,14 +92,15 @@ print {$script} "exec /bin/ksh scripts/$guest_script $guest_arguments\n"
 close $script or die "close $path: $!\n";
 
 # After upgrade-vm.ksh schedules a reboot, the SSH/helper endpoint is briefly
-# unavailable. Poll up to 36 attempts; each attempt is bounded by a 60-second
-# timeout call (with a forced kill fallback) followed by a 10-second pause.
+# unavailable. Poll up to 36 attempts; each attempt is bounded by a 120-second
+# timeout call (with a forced kill fallback) followed by a 10-second pause so
+# slower emulated guests can finish workspace sync before the check runs.
 # check-vm.ksh verifies the boot-time marker changed and the kernel matches the
 # requested channel.
 if ( $stage eq 'check' ) {
     my $last_detail = 'not started';
     for my $attempt ( 1 .. 36 ) {
-        my $status = system( 'timeout', '-k', '5s', '60s', 'openbsd', $path );
+        my $status = system( 'timeout', '-k', '5s', '120s', 'openbsd', $path );
         die "Cannot execute timeout for guest check: $!\n" if $status == -1;
         exit 0                                             if $status == 0;
         my $code = $status >> 8;
