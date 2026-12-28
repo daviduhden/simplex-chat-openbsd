@@ -39,7 +39,7 @@ in reduced mode.
 | MQ, SQLite | `-client_postgres -server_postgres`, SQLite agent migrations, schema dump, foreign key index checks and temporary files |
 | MQ, PostgreSQL servers | `-client_postgres +server_postgres` retains SQLite agent tests and adds database-backed SMP, notifications, proxy, XFTP operations and migrations |
 | MQ, PostgreSQL agent | Upstream also tests `+client_postgres +server_postgres +slow_servers`. This extra configuration covers the agent PostgreSQL schema and delayed XFTP responses. Track it separately from both server packages. |
-| openbsd, `+openbsd80` | Promise serialization, invalid input, pledge, unveil, descriptor and process behavior, credentials, privilege dropping, chroot, random and memory interfaces. The upstream suite predates the local IPC extension. |
+| openbsd, `+openbsd80` | Promise serialization, invalid input, pledge, unveil, descriptor and process behavior, credentials, privilege dropping, chroot, random and memory interfaces, plus local IPC framing, descriptor passing, malformed-frame rejection, relative removal and native spawn tests. |
 
 ## Preparing an isolated test run
 
@@ -112,7 +112,9 @@ npm cache and set `npm_config_cache` and `SIMPLEX_OFFLINE=1` for that step.
 
 The job first validates the restored toolchain in the guest. The
 openbsd suite uses a separate project under `haskell-openbsd/` with
-`+openbsd80` and tests enabled. The MQ web fixture uses
+`+openbsd80` and tests enabled. `scripts/build-tests.sh` runs `cabal
+update` for this online native job; the offline application build path
+is `scripts/build.pl` with `SIMPLEX_OFFLINE=1`. The MQ web fixture uses
 `sources/xftp-web.lock.json` and a separate Node dependency tree.
 
 ## Diagnostic commands
@@ -148,6 +150,9 @@ For the openbsd suite, start in the MQ test tree's `main/` directory.
 Create a separate project in a fresh copy. The package defaults to
 `-openbsd80` without the explicit flag.
 
+Use the same dated `index-state` as `sources/common.project`; the current
+value is shown here. `scripts/build-tests.sh` derives it for native jobs.
+
 ```sh
 set -eu
 cd ../haskell-openbsd
@@ -171,7 +176,9 @@ linking support, executable temporary storage and `test/fixtures`.
 The local patch prints the registered case count before the individual
 `ok`, `SKIP` and `FAIL` lines. The manual job runs this suite as root
 inside its disposable guest for identity, chroot and set-ID tests.
-A non-root diagnostic pass leaves those cases unverified.
+A non-root diagnostic pass leaves those cases unverified. The local IPC
+tests require the OpenBSD socketpair/SCM_RIGHTS interfaces and are skipped
+on non-OpenBSD hosts with the rest of the runtime suite.
 
 [Report validation](../.github/ci/report.py) compares independent Hspec
 discovery and execution totals, or the openbsd registration count and
@@ -205,8 +212,9 @@ and are outside the Hspec totals.
 - [Static checks](../scripts/check-static.sh), [toolchain smoke tests](../scripts/run-native-tests.sh)
   and the [installed package lifecycle](../scripts/test-packages.sh)
   provide separate evidence. The latter exercises service startup, worker
-  IPC, promise checks, restart, [local messaging and file transfer](../scripts/test-chat.pl),
-  removal and state preservation. Attach results to the exact workflow
+  IPC and malformed-frame failure, exact promise checks, restart,
+  [local messaging and file transfer](../scripts/test-chat.pl) including a
+  split-worker upload and download, removal and state preservation. Attach results to the exact workflow
   SHA, system snapshot, architecture and backend. Keep skipped cases,
   untested upgrades, additional configurations and other architectures
   explicit in the report.

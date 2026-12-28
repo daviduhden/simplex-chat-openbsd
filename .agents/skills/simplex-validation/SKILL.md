@@ -14,11 +14,15 @@ inputs, permitted checks and platform matrix before drawing conclusions.
    Where script tests are allowed, run `STRICT_TOOLS=1 sh scripts/check-static.sh`.
    Check Perl, sh and ksh syntax, ShellCheck, actionlint, mandoc, manifests
    and clean patch replay. Never compile or run guests locally.
-2. Read `docs/test-inventory.md`, `scripts/test-upstream.ksh`,
-   `.github/ci/report.py` and `.github/workflows/native-release.yml`.
-   Check the run SHA and job conclusions with `gh run view`. Inspect
-   full logs as well as `--log-failed` and the original suite artifacts.
-   Do not disclose keys, private messages or connection strings.
+2. Read `docs/test-inventory.md`, `docs/privsep-testing.md`,
+   `scripts/test-upstream.ksh`, `.github/ci/report.py` and
+   `.github/workflows/native-release.yml`. Check the run SHA and job
+   conclusions with `gh run view`. Inspect full logs as well as
+   `--log-failed` and the original suite artifacts. Verify the openbsd
+   minimum includes the IPC tests and that the lifecycle probe covers
+   split-worker upload/download, malformed/truncated protocol failure,
+   clean EOF, orderly SIGTERM reaping and `-N2` RTS runs. Do not disclose
+   keys, private messages or connection strings.
 3. Preserve all applicable tests. Fix the earliest cause and look for
    equivalent failures. Add a regression check. Dispatch only with
    applicable authorization, on the corrected main SHA. Never treat

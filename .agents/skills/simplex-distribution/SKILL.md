@@ -11,10 +11,11 @@ and confirm which mutations the current user request authorizes.
 ## Procedure
 
 1. Check `scripts/package-openbsd.sh`, the packing list, service files,
-   library providers and `scripts/publish.pl` allowlists. Preserve
-   the BSD-3-Clause license, third-party notices, plans, SBOM, source
-   and runtime bundle correspondence. Static inventories are not
-   legal review. Normalize timestamps with the recorded source epoch.
+   login class guidance, library providers and `scripts/publish.pl`
+   allowlists. Preserve the BSD-3-Clause license, third-party notices,
+   plans, SBOM, pinned `haskell-openbsd` provenance and source/runtime
+   bundle correspondence. Static inventories are not legal review.
+   Normalize timestamps with the recorded source epoch.
 2. Verify independent offline inputs. `SIMPLEX_OFFLINE=1` requires a
    populated `SIMPLEX_CABAL_CACHE` and source cache. Never mix target
    archives, compiler prefixes or commit evidence.

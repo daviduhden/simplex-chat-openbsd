@@ -81,7 +81,22 @@ file store remains on disk and requires its matching metadata.
 
 For manual instances set `XFTP_SERVER_CFG_PATH` and `XFTP_SERVER_LOG_PATH`
 consistently for every command. The default service uses direct file
-access. The [experimental file worker](privilege-separation.md) requires
-a canonical, absolute, nonoverlapping store path without symlinks.
-Review the validation record before considering this mode. See the
-[XFTP protocol specification](https://github.com/simplex-chat/simplexmq/blob/2ae51aa7b2f4132ef66e59ea36080b53867cadf6/protocol/xftp.md).
+access under the `_simplexxftp` sandbox and reveals the configured store
+to that process. Keep the store private and separate from configuration
+and state as described in the [sandbox policy](sandbox.md). The
+experimental split worker additionally requires the canonical, absolute,
+owned `0700` store root without symlinks or overlap.
+
+**Experimental split worker.** Set `SIMPLEX_PRIVSEP=1` on a manual `start`
+command or service invocation to launch a second `_simplexxftp` process
+that owns only the canonical store root. The network process keeps only
+the IPC endpoint and receives regular-file descriptors; it never unveils
+the store root and cannot fall back to direct access. The worker is
+reaped when the server exits cleanly or handles `SIGINT`/`SIGTERM`, and
+protocol or setup failures are fatal for the worker while file
+operations fail closed until service restart.
+Keep the default service definition unchanged while evaluating this
+mode. The [architecture](privsep-architecture.md), [IPC](privsep-ipc.md)
+and [testing](privsep-testing.md) guides describe the lifecycle and
+remaining native validation. See the [XFTP protocol
+specification](https://github.com/simplex-chat/simplexmq/blob/2ae51aa7b2f4132ef66e59ea36080b53867cadf6/protocol/xftp.md).

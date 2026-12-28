@@ -50,7 +50,8 @@ architecture, variant and suite. Inspect the original `native.log` for
 unexpected skips, crashes or timeouts. JUnit represents a suite invocation
 as a single case. Use the JSON and raw logs for example counts.
 The [validator](../.github/ci/report.py) enforces minimum counts of 100
-for each Hspec suite, 50 for openbsd and one for the lifecycle. It
+for each Hspec suite, 81 for openbsd (including the local IPC tests) and one
+for the lifecycle. It
 compares counts across channels within an architecture. Review changes
 against previous baselines as well. A count above the minimum can still
 hide a lost test.
@@ -92,8 +93,12 @@ fresh guest. It checks version ordering, installation, service ownership,
 permissions and package removal. It creates a private routing domain
 with loopback, initializes both relays and uses disposable Chat profiles.
 The [client driver](../scripts/test-chat.pl) checks messages, persistence
-and file contents across a restart. The harness also exercises the XFTP
-worker separately from normal service operation.
+and file contents across a restart, then repeats a file upload and
+download while the experimental split XFTP worker owns the store. The
+harness also exercises the worker protocol directly, rejects malformed
+frames with a nonzero worker exit, checks exact parent/worker promise
+sets and verifies both roles stop. See the [testing
+guide](privsep-testing.md) and [privilege matrix](privilege-separation.md).
 
 For PostgreSQL the package harness creates a socket-only cluster with
 peer authentication. The upstream Hspec jobs create separate clusters
@@ -110,10 +115,13 @@ Do not infer success from the lifecycle summary.
   with the [privilege matrix](privilege-separation.md) before and after
   restart. Check positive and negative path access from the confined
   process. Process flags alone cannot establish the unveil allowlist.
-  Test worker loss, inherited descriptors, malformed frames, symlink
-  replacement and resource exhaustion. Check for direct-access fallback
-  or zombie processes. Compare single- and multi-capability RTS runs
-  where the binary permits RTS options.
+  Test worker loss, inherited descriptors, late/malformed frames, symlink
+  replacement, store ownership/mode, overlap rejection and resource
+  exhaustion. Check for direct-access fallback or zombie processes.
+  The lifecycle probe runs the split XFTP parent and direct worker with
+  `+RTS -N2` and the default services with the single-capability default;
+  compare additional capability counts where needed and verify orderly
+  SIGINT/SIGTERM persistence for SMP.
 - **Network and storage.** Exercise local IPv4 and IPv6, TLS certificate
   replacement, proxy forwarding, web assets, control ports and graceful
   shutdown. Test quota enforcement, expiration, interrupted transfers,

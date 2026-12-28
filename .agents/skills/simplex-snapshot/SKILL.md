@@ -24,10 +24,13 @@ clean view of the affected files, Git, gh, curl and archive tools.
    pins or fall back to tags just to make a build pass.
 3. Review `sources/chat.tsv`, `sources/mq.tsv`, `sources/versions.tsv`,
    both project files, overlay inputs, licenses and security policy.
-   Record the review in `docs/chat-update.md` and `docs/mq-update.md`.
-   Refresh downloads are temporary. Populate the cache per
-   [the build guide](../../../docs/building.md) before offline replay.
-   Use the patch procedure before requesting native validation.
+   `haskell-openbsd` is a separately reviewed pin: update both TSV
+   records identically, verify the archive commit/SHA-256 and
+   `docs/haskell-openbsd.md`, and do not expect `snapshot.pl --refresh`
+   to change it. Record the review in `docs/chat-update.md` and
+   `docs/mq-update.md`. Refresh downloads are temporary. Populate the
+   cache per [the build guide](../../../docs/building.md) before offline
+   replay. Use the patch procedure before requesting native validation.
 
 ## Acceptance and common failures
 

@@ -1,9 +1,13 @@
 # Reproducing a distribution
 
-The manifests pin the upstream source archives, selected dependencies,
-Cabal metadata revisions and toolchain bootstrap inputs. Cabal also
-resolves packages using a dated Hackage index. The artifact records
-the resolved plans. Bit-for-bit binary reproducibility remains unverified.
+The manifests pin the upstream source archives, the separate
+`haskell-openbsd` commit and digest, selected dependencies, Cabal metadata
+revisions and toolchain bootstrap inputs. `sources/common.project` pins
+the dated Hackage `index-state`, and prepared trees retain it in
+`cabal.project.local`. Build metadata records that index state, the
+OpenBSD binding version/digest and all source/toolchain pins. The artifact
+records the resolved plans. Bit-for-bit binary reproducibility remains
+unverified.
 
 ## Rebuild a historical distribution
 
@@ -37,7 +41,7 @@ git worktree add --detach "../simplex-$TAG" "$EXPECTED_COMMIT"
 | Files under `sources/` | What to check |
 | --- | --- |
 | `versions.tsv` | Package revision, independent Chat and MQ versions, toolchain versions, stable release and default source epoch |
-| `chat.tsv`, `mq.tsv`, `postgresql.tsv` | Destination, SHA-256 and pinned URL for each archive or revision. Check the two MQ pins separately. |
+| `chat.tsv`, `mq.tsv`, `postgresql.tsv` | Destination, SHA-256 and pinned URL for each archive or revision. Check the two MQ pins separately and require identical `haskell-openbsd` records. |
 | `*.packages`, `*.project` | Local package selection, system libraries and backend flags. Compare the prepared `cabal.project` and `cabal.project.local` with the resolved plan. |
 | `ghc.tsv`, `cabal-install.tsv`, `bootstrap.tsv` | Compiler, testsuite, Cabal and bootstrap archives and numbered revisions |
 | `toolchain.tsv`, `cabal-install.openbsd.json` | Toolchain provenance, reference Ports revisions and the adapted bootstrap plan |

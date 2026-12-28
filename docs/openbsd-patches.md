@@ -60,10 +60,15 @@ and `patches/mq/main` are identical. Only standalone MQ needs its own
   connection lifecycle, store behavior and integration tests. The
   `GitCommit.hs` template uses the verified MQ archive pin after replay.
 - Both profiles pin `haskell-openbsd` at
-  `d081b2444b95a6536bc894b39dd61083e94bf340`. Keep the Cabal changes,
-  Haskell IPC bindings, C helpers, header, umbrella exports and
-  regression tests synchronized. The FFI needs the constructors of
-  `CInt`, `CSize` and `CUInt` in scope.
+  `d081b2444b95a6536bc894b39dd61083e94bf340` (archive SHA-256
+  `853ca94211f9b16c01ebebbcffc5d0415ef6440782a215fbc3ffd99190a34cfb`).
+  Keep the Cabal changes, Haskell IPC bindings, C helpers, header,
+  umbrella exports and regression tests synchronized. The IPC patches
+  add native tests for framing, descriptor passing, malformed frames,
+  relative removal and spawn promises, plus whole-frame deadlines,
+  per-chunk ancillary validation, signal shielding, error-pipe reporting,
+  explicit environment snapshots and fd-3 normalization. The FFI needs
+  the constructors of `CInt`, `CSize` and `CUInt` in scope.
 - Dependency groups cover `direct-sqlcipher`, `entropy`, `network`,
   `unix-time` and `warp`. The last group targets `simplex-wai/warp`.
   Preparation installs `HsNetworkConfig.h` and `UnixTimeConfig.h`
@@ -83,8 +88,15 @@ The shared `patch-src_Simplex_Messaging_Server_CLI_hs` implements these checks.
 - Validates every PostgreSQL port as decimal 1-65535 and requires Unix socket
   hosts to be absolute paths without control characters or `.`/`..`
   components before deriving `host/.s.PGSQL.<port>` rules.
-- Permits only the `unix`, `sendfd`, and `recvfd` extra promises, with
-  `sendfd`/`recvfd` used by the experimental XFTP file worker.
+- Permits only the `unix` and `recvfd` extra promises for the network
+  servers: the split XFTP parent is granted both, while the worker
+  separately requests `unix`/`sendfd`. There is no direct-storage
+  fallback once split mode is selected.
+- Rejects set-user-ID/set-group-ID execution, canonicalizes path rules
+  and rejects writable paths that overlap read-only configuration, key,
+  certificate or database paths.
+- Installs exact configuration/credential file rules rather than
+  unveiling the whole configuration directory.
 
 `patch-src_Simplex_FileTransfer_Server_Main_hs` guards its PostgreSQL sandbox
 import and helper with `#if defined(dbServerPostgres)` so SQLite-only builds do
@@ -94,17 +106,19 @@ import is a dependency-free module and does not pull in PostgreSQL packages.
 The shared CLI patch and the XFTP and notification server main patches default
 TLS certificate generation to Ed25519 for LibreSSL. On OpenBSD they invoke base
 `/usr/bin/openssl` (LibreSSL) and reject ED448 explicitly, while non-OpenBSD
-builds invoke `openssl` from PATH. The XFTP main patch also intercepts the private
-`--privsep-file-worker` entry point, starts the worker only when
-`SIMPLEX_PRIVSEP=1`, and withholds the file store from the parent's unveil list
-in that experimental mode.
+builds invoke `openssl` from PATH. The XFTP main and app patches dispatch the
+private `--privsep-file-worker` entry point before logging, start the worker
+only when `SIMPLEX_PRIVSEP=1`, stop and reap it on shutdown, and withhold the
+file store from the parent's unveil list in that experimental mode. XFTP
+Server handles SIGINT and SIGTERM alongside SMP so `rcctl stop` and `restart`
+use the orderly persistence path.
 
 Review points still requiring native validation include lifecycle/shutdown
-changes, SQLite savepoint/retry semantics, TLS channel-binding fallback,
-PostgreSQL migration and SCRAM/TLS behavior, resolver permissions, and
-the breadth of the revealed configuration/state directories. Keep offline CA
-keys outside the revealed configuration directory unless a documented reload
-procedure requires them.
+changes, worker death and shutdown reaping, malformed/late IPC frames,
+SQLite savepoint/retry semantics, TLS channel-binding fallback, PostgreSQL
+migration and SCRAM/TLS behavior, resolver permissions, and the exact revealed
+file and directory paths. Keep offline CA keys outside the revealed
+configuration directory unless a documented reload procedure requires them.
 
 ## Regenerate a patch
 

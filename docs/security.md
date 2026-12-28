@@ -18,7 +18,7 @@ can produce a harmful package with internally consistent metadata.
 | A dependency runs code during compilation | Build as `simplexbuild` with a private toolchain in a disposable guest. Separate compiler, product, suite and installation jobs from the signer. | Setup scripts, Template Haskell, native code and guest images are trusted inputs. The guest has network access during provisioning. |
 | A malicious candidate reaches the signer | Review the dispatched commit and the candidate verification logic. Check package metadata and compare payload hashes against the runtime tree before signing. | A compromised builder could change binaries and matching reports together. Independent rebuild comparison remains valuable. |
 | Someone substitutes a key, package or release asset | Authenticate the key independently, verify the embedded package signature and compare digests with trusted manifests. Check the tagged commit and release URL. | Installing the key grants system-wide package trust. A valid signature alone cannot establish release status, freshness or compatibility. |
-| A network peer compromises a service | Separate SMP and XFTP accounts, lock path rules and reduce promises before serving. Keep offline CA keys outside the host. | Each process can still use its allowed files, descriptors and network operations. Chat and administrative commands run with caller privileges. |
+| A network peer compromises a service | Separate SMP and XFTP accounts, lock path rules, reject writable overlap and reduce promises before serving. Keep offline CA keys outside the host. Use the optional XFTP split worker to withhold the file store from the network process, with no direct-access fallback. | Each process can still use its allowed files, descriptors and network operations. The split parent and worker share a UID; Chat and administrative commands run with caller privileges. |
 | A transfer exhausts disk, descriptors or memory | Configure quotas and login class limits. Monitor capacity, open files, queues, logs and incomplete transfers. Exercise recovery in an isolated guest. | Process confinement does not reserve resources. Leave capacity for database recovery, migrations and log rotation. |
 
 See the [privilege matrix](privilege-separation.md) for precise serving
@@ -38,9 +38,12 @@ Keep the system protections enabled during diagnosis.
 The GHC runtime manages threads, signals and open descriptors. Inspect the
 event manager and foreign calls when a change moves initialization across
 a pledge boundary. The worker's temporary `prot_exec` promise is limited to
-startup. Confirm the final promises and descriptor ownership on a running
-guest. Review [certificate generation](services.md#certificates) with base
-LibreSSL separately from the TLS libraries linked into each executable.
+startup. The native spawn helper blocks and resets signals around fork,
+normalizes the IPC descriptor, reports setup errors and never runs Haskell
+in the child; see the [GHC runtime notes](ghc-runtime.md). Confirm the final
+promises and descriptor ownership on a running guest. Review
+[certificate generation](services.md#certificates) with base LibreSSL
+separately from the TLS libraries linked into each executable.
 
 ## Reviewing the pipeline
 

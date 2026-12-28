@@ -27,8 +27,8 @@ packages from frozen Chat and SimpleXMQ sources without Ports recipes.
 | --- | --- |
 | Frozen archives, Cabal inputs and overlays | `sources/`, `patches/`, `scripts/prepare-sources.pl` |
 | Private compiler and application builds | `scripts/build-toolchain.sh`, `scripts/build.pl` |
-| Installed services and confinement | `rc.d/`, `patches/mq/main/`, `patches/chat/simplexmq/` |
-| Manual pages and human guides | `man/`, [guide index](docs/README.md) |
+| Installed services and confinement | `rc.d/`, `patches/mq/main/`, `patches/chat/simplexmq/`, [privilege separation](docs/privilege-separation.md) |
+| Manual pages and human guides | `man/`, [guide index](docs/README.md), [privsep guides](docs/privsep.md) |
 | Checks and native evidence | `tests/`, `scripts/check-static.sh`, `.github/ci/` |
 | Packages and publication | `scripts/package-openbsd.sh`, `scripts/publish.pl`, `.github/workflows/` |
 
@@ -38,8 +38,11 @@ packages from frozen Chat and SimpleXMQ sources without Ports recipes.
   mdoc for manuals. Keep local Chat and MQ Cabal projects isolated.
   Preserve separate upstream pins, private toolchains and strict hashes.
 - Never weaken pledge, unveil, privilege separation or integrity checks.
-  Never add `exec` or `error` promises. Keep XFTP privsep experimental
-  and opt-in. Keep signing keys outside builds, guests, logs and commits.
+  Never add `exec` or `error` promises. Keep XFTP privsep experimental,
+  opt-in and fail-closed with no direct fallback. Preserve exact
+  configuration-file unveil rules, read-only/writable overlap rejection
+  and worker reaping. Keep signing keys outside builds, guests, logs and
+  commits.
 - Keep workflows manual with `workflow_dispatch` only. Require all
   applicable suites. Validate amd64 before arm64 and require both
   architectures on the same commit before publishing. Fix causes without

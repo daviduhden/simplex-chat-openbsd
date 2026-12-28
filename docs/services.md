@@ -210,9 +210,21 @@ Monitor disk space and inodes with `df -h` and `df -i`. Check memory use,
 open descriptors and connection load before changing login class limits
 or GHC runtime settings. Review [login.conf(5)](https://man.openbsd.org/login.conf.5)
 and the active class with `rcctl get smp_server class` or
-`rcctl get xftp_server class`. Keep room for temporary files, backups
-and store compaction. A dedicated XFTP filesystem limits the effect of
-full disks on other services.
+`rcctl get xftp_server class`. The optional [login.conf
+example](login.conf.example) defines a minimal daemon class with bounded
+open-file limits; merge it into the login class configuration or a
+`login.conf.d` fragment, rebuild the login database with
+`cap_mkdb /etc/login.conf` as described by the manual, and select the
+class for the service account before restarting. Keep room for temporary
+files, backups and store compaction. A dedicated XFTP filesystem limits
+the effect of full disks on other services.
+
+Both services stop cleanly on `SIGINT` and `SIGTERM` (`rcctl stop` and
+`rcctl restart`). SMP persists undelivered messages, notification state
+and statistics through its shutdown path before closing stores; XFTP
+closes metadata and saves statistics before stopping and reaping its
+optional worker. Keep the store-log and PostgreSQL settings consistent
+while planning upgrades.
 
 The optional daily statistics and the state logs have different purposes.
 Never truncate or rotate a store log as a diagnostic log. Inspect file

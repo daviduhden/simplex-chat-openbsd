@@ -152,8 +152,20 @@ and
 .Xr unveil 2 .
 The server reads its configuration and credentials and writes state,
 logs and generated web files in the configured directories.
-The default process can access the configured file store.
+Only the exact configuration and credential files are unveiled rather
+than the whole configuration directory.
+Writable rules that overlap
+read-only configuration, key, certificate or database paths are rejected.
+The default process can access the configured file store directly.
+In experimental split mode the store root must be owned by the service
+user with mode 0700, no set-ID bits and no symlink traversal.
 Keep the store path stable across restarts.
+The server handles
+.Dv SIGINT
+and
+.Dv SIGTERM
+through an orderly shutdown that closes metadata and saves statistics
+before stopping and reaping the optional worker.
 The server locks its path list before opening listeners.
 The default serving promises are
 .Dq stdio rpath wpath cpath inet dns .
@@ -211,19 +223,27 @@ pledge set without
 or
 .Dq error .
 The parent adds the
-.Dq unix ,
-.Dq sendfd ,
+.Dq unix
 and
 .Dq recvfd
 promises and receives one descriptor per bounded IPC frame using
-.Sq SCM_RIGHTS .
+.Sq SCM_RIGHTS ;
+the worker needs only
+.Dq unix
+and
+.Dq sendfd .
 Stored contents are streamed directly over the descriptor.
+The worker is stopped and reaped when the server exits, and malformed,
+oversized or truncated frames and other protocol violations exit the
+worker with a nonzero status.
+Once split mode is selected, a missing or failed worker is a hard error
+and direct storage access is never used as a fallback.
 Values other than unset, empty,
 .Li 0 ,
 or
 .Li 1
-reject startup, as do invalid, relative, root, or symlinked paths and IPC
-errors.
+reject startup, as do invalid, relative, root, symlinked, overlapping or
+unsafe store paths and IPC errors.
 Review the validation record for the installed version before using
 this experimental mode.
 .Ss Running as a service
@@ -268,6 +288,15 @@ The installed service uses the directories listed under
 Override the configuration directory for manual invocations.
 .It Ev XFTP_SERVER_LOG_PATH
 Override the log and local state directory for manual invocations.
+.It Ev SIMPLEX_PRIVSEP
+Set to
+.Li 1
+to enable the experimental split file-store worker for
+.Cm start .
+Unset, empty, or
+.Li 0
+select direct storage; any other value rejects startup.
+The default service keeps direct storage enabled.
 .El
 .Sh FILES
 .Bl -tag -width Ds

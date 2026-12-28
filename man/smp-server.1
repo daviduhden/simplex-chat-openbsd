@@ -154,8 +154,12 @@ command applies
 .Xr pledge 2
 and
 .Xr unveil 2 .
-The server reads its configuration and credentials and writes state,
-logs and generated web files in the configured directories.
+The server reads its exact configuration and credential files and writes
+state, logs and generated web files in the configured directories.
+The configuration directory itself is not unveiled.
+Writable rules that
+overlap read-only configuration, key, certificate or database paths are
+rejected, and set-user-ID execution is refused.
 The optional names resolver can also read the system CA file.
 The server locks its path list before opening listeners.
 The default serving promises are
@@ -181,6 +185,12 @@ The
 and
 .Dq prot_exec
 promises are not requested.
+The server handles
+.Dv SIGINT
+and
+.Dv SIGTERM
+through an orderly shutdown path that persists store state before
+closing stores.
 The administrative
 .Cm init ,
 .Cm cert ,
@@ -188,6 +198,8 @@ The administrative
 and
 .Cm database
 commands are not sandboxed.
+The current TCP listener prefers IPv4 on OpenBSD; configure and test the
+selected address family separately.
 .Ss Running as a service
 The package provides the
 .Cm smp_server

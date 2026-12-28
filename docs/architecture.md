@@ -25,6 +25,14 @@ flowchart LR
     W -->|opens files| R
 ```
 
+The server and both variants reuse the pinned `haskell-openbsd` library
+for typed pledge/unveil, process, credential and IPC helpers. The
+experimental split starts the worker before the parent sandbox, transfers
+regular-file descriptors over a bounded socket protocol and reaps the
+worker on shutdown. SMP and Chat remain single unprivileged processes for
+the reasons documented in [the privilege-separation
+architecture](privsep-architecture.md).
+
 In the experimental split, the worker opens files and returns
 descriptors. The network process transfers the bytes. The two paths
 to the store are alternatives. Neither the SMP relay nor the XFTP
@@ -34,15 +42,17 @@ worker needs access to a user's Chat profile.
 
 | Question | Authoritative input |
 | --- | --- |
-| Which upstream code? | Full commits and archive SHA-256 digests in `sources/chat.tsv` and `sources/mq.tsv`. Each refresh resolves both official `master` branches once. |
+| Which upstream code? | Full commits and archive SHA-256 digests in `sources/chat.tsv` and `sources/mq.tsv`, plus the pinned `haskell-openbsd` component commit and digest. Each refresh resolves both official `master` branches once; the OpenBSD binding pin is reviewed separately. |
 | Which version does each program report? | The upstream Cabal version. See the [Chat](chat-update.md) and [MQ](mq-update.md) reviews for the selected revisions. |
 | Which OpenBSD distribution? | An annotated UTC date tag on the tested `main` commit. The first tag `YYYY-MM-DD` maps to `YYYYMMDD`. Revision `.1` maps to `p1`. |
 | Which inputs can change between builds? | The OpenBSD kernel, system packages and available build infrastructure. Compare `BUILDINFO`, library reports, plans and test kernels, especially on current. |
 
 The source timestamp in `sources/versions.tsv` normalizes archive times.
-It can differ from the publication date. To reconstruct a release, start
-with the tag and its inputs. Refreshing `master` selects a new snapshot.
-See [reproducibility](reproducibility.md) for cache requirements and limits.
+It can differ from the publication date. Hackage resolution uses the dated
+`index-state` in `sources/common.project`; build metadata records it with
+the resolved plans. To reconstruct a release, start with the tag and its
+inputs. Refreshing `master` selects a new snapshot. See
+[reproducibility](reproducibility.md) for cache requirements and limits.
 
 ## From a checkout to a release
 

@@ -36,8 +36,13 @@ Install the pgcrypto extension in the database before first use.
 Protect the database, backups and remote connections separately.
 .Pp
 The client runs with the invoking user's permissions.
-Use a private working directory and restrict access to downloads,
-temporary files and exports.
+It does not use the daemon-style pledge/unveil process split of the
+servers because it is an interactive client with user-selected terminal,
+profile, attachment, export and relay paths.
+The shared OpenBSD binding library is linked into the packaged programs.
+Use a private working directory, set
+.Ic umask 077 ,
+and restrict access to downloads, temporary files and exports.
 .Pp
 At the chat prompt, enter
 .Ic /connect

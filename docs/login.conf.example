@@ -1,0 +1,8 @@
+# Optional OpenBSD login class for SimpleX services.
+# Install as a login.conf.d fragment or merge into /etc/login.conf,
+# rebuild the database with cap_mkdb(8), then select it for the service
+# account according to login.conf(5). Adjust limits for the deployment.
+simplex:\
+	:openfiles-cur=1024:\
+	:openfiles-max=4096:\
+	:tc=daemon:\

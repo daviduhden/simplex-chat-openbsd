@@ -37,8 +37,16 @@ examples are fragments to merge into generated configurations.
 | --- | --- |
 | Which components and stores interact? | [Architecture](architecture.md) |
 | What does each process need to access? | [Privilege matrix and IPC](privilege-separation.md) |
+| How are processes, lifecycle and failure handled? | [Privilege-separation architecture](privsep-architecture.md) |
+| How do local IPC frames and descriptor passing work? | [IPC and descriptor passing](privsep-ipc.md) |
+| What are the pledge, unveil and path rules? | [OpenBSD sandbox policy](sandbox.md) |
+| How does GHC's threaded runtime interact with fork/exec? | [GHC runtime boundary](ghc-runtime.md) |
+| Which pinned library is reused and how is it updated? | [haskell-openbsd component](haskell-openbsd.md) |
+| How is privilege separation tested? | [Privilege-separation testing](privsep-testing.md) |
 | What can a package signature or a sandbox protect? | [Security boundaries](security.md) |
 | Which checks ran on released binaries? | [Audit evidence](audit.md) |
+| What optional login class can limit daemon resources? | [login.conf example](login.conf.example) |
+| What is the overview of the separation work? | [Privilege-separation overview](privsep.md) |
 
 ## Build and maintain
 
