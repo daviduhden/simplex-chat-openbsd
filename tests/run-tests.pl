@@ -1315,6 +1315,26 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
         'publish.pl allows build-sbom.pl in source bundles' );
     like( $source, qr/package-openbsd\.sh/,
         'publish.pl allows package-openbsd.sh in source bundles' );
+    like(
+        $source,
+        qr/Publication requires amd64 or both architectures/,
+        'publish.pl limits publication to amd64 or both architectures'
+    );
+    like(
+        $source,
+        qr/\$r->\{platform\} !~ \/\(\?:QEMU\|emulat\)\/i/,
+        'publish.pl rejects emulated arm64 validation reports'
+    );
+    like(
+        $source,
+        qr/metadata\\t\$name\\t\$digest/,
+        'publish.pl records metadata digests in SOURCES.tsv'
+    );
+    like(
+        $source,
+        qr/This publication includes amd64 packages only/,
+        'publish.pl explains amd64-only publication limits'
+    );
 }
 
 {
@@ -1364,7 +1384,27 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
     like(
         $source,
         qr/^  publish:\n.*?needs: \[validate-amd64, validate-arm64\]/ms,
-        'publication requires both native validation gates'
+        'publication declares both architecture gates'
+    );
+    like(
+        $source,
+        qr/if: inputs\.publish && inputs\.architectures != 'amd64'/,
+        'preflight rejects emulated arm64 publication'
+    );
+    like(
+        $source,
+        qr/^  publish:\n.*?needs\.validate-amd64\.result == 'success'.*?inputs\.architectures == 'amd64'/ms,
+        'publication accepts a complete amd64 matrix without arm64'
+    );
+    like(
+        $source,
+        qr/^      architectures:\n.*?options: \[amd64, both\]\n\s+default: amd64/ms,
+        'native release workflow defaults to amd64 publication'
+    );
+    like(
+        $source,
+        qr/^  prepare-toolchain-arm64:\n.*?if: inputs\.architectures == 'both'/ms,
+        'arm64 toolchain is opt-in'
     );
 }
 

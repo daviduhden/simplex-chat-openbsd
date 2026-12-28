@@ -163,7 +163,8 @@ for my $file (@skills) {
 my %policy = (
     'AGENTS.md' => [
         qr/workflow_dispatch/,
-        qr/amd64 before arm64/,
+        qr/Validate amd64 first/,
+        qr/non-emulated native validation/,
         qr/`exec` or `error`/,
         qr/UTC date/,
         qr/parallel subagents/,
@@ -172,9 +173,9 @@ my %policy = (
     'SKILLS.md' =>
       [ qr/Documentation maintenance/, qr/every subagent/, qr/check-docs\.pl/ ],
     '.agents/skills/simplex-validation/SKILL.md' =>
-      [ qr/amd64 before arm64/, qr/Never compile/ ],
+      [ qr/Validate amd64 first/, qr/non-emulated native arm64 validation/, qr/Never compile/ ],
     '.agents/skills/simplex-distribution/SKILL.md' =>
-      [ qr/workflow_dispatch/, qr/UTC YYYY-MM-DD/, qr/amd64 and arm64/ ],
+      [ qr/workflow_dispatch/, qr/UTC YYYY-MM-DD/, qr/non-emulated validation/ ],
     '.agents/skills/simplex-confinement/SKILL.md' =>
       [qr/Reject `exec` and `error`/],
 );
@@ -236,7 +237,7 @@ for my $file (@pages) {
 # Public options reviewed against the pinned parsers. Recheck when refreshing.
 my @shared = qw(-h -v --help --version);
 my @server =
-  qw(-a -l -n --ip --fqdn --sign-algorithm --confirm-migrations --disable-store-log --store-log --web-path --cn --database --pool-size --schema -d --log-level --skip-warnings);
+  qw(-a -l -n --ip --fqdn --sign-algorithm --accept-reports --confirm-migrations --disable-store-log --store-log --web-path --cn --database --pool-size --schema -d --log-level --skip-warnings);
 my %flags = (
     'simplex-chat' => [
         qw(-d -e -k -s -t -x -y --database --execute --server --time --yes-migrate --key --files-folder --temp-folder --schema-prefix --create-schema --pool-size --xftp-server --socks-proxy --socks-mode --host-mode --required-host-mode --smp-proxy --smp-proxy-fallback --user-display-name --mute --chat-server-port)

@@ -36,9 +36,11 @@ later system snapshots or the expanded upstream test suites.
 | current | arm64 | SQLite/SQLCipher and PostgreSQL | Unverified | Unverified | None |
 
 On current, compare the kernel and shared libraries with the release's
-build information. A newer snapshot can change the ABI. Future releases
-require both architectures to pass on the same revision. The hosted
-arm64 configuration uses QEMU emulation.
+build information. A newer snapshot can change the ABI. Rolling releases
+require the complete amd64 matrix on the same revision. An amd64 release
+may publish while native arm64 infrastructure is unavailable; emulated
+arm64 results are diagnostic only and are never published. Native arm64
+packages require non-emulated validation on an authorized host.
 
 ## Available packages
 
@@ -47,12 +49,15 @@ and log storage. Choose **postgresql** if Chat will use PostgreSQL or
 if you need PostgreSQL server storage. The latter package retains the
 other server modes. The variants install the same paths and conflict.
 
-This rolling distribution freezes upstream `master` by full commit and
-archive SHA-256 for [Chat 7.2.0.1](docs/chat-update.md) and
-[SimpleXMQ 7.2.0.2](docs/mq-update.md). An annotated tag on `main`
-records the UTC publication date. For example, `2026-12-27` maps to
-package version `20261227`. A second publication that day would use
-`2026-12-27.1` and `20261227p1`. Upstream versions stay independent.
+This rolling distribution freezes the latest upstream `master` snapshots
+by full commit and archive SHA-256 for [Chat 7.2.0.1](docs/chat-update.md)
+and [SimpleXMQ 7.2.2.0](docs/mq-update.md). It pairs the two latest
+master snapshots even when Chat's upstream project still names an older
+MQ tag; [the source review](docs/chat-update.md) records that override.
+An annotated tag on `main` records the UTC publication date. For example,
+`2026-12-27` maps to package version `20261227`. A second publication
+that day would use `2026-12-27.1` and `20261227p1`. Upstream versions stay
+independent from the OpenBSD package date.
 
 ## Installation
 

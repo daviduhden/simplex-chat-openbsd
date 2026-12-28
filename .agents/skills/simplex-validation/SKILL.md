@@ -32,8 +32,11 @@ inputs, permitted checks and platform matrix before drawing conclusions.
 
 ## Acceptance and common failures
 
-Require amd64 before arm64. Check both channels and backends, suite
-discovery, timing, zero unexpected skips or pending cases, sandbox
-evidence and report integrity. Failed, canceled, empty, absent or
-inconsistent results block advancement. Report the first cause,
+Validate amd64 first. Check both channels and backends, suite discovery,
+timing, zero unexpected skips or pending cases, sandbox evidence and
+report integrity. An amd64 full matrix may publish without arm64
+infrastructure. Never accept QEMU or emulated arm64 results for
+publication; require non-emulated native arm64 validation on an
+authorized host for any arm64 package. Failed, canceled, empty, absent
+or inconsistent results block advancement. Report the first cause,
 revision, checks and blockers. Stop repeated identical failures.

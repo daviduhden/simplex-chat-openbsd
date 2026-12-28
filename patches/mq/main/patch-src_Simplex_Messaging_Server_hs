@@ -28,7 +28,7 @@ Index: src/Simplex/Messaging/Server.hs
  import UnliftIO (timeout)
  import UnliftIO.Concurrent
  import UnliftIO.Directory (doesFileExist, renameFile)
-@@ -219,13 +218,13 @@
+@@ -220,13 +219,13 @@
 
      sigIntHandlerThread :: M s ()
      sigIntHandlerThread = do

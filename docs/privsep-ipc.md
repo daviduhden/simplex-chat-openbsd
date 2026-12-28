@@ -121,5 +121,6 @@ lock, so a stuck operation can delay queued control requests. The socket
 timeout is a frame deadline, not a filesystem-operation cancellation
 timer. Native tests must still exercise partial/trickled frames,
 ancillary truncation, descriptor leaks, worker death, concurrent
-clients, both backends and amd64/arm64 RTS runs as listed in
+clients, and both backends on amd64; arm64 RTS runs remain pending
+non-emulated native evidence, as listed in
 [privilege-separation testing](privsep-testing.md).

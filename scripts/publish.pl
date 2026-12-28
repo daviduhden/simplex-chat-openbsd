@@ -498,8 +498,12 @@ sub select_targets {
 my @channels = select_targets( 'DIST_CHANNEL', qw(stable current) );
 my @backends = select_targets( 'DIST_BACKEND', qw(sqlite postgresql) );
 my @arches   = select_targets( 'DIST_ARCH',    qw(amd64 arm64) );
-die "Publication requires both architectures and the full matrix\n"
-  unless $verify_only || @arches * @channels * @backends == 8;
+die "Publication requires both channels and both storage backends\n"
+  unless $verify_only || ( @channels == 2 && @backends == 2 );
+die "Publication requires amd64 or both architectures\n"
+  unless $verify_only
+  || @arches == 2
+  || ( @arches == 1 && $arches[0] eq 'amd64' );
 my @expected_dirs;
 for my $arch (@arches) {
     for my $channel (@channels) {
@@ -1052,6 +1056,10 @@ unless ($verify_only) {
               && $r->{channel} =~ /\A(stable|current)\z/
               && $r->{backend} =~ /\A(sqlite|postgresql)\z/
               && $r->{suite}   =~ /\A(chat|mq|openbsd|lifecycle)\z/
+              && defined $r->{platform}
+              && $r->{platform} ne ''
+              && ( $arch ne 'arm64'
+                || $r->{platform} !~ /(?:QEMU|emulat)/i )
               && ( $r->{suite} ne 'lifecycle'
                 || "$r->{package} $r->{sha256}" eq
                 $packages{"$arch/$r->{channel}/$r->{backend}"} )
@@ -1071,6 +1079,15 @@ for my $profile (qw(chat mq postgresql ghc cabal-install bootstrap)) {
     ( $pins{$profile} ) = $rows =~ m{^main\t\w+\t.+/([a-f0-9]{40})$}m
       if $profile eq 'chat' || $profile eq 'mq';
 }
+for my $name (
+    qw(versions.tsv toolchain.tsv cabal-install.openbsd.json common.project
+    xftp-web.lock.json)
+  )
+{
+    my $content = read_all( open_file("$project/sources/$name") );
+    my $digest = Digest::SHA::sha256_hex($content);
+    $sources .= "metadata\t$name\t$digest\n";
+}
 write_asset( 'SOURCES.tsv', $sources );
 my @packages = sort map { basename($_) } grep { /\.tgz\z/ } @assets;
 write_asset( 'PACKAGES', join( '', map { "$_\n" } @packages ) );
@@ -1080,10 +1097,16 @@ my $table = join '', map {
     $os =~ s/(\d)$/.$1/;
     "| $os $ch | $cpu | $be | `$_` |\n"
 } @packages;
+my $arch_note =
+  @arches == 1
+  ? "This publication includes amd64 packages only. It does not include arm64 packages, and amd64 results do not establish arm64 compatibility. Emulated arm64 output is never published."
+  : "This publication includes amd64 and arm64 packages. arm64 packages are included only when non-emulated native validation reports are present; hosted QEMU emulation is not publishable.";
 my $notes = <<"NOTES";
-This independent project builds the SimpleX Chat terminal client, SMP and XFTP servers for OpenBSD outside the Ports tree. These packages are published by this project, independently of the SimpleX and OpenBSD developers.
+This independent project builds the SimpleX Chat terminal client, SMP and XFTP servers for OpenBSD outside the Ports tree. These packages are published by this project and are not affiliated with, sponsored by, or endorsed by the SimpleX Chat/SimpleXMQ developers or the OpenBSD project.
 
-The date identifies our rolling distribution of master snapshots. Package version **$package_version** uses [Chat $versions{chat}](https://github.com/simplex-chat/simplex-chat/commit/$pins{chat}) and [SimpleXMQ $versions{mq}](https://github.com/simplex-chat/simplexmq/commit/$pins{mq}), GHC $expected_ghc and cabal-install $expected_cabal.
+The date identifies our rolling distribution of frozen upstream `master` snapshots, not an upstream release or an OpenBSD release. Package version **$package_version** uses Chat $versions{chat} at commit `$pins{chat}` ([source](https://github.com/simplex-chat/simplex-chat/commit/$pins{chat})) and SimpleXMQ $versions{mq} at commit `$pins{mq}` ([source](https://github.com/simplex-chat/simplexmq/commit/$pins{mq})), with GHC $expected_ghc and cabal-install $expected_cabal. Chat's upstream `cabal.project` still names an older SimpleXMQ tag; this distribution intentionally pairs the vendored and standalone MQ snapshots recorded above, as documented in the source reviews.
+
+$arch_note
 
 | OpenBSD | CPU | Storage | Native package |
 | --- | --- | --- | --- |
@@ -1093,7 +1116,9 @@ PostgreSQL requires libpq, uses PostgreSQL for Chat and adds optional
 server database storage. Install one variant at a time. Compare the kernel
 and library reports before installing on current. Snapshot ABIs can change.
 
-Download SHA256, SHA512, your **signify-signed** package and `$key`. Confirm the public key fingerprint independently. Installing the key trusts all packages it signs system-wide. See [installation and key trust](https://github.com/$repo/blob/$tag/docs/packaging.md). Replace PACKAGE.tgz below and stop on any error.
+## Installation and verification
+
+Download SHA256, SHA512, your **signify-signed** package and `$key`. Confirm the public key fingerprint independently. Installing the key trusts all packages it signs system-wide. The embedded signify signature covers each native package `.tgz`; the aggregate SHA256 and SHA512 manifests cover every release asset except themselves, including each native package. See [installation and key trust](https://github.com/$repo/blob/$tag/docs/packaging.md). Replace PACKAGE.tgz below and stop on any error.
 
 ```sh
 set -e
@@ -1112,7 +1137,17 @@ pkg_info simplex-openbsd
 
 [Initialize private service directories and certificates](https://github.com/$repo/blob/$tag/docs/services.md) before enabling and starting smp_server and xftp_server with rcctl. Back up keys and databases before upgrading with `pkg_add -r ./PACKAGE.tgz`. Stop services before removing the installed package with `pkg_delete simplex-openbsd`. Keep your data backups separately.
 
-See [native tests](https://github.com/$repo/actions/runs/$ENV{GITHUB_RUN_ID}) for the installation, service and client checks. The XFTP worker remains experimental. OpenBSD arm64 runs under QEMU emulation. See the validation JSON files for suite counts and kernels. Each runtime archive carries a CycloneDX inventory, plans and linkage reports. Corresponding source bundles include verified downloads and build inputs.
+## Assets and validation
+
+`PACKAGES` lists native package filenames. `SOURCES.tsv` records the frozen upstream manifests and metadata digests. Each variant has a `.BUILDINFO` file, a CycloneDX `.cdx.json` inventory, and runtime and source archives; source archives include verified downloads and build inputs. `validation-amd64.json` and, when included, `validation-arm64.json` record exact counts, kernels and package digests for the lifecycle, openbsd, Chat and MQ suites. See [native tests](https://github.com/$repo/actions/runs/$ENV{GITHUB_RUN_ID}).
+
+## Limitations
+
+- These packages are built from frozen master snapshots. Internal versions remain those declared by upstream and can repeat across distributions.
+- Only the platforms listed in the package table are provided. The XFTP split file-store worker remains experimental and opt-in through `SIMPLEX_PRIVSEP=1`; the default service uses direct storage.
+- OpenBSD-current packages target the snapshot recorded in `BUILDINFO`. A newer current kernel or shared-library set can change the ABI.
+- SMP PostgreSQL migration `20261225_operator_reports` changes report tables; back up databases before upgrading. New report records in store logs are not readable by older binaries.
+- Bit-for-bit binary reproducibility has not been established. Source bundles pin inputs and record resolved plans and linkage.
 NOTES
 write_asset( 'INSTALL.md', $notes );
 my %checks;
@@ -1139,6 +1174,7 @@ sub api {
 my $run = api("actions/runs/$ENV{GITHUB_RUN_ID}");
 die "Unexpected workflow revision\n"
   unless $run->{event} eq 'workflow_dispatch'
+  && ( $run->{path} // '' ) eq '.github/workflows/native-release.yml'
   && $run->{head_branch} eq 'main'
   && $run->{head_sha} eq $sha_at_dispatch
   && capture( 'git', 'rev-parse', 'HEAD' ) eq "$sha_at_dispatch\n";
@@ -1190,8 +1226,11 @@ unless ( ( $ENV{DIST_REBUILD} // '' ) eq 'true' ) {
             $sha_at_dispatch, '--',
             'sources',        'scripts',
             'patches',        'man',
-            'rc.d',           '.github/workflows',
+            'rc.d',           'docs',
+            'tests',          '.github/workflows',
             '.github/ci',     '.github/actions',
+            'README.md',      'AGENTS.md',
+            'SKILLS.md',      'LICENSE',
             ':(exclude)sources/versions.tsv'
         );
         my $old =
@@ -1243,8 +1282,12 @@ my $dest = tempdir( CLEANUP => 1 );
 capture( @gh, 'download', $tag, '--repo', $repo, '--dir', $dest );
 my $draft = $json->decode(
     capture( @gh, 'view', $tag, '--repo', $repo, '--json', 'assets,isDraft' ) );
+my @expected_asset_names = sort map { basename($_) } @assets;
+my @draft_asset_names = sort map { $_->{name} } @{ $draft->{assets} // [] };
 die "Unexpected draft\n"
-  unless $draft->{isDraft} && @{ $draft->{assets} } == @assets;
+  unless $draft->{isDraft}
+  && @draft_asset_names == @expected_asset_names
+  && join( "\n", @draft_asset_names ) eq join( "\n", @expected_asset_names );
 my %sizes = map { $_->{name} => $_->{size} } @{ $draft->{assets} };
 
 for my $asset (@assets) {
@@ -1259,6 +1302,10 @@ verify_tag();
 check_date();
 capture( @gh, 'edit', $tag, '--repo', $repo, '--draft=false', '--latest' );
 my $published = api("releases/tags/$tag");
+my @published_asset_names = sort map { $_->{name} } @{ $published->{assets} // [] };
 die "Publication incomplete\n"
-  if $published->{draft} || @{ $published->{assets} } != @assets;
+  if $published->{draft}
+  || @published_asset_names != @expected_asset_names
+  || join( "\n", @published_asset_names ) ne
+  join( "\n", @expected_asset_names );
 print "$published->{html_url}\n";

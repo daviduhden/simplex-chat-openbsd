@@ -12,7 +12,10 @@ clean view of the affected files, Git, gh, curl and archive tools.
 
 1. Read `scripts/snapshot.pl` and the Chat and MQ TSV files. Only use
    `perl scripts/snapshot.pl --refresh` for a joint update. It rewrites
-   all three manifests and requires Chat's MQ pin to match MQ master.
+   both TSV manifests and `versions.tsv`, uses the latest MQ master for
+   both standalone and vendored MQ records, and reports when Chat's
+   upstream `cabal.project` names a different MQ tag. Review that
+   pairing instead of rolling back either project; record the override.
    For a single component, isolate the requested manifest changes and
    preserve the other frozen revisions.
    Record both full SHAs, commit dates, source SHA-256 values and Cabal

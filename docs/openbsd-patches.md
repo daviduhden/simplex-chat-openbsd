@@ -46,12 +46,15 @@ for the scope of the built-in package check.
 
 ## SimpleX patch series
 
-[Chat](chat-update.md) and [MQ](mq-update.md) currently select the
-same MQ revision. The common MQ patches in `patches/chat/simplexmq`
-and `patches/mq/main` are identical. Only standalone MQ needs its own
-`patch-cabal_project` because the vendored library uses Chat's project.
-`scripts/check-manifests.pl` permits line-number differences in
-`patch-simplexmq_cabal` when the upstream revisions diverge.
+[Chat](chat-update.md) and [MQ](mq-update.md) select the same latest MQ
+master snapshot even though Chat's upstream `cabal.project` still names
+an older MQ tag. The local Chat project patch removes upstream Git source
+packages, so both profiles build from the verified vendored MQ archive.
+The common MQ patches in `patches/chat/simplexmq` and `patches/mq/main`
+are identical. Only standalone MQ needs its own `patch-cabal_project`
+because the vendored library uses Chat's project. `scripts/check-manifests.pl`
+permits line-number differences in `patch-simplexmq_cabal` when upstream
+revisions diverge.
 
 - `patches/chat/main` covers the terminal, controller lifecycle,
   cancellation, event ordering, schema dumps and integration tests.
@@ -109,9 +112,15 @@ TLS certificate generation to Ed25519 for LibreSSL. On OpenBSD they invoke base
 builds invoke `openssl` from PATH. The XFTP main and app patches dispatch the
 private `--privsep-file-worker` entry point before logging, start the worker
 only when `SIMPLEX_PRIVSEP=1`, stop and reap it on shutdown, and withhold the
-file store from the parent's unveil list in that experimental mode. XFTP
-Server handles SIGINT and SIGTERM alongside SMP so `rcctl stop` and `restart`
-use the orderly persistence path.
+file store from the parent's unveil list in that experimental mode. SMP and
+XFTP Server install SIGINT and SIGTERM handlers through
+`System.Posix.Signals.installHandler` so `rcctl stop` and `restart` use the
+orderly persistence path. The SMP Main patch selects the CA trust store
+for the NAMES resolver and configured report webhook client (nonempty
+`SSL_CERT_FILE`/`SSL_CERT_DIR`, else nonempty `SYSTEM_CERTIFICATE_PATH`,
+else `/etc/ssl/cert.pem`). The rewritten MQ `CLITests` patch keeps the new
+report opt-in and webhook tests in fresh server processes with unprivileged
+ports and an external webhook receiver.
 
 Review points still requiring native validation include lifecycle/shutdown
 changes, worker death and shutdown reaping, malformed/late IPC frames,

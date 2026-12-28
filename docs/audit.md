@@ -77,21 +77,22 @@ each claim to evidence from one workflow run and one full commit.
 | --- | --- | --- |
 | Source identity | Dispatched SHA, checked-out commit, `SOURCES.tsv`, tagged manifests, build metadata, verified downloads and patch replay logs | Any source pin or tree differs without a reviewed patch or metadata revision |
 | Binary identity | Per-program version and linkage reports, resolved plans, runtime file digests, package metadata and embedded signature | Linkage violates the [storage matrix](architecture.md#build-and-storage-boundaries), the key is untrusted or a payload differs |
-| Native coverage | The four suites for each channel and backend, with `native.log`, `result.json` and `junit.xml` per invocation | A required result is missing, empty, skipped, pending, failed, canceled or inconsistent |
+| Native coverage | The four suites for each channel and backend on each published architecture, with `native.log`, `result.json` and `junit.xml` per invocation | A required result is missing, empty, skipped, pending, failed, canceled, inconsistent or emulated arm64 |
 | Exact package tested | Lifecycle package name and SHA-256 in each architecture summary, signed package and release checksums | A digest refers to another package or to the unsigned candidate |
 | Release identity | Annotated tag target, run head, publication date, draft downloads and public release asset list | A tag moved, a date changed, or a filename, byte count or digest differs |
 
 The report validator in `.github/ci/report.py` compares discovery and
 execution counts with the native log. JUnit represents one invocation.
-Each architecture needs 16 successful invocations, including a lifecycle
-test per package. The [test inventory](test-inventory.md) records the
+Each published architecture needs 16 successful invocations, including a
+lifecycle test per package. The [test inventory](test-inventory.md) records the
 explicit fixture exclusions and external integrations. Review those
 separately because counts alone cannot identify omitted examples.
 
 ## Limits of the evidence
 
-- The arm64 workflow uses QEMU emulation. Physical hardware behavior,
-  performance and resource limits need separate evidence.
+- The optional hosted arm64 workflow uses QEMU emulation and is not
+  publishable. Physical arm64 hardware behavior, performance and resource
+  limits remain unverified pending an authorized non-emulated host.
 - A locked unveil flag does not enumerate the allowed paths. Trace the
   configured feature set, including certificate reload, remote TLS,
   resolver paths and database credentials, on an isolated system.

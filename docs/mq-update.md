@@ -1,43 +1,67 @@
-# SimpleXMQ source review for December 26, 2026
+# SimpleXMQ source review for December 28, 2026
 
-The [SimpleXMQ master commit](https://github.com/simplex-chat/simplexmq/commit/2ae51aa7b2f4132ef66e59ea36080b53867cadf6)
-at 2026-12-26 16:48:45 UTC declares version `7.2.0.2` in
-`simplexmq.cabal`. It replaces [the previous standalone pin](https://github.com/simplex-chat/simplexmq/commit/63690e6cf80a6406a832cc9824009ff0b1067cf1)
-at `7.2.0.0`. The new archive has SHA-256
+The [SimpleXMQ master commit](https://github.com/simplex-chat/simplexmq/commit/ad705f55510defbded8849c1293cf018285458fb)
+at 2026-12-28 10:55:17 UTC declares version `7.2.2.0` in
+`simplexmq.cabal`. It replaces [the previous snapshot](https://github.com/simplex-chat/simplexmq/commit/2ae51aa7b2f4132ef66e59ea36080b53867cadf6)
+at `7.2.0.2`. The new archive has SHA-256
+`b886d4321dc342be394f9b2d3f6cdfcf890841caeb8271718815c69ab1783cc9`;
+the previous archive had SHA-256
 `3357073bd9788c426626209a7ca15289c8df232fdbdfa2e336406a9f5a090ccf`.
-Chat independently selects this same revision. See the [Chat source
-review](chat-update.md) for its project flags.
+Chat independently selects this same revision through the local
+manifest pairing described in the [Chat source review](chat-update.md).
 
 ## Changes affecting the port
 
-- The upstream Cabal project retains its Git dependencies, bounds and
-  November 28 index state. The new
-  [libntruprime submodule](https://github.com/simplex-chat/libntruprime/commit/bf8c0b1015e2c1bde7a35c910e32917ed85cbe1f)
-  has archive SHA-256
-  `00c50098cbbb0d9d8e01a362ce6617834deba4a9a710c1a37136ca8da1b62064`.
-  Preserve upstream's `-fwrapv` alongside the local `-fno-builtin`.
-  The blst, libbbs and libsecp256k1 pins are unchanged.
-- SMP adds queue reports, web middleware and an embedded reports page.
-  Resolve all embedded page paths relative to the project. The optional
-  `[WEB]` settings `admin_password` and `admin_page_token` each require
-  at least 16 characters. The token permits ASCII letters, digits,
-  hyphens and underscores.
-- PostgreSQL migration `20261220_queue_reports` adds `reported_queues`
-  and `queue_reports`. SMP import and export now include report data.
-  Back up the database and store logs before migration. Check report
-  persistence after a restart on a disposable instance.
-- Several IDs and fingerprints now use `ShortByteString`. Preserve the
-  upstream conversions in connection logging and TLS test credentials.
-  Keep upstream TLS session identifiers to interoperate with unmodified
-  peers. The port still aborts incomplete handshakes without waiting
-  for graceful TLS shutdown.
-- The server version splice receives the full MQ commit from the
-  profile's verified source manifest. Invoking Git from an unpacked
-  archive could return a parent project's commit or an empty string.
-- The local notification tests supply separate client credentials.
-  Proxy tests acknowledge messages on the receiving client using
-  the asynchronous API. XFTP tests use upstream's storage filename
-  helper.
+- Operator reports and report webhooks are expanded. `QueueReport` gains
+  `fromAdmin`; reports and reported queues are linked many-to-many with
+  new report actions and admin commands. A persistent webhook worker
+  posts JSON updates with bounded size, timeout and retry behavior.
+  `[WEB] report_webhook` and `report_webhook_auth` configure it; HTTPS
+  targets use `tlsManagerSettings` and require the configured CA trust
+  store to be unveiled. When `report_webhook` is configured, the SMP
+  sandbox reveals the same selected trust-store paths used for the
+  optional NAMES resolver.
+- Link reports are opt-in per server. `smp-server init --yes` now
+  requires `--accept-reports on` or `--accept-reports off`. Existing
+  configurations without `[WEB] accept_reports` continue accepting
+  reports. The control port supports `reports on` and `reports off`
+  until restart. Update non-interactive initialization commands and
+  service guides accordingly.
+- PostgreSQL migration `20261225_operator_reports` adds
+  `queue_reports.from_admin`, `queue_reports.webhook_sent`,
+  `reported_queues.last_report_id`, the `queue_report_queues` join table,
+  a deferrable foreign key and a partial index, and converts existing
+  reported-queue rows. Back up the database before a forward migration;
+  downgrade reconstructs legacy rows with new IDs. No new extension,
+  package or libpq dependency is required.
+- The store-log report format adds record tags for operator reports,
+  links, removals and webhook delivery while retaining parsing of older
+  report records. Older binaries cannot read the new report records;
+  back up store logs before an upgrade. Backup retention now removes
+  timestamped `.bak` files with both old and `Z`-suffixed names.
+- `Names.HttpResolver` additionally exports `authHeader`. There is no
+  SMP/XFTP wire protocol, agent API, client protocol or SQLite agent
+  migration change.
+
+## Patch and sandbox adaptations
+
+The MQ Cabal file changes only its version line; no dependency, flag,
+module list, submodule or native C source changed. The four `cbits`
+submodule pins and archive hashes remain unchanged. Keep
+`patch-simplexmq_cabal` unchanged, including `-fno-builtin` alongside
+`-fwrapv`, the `openbsd ==3.0.*` constraint, `unix`, and the private
+worker module.
+
+The local `patch-src_Simplex_Messaging_Server_hs` is regenerated for the
+new `extraThreads` placement and installs SIGINT/SIGTERM handlers through
+`System.Posix.Signals.installHandler`. `patch-src_Simplex_Messaging_Server_Main_hs`
+extends the selected trust-store unveil rule to configured report
+webhooks. `patch-tests_CLITests_hs` is rewritten for the new report
+tests while keeping SMP/XFTP server starts in fresh child processes with
+unprivileged ports and external webhook receiver setup. The other
+`patches/mq/main` and mirrored `patches/chat/simplexmq` files apply
+exactly. The two patch groups remain identical except for standalone
+`patch-cabal_project`.
 
 ## Validate a refreshed MQ tree
 
@@ -68,5 +92,5 @@ Review the [shared IPC and sandbox patches](openbsd-patches.md) and
 the [test inventory](test-inventory.md) for the corresponding checks.
 
 Clean patch replay checks source compatibility only. Exercise both
-backends, server startup, IPC, confinement and client interoperability
-on each target before publishing binaries.
+backends, server startup, report opt-in and webhook paths, confinement
+and client interoperability on each target before publishing binaries.

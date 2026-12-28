@@ -30,7 +30,7 @@ Index: src/Simplex/Messaging/Server/Main.hs
      Delete -> do
        confirmOrExit
          "WARNING: deleting the server will make all queues inaccessible, because the server identity (certificate fingerprint) will change.\nTHIS CANNOT BE UNDONE!"
-@@ -271,6 +278,66 @@
+@@ -271,6 +278,69 @@
        doesFileExist iniFile >>= \case
          True -> readIniFile iniFile >>= either exitError a
          _ -> exitError $ "Error: server is not initialized (" <> iniFile <> " does not exist).\nRun `" <> executableName <> " init`."
@@ -43,6 +43,9 @@ Index: src/Simplex/Messaging/Server/Main.hs
 +            maybe [] (\p -> [(T.unpack p, perms)]) $ eitherToMaybe $ lookupValue section key ini
 +          staticPaths = textPath "WEB" "static_path" "rwc"
 +          namesEnabled = fromMaybe False $ iniOnOff "NAMES" "enable" ini
++          webhookConfigured =
++            isJust reportsHtml_
++              && isJust (eitherToMaybe (lookupValue "WEB" "report_webhook" ini))
 +          nonEmpty (Just value) | not (null value) = Just value
 +          nonEmpty _ = Nothing
 +          splitDirs value = case break (== ':') value of
@@ -51,8 +54,8 @@ Index: src/Simplex/Messaging/Server/Main.hs
 +          sslPaths =
 +            maybe [] (\path -> [(path, "r")]) (nonEmpty sslFile)
 +              <> map (\dir -> (dir, "r")) (maybe [] splitDirs sslDir)
-+          namesPaths
-+            | not namesEnabled = []
++          trustStorePaths
++            | not (namesEnabled || webhookConfigured) = []
 +            | not (null sslPaths) = sslPaths
 +            | otherwise = case nonEmpty certOverride of
 +                Just path -> [(path, "r")]
@@ -79,7 +82,7 @@ Index: src/Simplex/Messaging/Server/Main.hs
 +          <> staticPaths
 +          <> textPath "WEB" "cert" "r"
 +          <> textPath "WEB" "key" "r"
-+          <> namesPaths
++          <> trustStorePaths
 +    postgresSandboxPaths :: Ini -> IO ([String], [(FilePath, String)])
 +#if defined(dbServerPostgres)
 +    postgresSandboxPaths ini =

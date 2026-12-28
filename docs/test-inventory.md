@@ -1,12 +1,17 @@
 # Native test inventory
 
 This inventory describes source coverage and integration requirements.
-The presence of a suite does not establish a passing result. Require complete, matching
-reports on stable and current with both backends on amd64 before starting
-arm64. Require the same four results on arm64 at the same main SHA before
-publishing. Record any emulation explicitly. A successful package lifecycle
-run covers only the checks in that run. It cannot certify the Cabal suites.
-See the [native runbook](native-validation.md) for historical evidence.
+The presence of a suite does not establish a passing result. Require
+complete, matching reports on stable and current with both backends on
+amd64 before publishing an amd64 package. An amd64 release may publish
+without arm64 infrastructure. Never publish QEMU or emulated arm64
+output; native arm64 publication requires the same complete results from
+non-emulated validation on an authorized arm64 host at the same main SHA,
+plus native runner and provenance support that the current workflow does
+not yet implement. Record any emulation explicitly. A successful package
+lifecycle run covers only the checks in that run. It cannot certify the
+Cabal suites. See the [native runbook](native-validation.md) for
+historical evidence.
 
 ## Source and runner map
 
@@ -16,12 +21,13 @@ defines one Cabal `exitcode-stdio-1.0` suite.
 
 | Package and source | Target and entry point | Upstream workflow |
 | --- | --- | --- |
-| [SimpleX Chat 7.2.0.1](https://github.com/simplex-chat/simplex-chat/tree/92ed3662d6602166cb83943c86fb42907726d404) | `simplex-chat:test:simplex-chat-test`, `tests/Test.hs` | [build.yml](https://github.com/simplex-chat/simplex-chat/blob/92ed3662d6602166cb83943c86fb42907726d404/.github/workflows/build.yml) |
-| [SimpleXMQ 7.2.0.2](https://github.com/simplex-chat/simplexmq/tree/2ae51aa7b2f4132ef66e59ea36080b53867cadf6) | `simplexmq:test:simplexmq-test`, `tests/Test.hs` | [build.yml](https://github.com/simplex-chat/simplexmq/blob/2ae51aa7b2f4132ef66e59ea36080b53867cadf6/.github/workflows/build.yml) |
+| [SimpleX Chat 7.2.0.1](https://github.com/simplex-chat/simplex-chat/tree/3fd286b2a678121af3bea70f883f9d1da6317560) | `simplex-chat:test:simplex-chat-test`, `tests/Test.hs` | [build.yml](https://github.com/simplex-chat/simplex-chat/blob/3fd286b2a678121af3bea70f883f9d1da6317560/.github/workflows/build.yml) |
+| [SimpleXMQ 7.2.2.0](https://github.com/simplex-chat/simplexmq/tree/ad705f55510defbded8849c1293cf018285458fb) | `simplexmq:test:simplexmq-test`, `tests/Test.hs` | [build.yml](https://github.com/simplex-chat/simplexmq/blob/ad705f55510defbded8849c1293cf018285458fb/.github/workflows/build.yml) |
 | [openbsd 3.0.0](https://github.com/daviduhden/haskell-openbsd/tree/d081b2444b95a6536bc894b39dd61083e94bf340) | `openbsd:test:openbsd-tests`, `test/Spec.hs` | [ci.yml](https://github.com/daviduhden/haskell-openbsd/blob/d081b2444b95a6536bc894b39dd61083e94bf340/.github/workflows/ci.yml) |
 
-Chat vendors the same MQ snapshot in this revision. Check the two pins
-independently after every update. Reconcile each Cabal file, test entry
+Chat vendors the same MQ snapshot in this revision. Both manifests pair the
+latest master snapshots, including when Chat upstream still references an
+older MQ tag. Check the two pins independently after every update. Reconcile each Cabal file, test entry
 point, fixture directory, workflow and local `patch-tests_*` series.
 Record changes in flags, external programs and pending cases. Keep test
 selection explicit. The upstream test selection script can select only
@@ -204,7 +210,12 @@ and are outside the Hspec totals.
 - MQ retains both the six- and 200-subscription batching cases.
   The runner sets `CI=true` to include the 500-by-20 proxy case and
   enables `+slow_servers` for delayed responses. The WebSockets server
-  group is commented out upstream.
+  group is commented out upstream. The rewritten CLI test patch keeps
+  the new report opt-in and webhook cases in fresh server children,
+  including the report worker shutdown path and external webhook
+  receiver. PostgreSQL runs must cover migration
+  `20261225_operator_reports`; store-log tests must check legacy and new
+  report records and backup retention.
 - Upstream uses Node 22 to build Chat's `apps/simplex-store-service/web`
   and MQ's `xftp-web`. Missing builds leave examples pending. MQ still
   checks web source hygiene. Verify the assets before accepting either
@@ -221,7 +232,7 @@ and are outside the Hspec totals.
 
 ## Names web application fixture
 
-Chat's [NamesPageService.hs](https://github.com/simplex-chat/simplex-chat/blob/92ed3662d6602166cb83943c86fb42907726d404/tests/Bots/StoreService/NamesPageService.hs)
+Chat's [NamesPageService.hs](https://github.com/simplex-chat/simplex-chat/blob/3fd286b2a678121af3bea70f883f9d1da6317560/tests/Bots/StoreService/NamesPageService.hs)
 registers `/Names page against the store service/` as an Hspec example.
 The ordinary Hspec discovery and execution commands both apply
 `--skip="Names page against the store service"` as their only exclusion.
@@ -230,12 +241,12 @@ and provider tests stay enabled. With no `NAMES_PAGE_RUN_DIR` and
 `NAMES_PAGE_CONTROL_PORT` that fixture reports pending. With both, it runs
 a service and control listener until stopped.
 It has no standalone success assertion. The separate
-[upstream names-e2e scope](https://github.com/simplex-chat/simplex-chat/blob/92ed3662d6602166cb83943c86fb42907726d404/scripts/ci/README.md#names-e2e)
+[upstream names-e2e scope](https://github.com/simplex-chat/simplex-chat/blob/3fd286b2a678121af3bea70f883f9d1da6317560/scripts/ci/README.md#names-e2e)
 starts that fixture in the background for changed paths. Playwright
 checks the pages against fake payment providers and a local chain.
 Only results from those browser cases can demonstrate that coverage.
 
-The [contract runner](https://github.com/simplex-chat/simplex-chat/blob/92ed3662d6602166cb83943c86fb42907726d404/scripts/store-service/dev/contract-run.sh)
+The [contract runner](https://github.com/simplex-chat/simplex-chat/blob/3fd286b2a678121af3bea70f883f9d1da6317560/scripts/store-service/dev/contract-run.sh)
 uses Bash 5.1+, curl, Node 22.18+, Vite, Chromium and Playwright,
 a local Anvil chain and compiled ENS contracts. The default local ports
 are 8545, 8180–8182, 8098, 8099 and 5173. The

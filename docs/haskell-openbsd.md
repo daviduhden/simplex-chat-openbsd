@@ -64,8 +64,12 @@ upstream `+openbsd80` flag is enabled for both profiles in
    module diffs, and regenerate every changed patch with zero offset and
    fuzz. Keep both profile copies identical.
 3. Run the static checks and all four source replays. Native OpenBSD
-   validation on amd64 and arm64, including the `openbsd-tests` suite and
-   the package lifecycle probe, remains mandatory before publication.
+   validation on amd64, including the `openbsd-tests` suite and the
+   package lifecycle probe, remains mandatory before publication. Arm64
+   publication additionally requires non-emulated native validation on an
+   authorized host and a reviewed native runner and provenance path that
+   the current workflow does not yet implement; QEMU results are
+   diagnostic only.
 4. Synchronize the provenance references in this guide,
    `docs/privilege-separation.md`, `docs/test-inventory.md`, and
    `docs/openbsd-patches.md`. `scripts/snapshot.pl --refresh` refreshes

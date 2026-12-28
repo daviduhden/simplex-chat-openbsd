@@ -80,19 +80,21 @@ rules are dropped.
 | --- | --- | --- |
 | Both network servers | Own INI (`smp-server.ini` or `file-server.ini`), shared `ca.crt`, `server.crt`, `server.key` and `fingerprint` in `cfgPath`; configured web cert/key; `/dev/random`, `/dev/urandom`, `/etc/resolv.conf`, `/etc/hosts`, `/etc/services`, `/etc/protocols`, `/etc/localtime` | State/log directory `logPath` (`rwc`) |
 | Optional web service | Configured certificate and key | Configured static directory (`rwc`) |
-| SMP with `[NAMES]` enabled | Trust store selected by nonempty `SSL_CERT_FILE`/`SSL_CERT_DIR`, else nonempty `SYSTEM_CERTIFICATE_PATH`, else `/etc/ssl/cert.pem` | No extra rule |
+| SMP with `[NAMES]` enabled or `[WEB] report_webhook` configured | Trust store selected by nonempty `SSL_CERT_FILE`/`SSL_CERT_DIR`, else nonempty `SYSTEM_CERTIFICATE_PATH`, else `/etc/ssl/cert.pem` | No extra rule |
 | XFTP direct process or separate worker | No extra read-only rule | `[FILES] path` (`rwc`). The worker has only this rule. The split parent omits it. |
 | PostgreSQL storage | Configured certificate, key, root CA, revocation files or directory, and password file | Exact Unix socket (`w`) when selected. Explicit `sslkeylogfile` (`rwc`) if configured. |
 
 Before confinement the server reads its INI file and resolves the rules.
 It rejects empty paths, control characters, root rules, parent components
-(`..`) and invalid permission strings. It checks server and database rules
-before creating server directories, then resolves the rules again before
-applying them. Canonicalization failures abort startup. Set-ID execution
-is rejected before directory creation, worker startup or sandboxing.
-Database file rules never cause directory creation. Use
-trusted parent directories throughout startup because checking a path and
-creating it are separate operations.
+(`..`) and invalid permission strings. It resolves and validates rule
+syntax before creating server directories, then re-resolves every rule and
+rejects writable/read-only overlap before applying and locking the unveil
+rules. Creating a directory can therefore precede a later overlap
+rejection. Canonicalization failures abort startup. Set-ID execution is
+rejected before directory creation, worker startup or sandboxing.
+Database file rules never cause directory creation. Use trusted parent
+directories throughout startup because checking a path and creating it are
+separate operations.
 
 ### PostgreSQL
 
@@ -106,7 +108,9 @@ without control characters or `.` and `..` components. A socket rule
 targets `.s.PGSQL.PORT` under the selected directory. The rule does not
 grant access to the whole directory or the database cluster. TCP uses the
 existing network promises. With `sslrootcert=system`, the policy includes
-`/etc/ssl/cert.pem` and configured `SSL_CERT_FILE` or `SSL_CERT_DIR` paths.
+`/etc/ssl/cert.pem` and configured `SSL_CERT_FILE` or `SSL_CERT_DIR` paths,
+matching the TLS trust-store selection used by the NAMES resolver and
+report webhook client.
 Specify an explicit database user and explicit passfile/TLS paths; implicit
 home-relative libpq defaults are not unveiled. Avoid TLS key logging in
 production. Review the effective environment together with the INI file
@@ -169,8 +173,10 @@ still request legitimate store operations and use descriptors it already
 holds. It shares the worker's UID and can read the credentials needed for
 serving. A worker that dies while serving leaves metadata operations
 running but all file operations fail until restart. Native validation of
-worker death, malformed frames, store ownership, both storage variants
-and both architectures remains required.
+worker death, malformed frames, store ownership, and both storage variants
+on amd64 remains required. Arm64 validation remains pending; do not claim
+arm64 behavior without non-emulated native evidence from an authorized
+host and a reviewed native runner path.
 
 ## Implementation references
 

@@ -156,7 +156,7 @@ install -m 644 scripts/test-chat.pl /home/simplextest/test-chat.pl
 cd /
 smp=/etc/simplex/smp-server
 xftp=/etc/simplex/xftp-server
-su -s /bin/ksh _simplexsmp -c 'umask 077; /usr/local/bin/smp-server init --yes --no-password --disable-web -n 127.0.0.1' >/dev/null
+su -s /bin/ksh _simplexsmp -c 'umask 077; /usr/local/bin/smp-server init --yes --accept-reports off --no-password --disable-web -n 127.0.0.1' >/dev/null
 su -s /bin/ksh _simplexxftp -c 'umask 077; /usr/local/bin/xftp-server init -n 127.0.0.1 --path /var/simplex/xftp-files --quota 100mb' >/dev/null
 smp_ini=$smp/smp-server.ini
 xftp_ini=$xftp/file-server.ini

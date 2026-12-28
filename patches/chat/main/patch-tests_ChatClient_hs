@@ -20,7 +20,7 @@ Report the actual terminal timeout instead of a fixed expectation.
 Index: tests/ChatClient.hs
 --- tests/ChatClient.hs.orig
 +++ tests/ChatClient.hs
-@@ -85,7 +85,8 @@ import System.FilePath (takeFileName)
+@@ -85,7 +85,8 @@
  import Data.ByteArray (ScrubbedBytes)
  import qualified Data.Map.Strict as M
  import Simplex.Messaging.Agent.Client (agentClientStore)
@@ -30,7 +30,7 @@ Index: tests/ChatClient.hs
  #endif
 
  #if defined(dbPostgres)
-@@ -462,14 +463,17 @@ stopTestChat ps TestCC {chatController =
+@@ -459,14 +460,17 @@
    stopped <- async $ do
      stopChatController cc
      cancel chatAsync
@@ -51,7 +51,7 @@ Index: tests/ChatClient.hs
    case r of
      Just () -> closeDBStore chatStore
      Nothing -> putStrLn "stopTestChat: chat did not stop in 60 seconds"
-@@ -482,7 +486,7 @@ stopTestChat ps TestCC {chatController =
+@@ -479,7 +483,7 @@
          DB.SlowQueryStats
            { count = count + count',
              timeMax = max timeMax timeMax',
@@ -60,7 +60,7 @@ Index: tests/ChatClient.hs
              errs = M.unionWith (+) errs errs'
            }
  #endif
-@@ -591,7 +595,7 @@ getTermLine = getTermLine' Nothing
+@@ -588,7 +592,7 @@
 
  getTermLine' :: HasCallStack => Maybe String -> TestCC -> IO String
  getTermLine' expected cc@TestCC {printOutput} =
@@ -69,7 +69,7 @@ Index: tests/ChatClient.hs
      Just s -> do
        -- remove condition to always echo virtual terminal
        -- when True $ do
-@@ -604,7 +608,7 @@ getTermLine' expected cc@TestCC {printOu
+@@ -601,7 +605,7 @@
        let expectedMsg = case expected of
              Just e -> ", expected: " <> show e
              Nothing -> ""
@@ -78,7 +78,15 @@ Index: tests/ChatClient.hs
 
  userName :: TestCC -> IO [Char]
  userName TestCC {chatController = ChatController {currentUser}} =
-@@ -815,6 +819,6 @@ serverBracket server f = do
+@@ -694,6 +698,7 @@
+       controlPortUserAuth = Nothing,
+       controlPortAdminAuth = Nothing,
+       dailyBlockQueueQuota = 20,
++      acceptReports = True,
+       messageExpiration = Just defaultMessageExpiration,
+       expireMessagesOnStart = False,
+       expireMessagesOnSend = False,
+@@ -812,6 +817,6 @@
      (\_ -> waitFor started "start" >> f)
    where
      waitFor started s =

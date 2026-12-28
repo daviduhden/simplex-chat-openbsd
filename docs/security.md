@@ -70,7 +70,7 @@ to determine what an offline reconstruction needs.
 | Manual dispatch | Work from reviewed `main`. Keep repository workflows on `workflow_dispatch` only. External actions use immutable commits. Checkout credentials must not persist. |
 | Guest provisioning | Root upgrades the disposable OS and installs prerequisites. Builds and packaging run under the builder account. Only the dedicated kernel probes use the root test harness. Package lifecycle administration also needs root. |
 | Test fixtures | Keep production data and secrets out of the guest. The Hspec database harness can create and drop roles and databases. It uses trust authentication on isolated loopback. Package tests use a separate socket-only cluster with peer authentication. |
-| Signing | The `sign` and `sign-arm64` jobs use the `package-signing` environment and read-only repository access. Restrict that environment to reviewed `main` runs. Supply `SIGNIFY_PACKAGE_KEY` only to the signing step. |
+| Signing | The `sign` job, and `sign-arm64` when arm64 is selected, use the `package-signing` environment and read-only repository access. Restrict that environment to reviewed `main` runs. Supply `SIGNIFY_PACKAGE_KEY` only to the signing step. Hosted arm64 uses QEMU and cannot publish. |
 | Publication | Only `publish` requests `contents: write`. It also needs `actions: read` to inspect the run. The job consumes signed packages and validation summaries without the private signing key. |
 
 **A dispatch with `publish=false` can still sign packages.** The signing

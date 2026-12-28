@@ -13,7 +13,7 @@ describes the coverage and exclusions of the current code.
 | Did the product build against the intended libraries? | `BUILDINFO`, `plans/*.json`, `*.ldd` and `*.version` under the runtime metadata directory |
 | Which upstream examples ran? | Chat, MQ and openbsd suite logs and JSON counts |
 | Was this exact package installed and exercised? | Lifecycle report, signed package name and SHA-256 |
-| Did both architectures pass? | `validation-amd64.json` and `validation-arm64.json` from the same run and commit |
+| Did the selected architecture pass? | `validation-amd64.json` from the run and commit; `validation-arm64.json` only for a non-emulated native arm64 release |
 
 The standalone [toolchain workflow](../.github/workflows/toolchain.yml)
 can isolate compiler problems on amd64. A full
@@ -140,10 +140,14 @@ Do not infer success from the lifecycle summary.
 
 ## Additional ARM hardware checks
 
-After complete amd64 validation, an OpenBSD arm64 host can provide
-hardware evidence beyond the hosted QEMU results. Record the machine,
-kernel, package set, accelerator if any and full distribution SHA.
-Follow the [arm64 checklist](toolchain.md#native-acceptance-checks)
-for both channels. Build and restore target-specific toolchains and
-repeat the suite and package checks. A separate hardware run cannot
-replace the report set required by the release workflow.
+After complete amd64 validation, an authorized native OpenBSD arm64 host
+can provide hardware evidence beyond the hosted QEMU diagnostic runs.
+Record the machine, kernel, package set, accelerator and host execution
+method, and full distribution SHA. Follow the
+[arm64 checklist](toolchain.md#native-acceptance-checks) for both
+channels. Build and restore target-specific toolchains and repeat the
+suite and package checks. QEMU or emulated arm64 reports are not
+publishable. The current workflow has no native arm64 runner or provenance
+path and its preflight rejects `publish=true` with `architectures=both`;
+native arm64 publication requires implementing and reviewing those paths
+before any arm64 package can publish.

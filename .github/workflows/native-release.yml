@@ -1,8 +1,9 @@
 ---
 # Build and optionally publish native OpenBSD release artifacts.
 #
-# Manual builds validate all amd64 suites before starting emulated
-# OpenBSD arm64. Both gates must succeed on the same dispatch.
+# Manual builds validate all amd64 suites. Optional arm64 jobs run QEMU
+# emulation after amd64 and are diagnostic only; publication requires the
+# full amd64 gate and rejects emulated arm64 reports.
 name: Build native OpenBSD binaries
 
 "on":
@@ -20,6 +21,11 @@ name: Build native OpenBSD binaries
         type: choice
         options: [both, sqlite, postgresql]
         default: both
+      architectures:
+        description: OpenBSD architectures (both adds emulated arm64 diagnostics; not publishable)
+        type: choice
+        options: [amd64, both]
+        default: amd64
       diagnostic_toolchain:
         description: Optional previous native run ID for diagnostics only (no publication)
         type: string
@@ -69,6 +75,11 @@ jobs:
       - name: Require the full release matrix
         if: inputs.publish && (inputs.channel != 'both' || inputs.backend != 'both')
         run: exit 1
+      - name: Reject emulated arm64 publication
+        if: inputs.publish && inputs.architectures != 'amd64'
+        run: |
+          echo "Hosted arm64 jobs use QEMU emulation and cannot publish; select architectures=amd64." >&2
+          exit 1
       - name: Check publication date and revision
         if: inputs.publish
         run: perl scripts/publish.pl --check-tag
@@ -129,14 +140,23 @@ jobs:
           PRIOR: ${{ inputs.diagnostic_toolchain }}
           CHANNEL: ${{ matrix.channel }}
         run: |
+          # shellcheck disable=SC2016
           set -eu
           [[ $PRIOR =~ ^[1-9][0-9]*$ ]]
           api="repos/$GITHUB_REPOSITORY/actions/runs/$PRIOR"
-          sha=$(gh api "$api" --jq 'select(.event=="workflow_dispatch" and .head_branch=="main" and .path==".github/workflows/native-release.yml" and .status=="completed") | .head_sha')
+          sha=$(gh api "$api" --jq 'select(.event=="workflow_dispatch" and .head_branch=="main" and .path==".github/workflows/native-release.yml" and .status=="completed" and .conclusion=="success") | .head_sha')
           [[ $sha =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$sha" HEAD
-          gh api --paginate "$api/jobs" --jq '.jobs[] | select(.conclusion=="success") | .name' |
-            grep -Fx "amd64 Build private toolchain on OpenBSD $CHANNEL"
+          case "$CHANNEL" in
+            stable|current) ;;
+            *) echo "Invalid channel" >&2; exit 1 ;;
+          esac
+          job="amd64 Build private toolchain on OpenBSD $CHANNEL"
+          artifact="toolchain-openbsd-$CHANNEL-amd64"
+          gh api --paginate "$api/jobs" --jq ".jobs[] | select(.name == \"$job\" and .conclusion == \"success\") | .steps[] | select(.name == \"Build and package private toolchain in OpenBSD\" and .conclusion == \"success\") | .name" |
+            grep -Fx "Build and package private toolchain in OpenBSD"
+          gh api --paginate "$api/artifacts" --jq ".artifacts[] | select(.name == \"$artifact\" and .expired == false) | .name" |
+            grep -Fx "$artifact"
           git diff --exit-code "$sha" HEAD -- .github/actions/build-toolchain \
             patches/ghc patches/cabal-install scripts/*toolchain* scripts/check-vm.ksh scripts/upgrade-vm.ksh \
             scripts/run-in-guest.pl scripts/PatchResult.pm scripts/build-ghc.sh \
@@ -429,6 +449,7 @@ jobs:
   prepare-toolchain-arm64:
     name: arm64 Build private toolchain on OpenBSD ${{ matrix.channel }}
     needs: validate-amd64
+    if: inputs.architectures == 'both'
     env:
       DIST_ARCH: arm64
     runs-on: ubuntu-latest
@@ -445,6 +466,7 @@ jobs:
       actions: read
     name: arm64 Build on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
     needs: prepare-toolchain-arm64
+    if: inputs.architectures == 'both'
     env:
       DIST_ARCH: arm64
     runs-on: ubuntu-latest
@@ -461,7 +483,7 @@ jobs:
   sign-arm64:
     name: arm64 Sign on ${{ matrix.channel }} (${{ matrix.backend }})
     needs: build-arm64
-    if: inputs.diagnostic_toolchain == '' && github.ref == 'refs/heads/main'
+    if: inputs.architectures == 'both' && inputs.diagnostic_toolchain == '' && github.ref == 'refs/heads/main'
     environment: package-signing
     env:
       DIST_ARCH: arm64
@@ -479,6 +501,7 @@ jobs:
   test-signed-arm64:
     name: arm64 Test signed package on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
     needs: sign-arm64
+    if: inputs.architectures == 'both'
     env:
       DIST_ARCH: arm64
     runs-on: ubuntu-latest
@@ -495,7 +518,7 @@ jobs:
   upstream-arm64:
     name: arm64 Test ${{ matrix.suite }} on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
     needs: prepare-toolchain-arm64
-    if: inputs.diagnostic_toolchain == ''
+    if: inputs.architectures == 'both' && inputs.diagnostic_toolchain == ''
     env:
       DIST_ARCH: arm64
     runs-on: ubuntu-latest
@@ -514,7 +537,7 @@ jobs:
     name: Validate arm64 reports
     timeout-minutes: 15
     needs: [prepare-toolchain-arm64, build-arm64, sign-arm64, test-signed-arm64, upstream-arm64]
-    if: success() && inputs.channel == 'both' && inputs.backend == 'both' && inputs.diagnostic_toolchain == ''
+    if: success() && inputs.architectures == 'both' && inputs.channel == 'both' && inputs.backend == 'both' && inputs.diagnostic_toolchain == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -534,7 +557,7 @@ jobs:
 
   publish:
     name: Verify and publish release assets
-    if: success() && inputs.publish
+    if: ${{ !cancelled() && inputs.publish && inputs.diagnostic_toolchain == '' && github.ref == 'refs/heads/main' && needs.validate-amd64.result == 'success' && (inputs.architectures == 'amd64' || needs.validate-arm64.result == 'success') }}
     needs: [validate-amd64, validate-arm64]
     runs-on: ubuntu-latest
     # Only this job can write: actions:read downloads the uploaded artifacts,
@@ -567,6 +590,7 @@ jobs:
       - name: Verify and publish release assets
         env:
           GH_TOKEN: ${{ github.token }}
+          DIST_ARCH: ${{ inputs.architectures }}
           DIST_CHANNEL: ${{ inputs.channel }}
           DIST_BACKEND: ${{ inputs.backend }}
           DIST_REBUILD: ${{ inputs.rebuild }}

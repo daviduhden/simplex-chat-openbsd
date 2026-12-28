@@ -82,7 +82,8 @@ Record each result against the same commit, architecture and backend:
 
 | Scope | Required observation |
 | --- | --- |
-| amd64 and arm64, stable and current, both backends | The complete openbsd unit suite, package lifecycle and upstream suites pass. |
+| amd64, stable and current, both backends | Required. The complete openbsd unit suite, package lifecycle and upstream suites pass. |
+| arm64, stable and current, both backends | Pending native infrastructure and workflow provenance. Only non-emulated validation on an authorized host is publishable; QEMU runs are diagnostic and are not release evidence. |
 | Split XFTP | Worker opens/creates/reads/removes files, streams uploads and downloads, rejects malformed frames, exits nonzero on protocol failure, is reaped on shutdown and never falls back to direct access. |
 | Path isolation | Negative probes show the parent cannot open the store root after sandbox, while the worker can only access its canonical root. |
 | Authentication and environment | Worker environment is minimal; stdio behavior is as documented; set-ID execution and unsafe store ownership/mode are rejected. |

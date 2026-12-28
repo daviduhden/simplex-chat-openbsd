@@ -57,8 +57,8 @@ inputs. Refreshing `master` selects a new snapshot. See
 ## From a checkout to a release
 
 The manual `native-release.yml` workflow uses the following sequence for
-each architecture. A signing job can finish while upstream tests are
-still running. Publication waits for both paths.
+each selected architecture. A signing job can finish while upstream tests
+are still running. Publication waits for the selected validation path.
 
 ```mermaid
 flowchart TD
@@ -69,22 +69,30 @@ flowchart TD
     D --> F["Check archives and unsigned native package"]
     F --> G["Sign package on a separate runner"]
     G --> H["Test signed package in a fresh OpenBSD guest"]
-    E --> I["Validate 16 reports for this architecture"]
+    E --> I["Validate 16 reports for amd64"]
     H --> I
-    I --> J{"Architecture"}
-    J -->|amd64 passed| K["Switch to emulated arm64"]
-    K --> C
-    J -->|arm64| L["With publish enabled, check both report sets and packages"]
+    I --> J{"Publish enabled?"}
+    J -->|amd64 matrix| L["Verify report set, packages and digests"]
+    J -->|optional arm64 selected| K["Require non-emulated native arm64 reports"]
+    K --> L
     L --> M["Create annotated tag, verify draft downloads and publish"]
 ```
 
-A full run covers 8.0-stable and current, each with SQLite and PostgreSQL.
-The arm64 jobs run OpenBSD under QEMU CPU emulation on x86_64 after the
-complete amd64 matrix passes. Partial dispatches stop on amd64. A run
-using a previous diagnostic toolchain bypasses signing and cannot publish.
-The separate manual `toolchain.yml` workflow exercises the compiler
-independently. See the [release runbook](release.md) for dispatch controls
-and the [audit record](audit.md) for historical results.
+A full amd64 run covers 8.0-stable and current, each with SQLite and
+PostgreSQL, and publishes four packages plus one consolidated
+`validation-amd64.json` report covering 16 suite invocations. A release
+does not wait for arm64 when native arm64 infrastructure is unavailable.
+The optional arm64 jobs run OpenBSD under QEMU CPU emulation on x86_64
+after the complete amd64 matrix passes. Their reports are diagnostic
+only: emulated arm64 output cannot satisfy publication. The current
+workflow has no native arm64 runner or provenance path; implementing and
+reviewing one is required before any arm64 package can publish.
+Partial channel or backend dispatches run only the selected amd64 targets
+and cannot publish. A run using a previous diagnostic toolchain bypasses
+signing and cannot publish. The separate manual `toolchain.yml` workflow
+exercises the compiler independently. See the [release runbook](release.md)
+for dispatch controls and the [audit record](audit.md) for historical
+results.
 
 ## Build and storage boundaries
 

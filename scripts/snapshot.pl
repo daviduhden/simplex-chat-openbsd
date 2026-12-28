@@ -107,9 +107,15 @@ m{^\Q$root\E/(cbits/[^\t]+)\t[0-9a-f]{64}\thttps://[^\n]+/([0-9a-f]{40})$}mg;
         if ( $key eq 'chat' ) {
             my $project =
               output( qw(tar -xOzf), "$dir/src", "$base/cabal.project" );
-            die "Review independent vendored MQ pin before updating\n"
-              unless $project =~
-m{^\s*location:\s*https://github.com/simplex-chat/simplexmq(?:\.git)?\s+tag:\s*\Q$pins{mq}\E\s*$}m;
+            my ($project_mq) =
+              $project =~
+m{^\s*location:\s*https://github.com/simplex-chat/simplexmq(?:\.git)?\s+tag:\s*([0-9a-f]{40})\s*$}m;
+            die "Missing SimpleXMQ pin in Chat cabal.project\n"
+              unless defined $project_mq;
+            if ( $project_mq ne $pins{mq} ) {
+                print
+"Chat cabal.project pins SimpleXMQ $project_mq; pairing latest SimpleXMQ $pins{mq} in manifests. Review API compatibility and record the override.\n";
+            }
         }
     }
     for my $key ( sort keys %repos ) {

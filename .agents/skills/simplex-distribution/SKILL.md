@@ -24,13 +24,18 @@ and confirm which mutations the current user request authorizes.
    only in publication. Never expose signing material to guests.
    Check the signed digest against the lifecycle report.
 4. Only with explicit authority, use the publication workflow after
-   full amd64 and arm64 validation. Verify local, remote, dispatched,
-   manifest and annotated tag SHAs. Use a UTC YYYY-MM-DD tag with
-   optional .N revision on main. Rebuild on rollover.
+   full amd64 validation. An amd64 full-matrix release does not require
+   arm64 infrastructure. Never publish QEMU or emulated arm64 packages;
+   native arm64 publication requires non-emulated validation on an
+   authorized host and reviewed native runner and provenance support that
+   the current workflow does not yet implement. Verify local, remote,
+   dispatched, manifest and annotated tag SHAs. Use a UTC YYYY-MM-DD tag
+   with optional .N revision on main. Rebuild on rollover.
 
 ## Acceptance and common failures
 
 A draft or reserved tag is not permission to overwrite it. Check every
 download, size and digest before public distribution. Never release a
-partial matrix. Return the URL and checksums only for verified assets,
-or the stage and reason publication remains blocked.
+partial matrix or an emulated arm64 package. Return the URL and checksums
+only for verified assets, or the stage and reason publication remains
+blocked.

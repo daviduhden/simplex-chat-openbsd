@@ -1,4 +1,4 @@
-.Dd December 27, 2026
+.Dd December 28, 2026
 .Dt SMP-SERVER 1
 .Os
 .Sh NAME
@@ -10,6 +10,7 @@
 .Op Fl a Ar algorithm
 .Op Fl -disable-store-log
 .Op Fl -disable-web
+.Op Fl -accept-reports Ar on | off
 .Op Fl -ip Ar address
 .Op Fl n Ar hostname
 .Op Fl y
@@ -44,6 +45,11 @@ Use
 .Fl y
 .Pq Fl -yes
 to accept defaults without prompting.
+Non-interactive initialization requires
+.Fl -accept-reports Ar on
+or
+.Fl -accept-reports Ar off ;
+interactive initialization prompts for link reporting.
 This generates a random password for creating queues.
 Protect the printed address and service logs because they can include it.
 Use
@@ -146,6 +152,41 @@ A PostgreSQL database used by this server requires the
 .Sy pgcrypto
 extension from
 .Sy postgresql-contrib .
+.Ss Link reports and webhooks
+The optional reports page lets users report contact links.
+Set
+.Ic accept_reports
+in the
+.Sq WEB
+section to
+.Ql on
+or
+.Ql off .
+The default for an existing configuration that omits the setting is to
+accept reports.
+.Ic report_confirmation
+sets the text shown after a report is submitted.
+.Ic admin_password
+and
+.Ic admin_page_token
+protect the local reports administration page; each must contain at least
+16 characters and the token allows only letters, digits, hyphens and
+underscores.
+When the control port is enabled, the user role can send
+.Cm reports on
+or
+.Cm reports off
+until restart.
+Configure
+.Ic report_webhook
+and optional
+.Ic report_webhook_auth
+.Pq basic or bearer
+to send new reports as JSON POST requests with bounded retries.
+Plain HTTP with authentication is permitted only for loopback hosts.
+HTTP and HTTPS webhooks initialize the TLS client trust store, so a
+configured webhook adds the selected CA trust-store path to the sandbox
+rules.
 .Ss OpenBSD sandboxing
 The
 .Ox
@@ -160,7 +201,8 @@ The configuration directory itself is not unveiled.
 Writable rules that
 overlap read-only configuration, key, certificate or database paths are
 rejected, and set-user-ID execution is refused.
-The optional names resolver can also read the system CA file.
+The optional names resolver and configured report webhook client can
+also read the selected system CA trust store.
 The server locks its path list before opening listeners.
 The default serving promises are
 .Dq stdio rpath wpath cpath inet dns .
@@ -269,7 +311,7 @@ a new instance as
 .Sy _simplexsmp .
 .Bd -literal -offset indent
 umask 077
-/usr/local/bin/smp-server init --yes --disable-web -n smp.example.org
+/usr/local/bin/smp-server init --yes --accept-reports off --disable-web -n smp.example.org
 .Ed
 .Pp
 Move the CA private key offline.
@@ -297,5 +339,5 @@ doas rcctl check smp_server
 .Xr rcctl 8
 .Rs
 .%T SimpleX Messaging Protocol
-.%U https://github.com/simplex-chat/simplexmq/blob/2ae51aa7b2f4132ef66e59ea36080b53867cadf6/protocol/simplex-messaging.md
+.%U https://github.com/simplex-chat/simplexmq/blob/ad705f55510defbded8849c1293cf018285458fb/protocol/simplex-messaging.md
 .Re

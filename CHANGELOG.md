@@ -5,12 +5,17 @@ for download links, checksums and the exact build environments.
 
 ## Unreleased
 
-- The manual release workflow now requires signed packages and separate
-  validation of amd64 and emulated arm64 on stable and current.
+- The manual release workflow now requires signed packages and full
+  amd64 validation on stable and current. Optional hosted arm64 QEMU
+  jobs are diagnostic only and cannot publish. An amd64 release may
+  publish while native arm64 infrastructure is pending.
 - The test matrix adds upstream Chat, MQ and OpenBSD suites alongside
   signed installation, service, worker IPC and removal checks.
-- Server patches validate paths before directory creation and check
-  descriptor setup failures in the IPC helper.
+- Server patches validate paths before sandboxing and check descriptor
+  setup failures in the IPC helper.
+- Snapshots update SimpleX Chat to 3fd286b2 and SimpleXMQ to ad705f55,
+  including report opt-in, webhook trust-store unveiling and migration
+  `20261225_operator_reports`.
 
 These changes still require native validation. The first release's
 files and trust requirements remain unchanged.

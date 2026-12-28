@@ -33,7 +33,7 @@ code to the responsible maintainers as well when the issue affects this
 distribution.
 
 Fixes target `main` and roll forward in new dated releases. The current
-source manifests identify SimpleX Chat `7.2.0.1` and SimpleXMQ `7.2.0.2`.
+source manifests identify SimpleX Chat `7.2.0.1` and SimpleXMQ `7.2.2.0`.
 Several snapshots can share these internal versions. An affected
 distribution is identified by its own tag, commit and package revision.
 Older snapshots remain available for investigation without a separate

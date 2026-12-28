@@ -12,7 +12,9 @@ without installing either Haskell tool from packages.
 checks the kernel, rejects root execution and requires any supplied
 `TOOLCHAIN_CHANNEL` and `TOOLCHAIN_ARCH` to match the running guest.
 The manual release workflow requires both backends on stable and current
-for amd64 before starting the corresponding arm64 jobs.
+for amd64. An amd64 release may publish without arm64 infrastructure.
+Optional hosted arm64 jobs start only after the complete amd64 gate, but
+their QEMU results are diagnostic and cannot publish.
 
 ## arm64 infrastructure review
 
@@ -30,9 +32,10 @@ gh api repos/daviduhden/simplex-chat-openbsd/actions/runners --paginate \
   reports that hosted ARM runners do not expose nested KVM.
 - The [pinned VM action](https://github.com/vmactions/openbsd-vm/blob/f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3/README.md)
   lists OpenBSD 8.0 with `arch: aarch64` and recommends an x86_64 host.
-  The hosted release path uses QEMU CPU emulation. Record the guest
-  platform and host execution method separately in reports and release
-  notes. A guest reporting `arm64` does not establish hardware coverage.
+  The hosted release path uses QEMU CPU emulation and the publish validator
+  rejects those reports. Record the guest platform and host execution
+  method separately in reports and release notes. A guest reporting
+  `arm64` does not establish hardware coverage or publication evidence.
 - On an authorized ARM host, record the host architecture and the
   accelerator actually used if the build runs in a VM. Keep physical,
   hardware-accelerated and emulated results distinguishable.
@@ -216,6 +219,8 @@ covered those two targets at
 
 `native-release.yml` prepares the private toolchain per target through
 the shared build action. The application jobs restore and validate
-the matching archive before using it. See [the release runbook](release.md)
-for the separate amd64 and arm64 gates and the [test inventory](test-inventory.md)
-for required evidence. Neither workflow starts automatically.
+the matching archive before using it. Amd64 publication requires the full
+amd64 matrix; optional hosted arm64 QEMU jobs are diagnostic only and
+cannot publish. See [the release runbook](release.md) and the
+[test inventory](test-inventory.md) for required evidence. Neither
+workflow starts automatically.

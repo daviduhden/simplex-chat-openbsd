@@ -59,7 +59,7 @@ is dropped before the handshake completes.
 | Role and feature | Read-only paths | Writable paths (`w`/`c`) |
 | --- | --- | --- |
 | SMP and XFTP services | Exact `cfgPath` files: `smp-server.ini` or `file-server.ini`, `ca.crt`, `server.crt`, `server.key`, `fingerprint`; optional `[WEB] cert`/`key`; resolver/time files `/etc/resolv.conf`, `/etc/hosts`, `/etc/services`, `/etc/protocols`, `/etc/localtime`; `/dev/random` and `/dev/urandom` | State/log directory `logPath` (`rwc`), optional web static directory (`rwc`) |
-| SMP NAMES resolver | Selected trust store when `[NAMES] enable = on`: nonempty `SSL_CERT_FILE`/`SSL_CERT_DIR`, else nonempty `SYSTEM_CERTIFICATE_PATH`, else `/etc/ssl/cert.pem` | No extra rule |
+| SMP NAMES resolver or report webhook | Selected trust store when `[NAMES] enable = on` or `[WEB] report_webhook` is configured: nonempty `SSL_CERT_FILE`/`SSL_CERT_DIR`, else nonempty `SYSTEM_CERTIFICATE_PATH`, else `/etc/ssl/cert.pem` | No extra rule |
 | XFTP split worker | No extra rule; only its root rule `Read,Write,Create` | Canonical file-store root, owned by the service account with no group, other or set-ID permission bits, no symlink traversal |
 | XFTP direct | No extra rule | File-store root as configured |
 | PostgreSQL | Configured CA/cert/key/CRL/CRL directory/passfile and `sslrootcert=system` trust paths | Exact Unix socket file (when selected) and explicit `sslkeylogfile` (`rwc`) |

@@ -10,10 +10,12 @@ perl scripts/snapshot.pl --refresh
 
 The script updates the package date and both source manifests. It
 compares Git and GitHub master refs, downloads by full commit, computes
-SHA-256, reads both Cabal files and checks the dependency declared by
-Chat. Save the reported UTC timestamps in the source reviews.
-If the MQ pins diverge, review both explicitly before editing the independent
-manifests. Check every submodule against the Git tree at the frozen SHA.
+SHA-256, reads both Cabal files and reports the MQ tag declared by Chat.
+It pairs the latest MQ master snapshot with both the standalone and
+vendored MQ records even when Chat upstream still names an older tag;
+review API compatibility and record the override in the source reviews.
+Save the reported UTC timestamps in the source reviews.
+Check every submodule against the Git tree at the frozen SHA.
 Review Cabal constraints, index states, dependencies and security changes.
 Use `perl scripts/snapshot.pl --next` to preview a package version without
 changing files. The helper queries existing remote date tags.
@@ -61,21 +63,29 @@ to main and dispatch again. Never mix revisions or infer arm64 results.
 
 ## Architecture gates
 
-Full runs use both channels and both storage variants. The preflight
+Full amd64 runs use both channels and both storage variants. The preflight
 verifies the source archives and applies the patches. Each architecture
 builds its own private compiler per channel and shares it only within
 the run. Each [upstream suite](test-inventory.md) runs in its own guest.
 The signed package lifecycle runs separately. The aggregation job
-requires 16 complete reports per architecture, with no pending or skipped
-mandatory cases. Inspect the JSON, JUnit and raw log artifacts on failure.
-For publication, preflight also checks the UTC date and package version
-format. The release job checks for an existing tag before creating one.
+requires 16 complete reports for the selected architecture, with no
+pending or skipped mandatory cases. Inspect the JSON, JUnit and raw log
+artifacts on failure. For publication, preflight also checks the UTC date
+and package version format. The release job checks for an existing tag
+before creating one.
 
-The arm64 compiler jobs depend on the complete amd64 gate. Hosted
-arm64 uses OpenBSD inside QEMU on x86_64. This is CPU emulation.
-Treat hosted job timeouts as blockers. Never combine partial runs or
-replace the arm64 results with Linux tests. The release job requires
-both gates and publishes their validation summaries alongside the packages.
+An amd64 full-matrix release with `architectures=amd64` does not require
+arm64 infrastructure. The default hosted arm64 jobs depend on the complete
+amd64 gate and run OpenBSD inside QEMU on x86_64. This is CPU emulation;
+those reports are diagnostic only and the publish job rejects them. The
+current workflow has no native arm64 runner or provenance path, and its
+preflight rejects publication with `architectures=both`. Never publish an
+emulated, simulated, or unverified arm64 package. Native arm64 publication
+requires implementing and reviewing non-emulated native-host validation,
+report provenance, and the workflow gate; it remains pending while no such
+host is available. Treat job timeouts as blockers. Never combine partial
+runs or replace arm64 evidence with Linux tests. The release job publishes
+the validation summaries for the architectures actually included.
 
 ## Package signing
 
@@ -98,12 +108,13 @@ are outside that signature.
 
 ## Publish
 
-Check that the frozen date is still current and the full matrix is
-selected. This command requests a public release after a fresh build
-and both validation gates.
+Check that the frozen date is still current and the full amd64 matrix is
+selected: both channels, both storage backends, and `architectures=amd64`.
+This command requests a public release after a fresh build and the
+amd64 validation gate.
 
 ```sh
-gh workflow run native-release.yml --ref main -f publish=true
+gh workflow run native-release.yml --ref main -f publish=true -f architectures=amd64
 ```
 
 The workflow repeats the build and test matrix. Only the release job receives write access.
@@ -129,8 +140,10 @@ signing and upstream suites. Download `diagnostic-only-*` artifacts
 for investigation. These builds cannot publish.
 
 Leave the field empty for release builds. The `channel` and `backend`
-choices default to both values. Selecting a smaller matrix limits the
-run to amd64 and prevents publication. With a fresh toolchain, the
+choices default to both values, and `architectures` defaults to amd64.
+Selecting a smaller channel or backend matrix prevents publication. The
+optional `both` architecture choice adds emulated arm64 diagnostics and
+cannot publish with the hosted QEMU jobs. With a fresh toolchain, the
 selected targets still run signed package checks and upstream suites.
-Set `rebuild` only for an intentional new revision of
-otherwise unchanged build inputs.
+Set `rebuild` only for an intentional new revision of otherwise unchanged
+build inputs.

@@ -64,15 +64,17 @@ FFI import for blocking/native calls and does not assume single-threaded
 execution. The lifecycle probe runs the split parent and direct worker
 probe with `+RTS -N2`, while the default services use the single-capability
 default. Native validation still must confirm no descriptor leaks or
-zombie workers and exercise concurrent timers, event-manager activity and
-both architectures.
+zombie workers and exercise concurrent timers and event-manager activity
+on amd64; arm64 remains pending until non-emulated native validation is
+available.
 
 ## Known limits
 
 - `fork` remains a POSIX operation in a multithreaded process; the child
   is constrained to async-signal-safe style operations and never runs
   Haskell or libc allocation paths. Native OpenBSD testing must verify
-  the helper under the threaded RTS and both architectures.
+  the helper under the threaded RTS on amd64; arm64 remains unverified
+  pending non-emulated native evidence.
 - A worker that fails after exec and before handshake is detected by
   handshake EOF/timeout; a worker that dies while serving marks the IPC
   endpoint failed and refuses further storage operations until the

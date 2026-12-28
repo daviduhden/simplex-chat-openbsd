@@ -124,5 +124,5 @@ Close the client before copying databases and associated files. Include
 attachments and exports. Keep PostgreSQL dumps and any local attachments
 together. Review migration prompts before consenting. Use `--yes-migrate`
 only after [testing your backup](services.md#backups-and-recovery).
-Consult the [upstream CLI guide](https://github.com/simplex-chat/simplex-chat/blob/92ed3662d6602166cb83943c86fb42907726d404/docs/CLI.md)
+Consult the [upstream CLI guide](https://github.com/simplex-chat/simplex-chat/blob/3fd286b2a678121af3bea70f883f9d1da6317560/docs/CLI.md)
 for additional examples.

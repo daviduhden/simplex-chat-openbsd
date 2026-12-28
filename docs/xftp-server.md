@@ -99,4 +99,4 @@ Keep the default service definition unchanged while evaluating this
 mode. The [architecture](privsep-architecture.md), [IPC](privsep-ipc.md)
 and [testing](privsep-testing.md) guides describe the lifecycle and
 remaining native validation. See the [XFTP protocol
-specification](https://github.com/simplex-chat/simplexmq/blob/2ae51aa7b2f4132ef66e59ea36080b53867cadf6/protocol/xftp.md).
+specification](https://github.com/simplex-chat/simplexmq/blob/ad705f55510defbded8849c1293cf018285458fb/protocol/xftp.md).

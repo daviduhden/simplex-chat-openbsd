@@ -44,9 +44,12 @@ packages from frozen Chat and SimpleXMQ sources without Ports recipes.
   and worker reaping. Keep signing keys outside builds, guests, logs and
   commits.
 - Keep workflows manual with `workflow_dispatch` only. Require all
-  applicable suites. Validate amd64 before arm64 and require both
-  architectures on the same commit before publishing. Fix causes without
-  dropping coverage. Static checks do not prove native behavior.
+  applicable suites. Validate amd64 first and allow an amd64 full matrix
+  to publish when native arm64 infrastructure is unavailable. Never
+  publish simulated, emulated, or unvalidated arm64 packages; arm64
+  publication requires non-emulated native validation on an authorized
+  host. Fix causes without dropping coverage. Static checks do not prove
+  native behavior.
 - Work on `main` only. No release branches, force pushes or rewritten
   history. Use the configured Git identity unchanged. Never add agent
   authorship, coauthorship or attribution. Make small US English commits

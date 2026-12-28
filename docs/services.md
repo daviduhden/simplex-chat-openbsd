@@ -180,6 +180,10 @@ Each sets `umask 077`, runs as its own account and passes
 migrations at startup. Review backups **before** restarting after an update.
 Use `doas rcctl restart smp_server` or `doas rcctl restart xftp_server`
 after editing a configuration. Neither script supports reload.
+SMP PostgreSQL migration `20261225_operator_reports` changes report tables
+and converts existing report rows; back up the database before a forward
+migration and note that downgrade reconstructs legacy rows with new IDs.
+New SMP store-log report records are not readable by older binaries.
 
 Inspect the `daemon.info` destination in `/etc/syslog.conf`. Restrict access
 to logs and forwarding destinations. SMP can print the queue creation
@@ -198,7 +202,7 @@ netstat -an -f inet -p tcp
 netstat -an -f inet6 -p tcp
 ```
 
-The pinned [MQ TCP listener](https://github.com/simplex-chat/simplexmq/blob/2ae51aa7b2f4132ef66e59ea36080b53867cadf6/src/Simplex/Messaging/Transport/Server.hs)
+The pinned [MQ TCP listener](https://github.com/simplex-chat/simplexmq/blob/ad705f55510defbded8849c1293cf018285458fb/src/Simplex/Messaging/Transport/Server.hs)
 selects one address per bind, preferring IPv4 when both families resolve.
 Check each family independently before publishing A or AAAA records.
 A certificate name does not restrict listening interfaces. Review firewall

@@ -221,7 +221,7 @@ Index: src/Simplex/Messaging/Server/CLI.hs
  getEnvPath :: String -> FilePath -> IO FilePath
  getEnvPath name def = maybe def (\case "" -> def; f -> f) <$> lookupEnv name
 +
-+-- Validate every rule before creating any server directories.
++-- Validate rule syntax before creating server directories.
 +-- Database rules can name writable files, so never mkdir those.
 +prepareServerDirectories :: [(FilePath, String)] -> [(FilePath, String)] -> IO ()
 +#if defined(openbsd_HOST_OS)

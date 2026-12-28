@@ -36,8 +36,9 @@ and both copies of the pinned bindings.
 ## Acceptance and common failures
 
 Update the privilege matrix, scripts, mirrored patches and documentation
-together. Require native service and worker evidence on both
-architectures, both backends, malformed-frame rejection, split
-upload/download, shutdown reaping and RTS capability runs. Process flags
-alone cannot enumerate every permitted path. State which isolation
-claims were reviewed, observed or remain unverified.
+together. Require native service and worker evidence on amd64 for both
+backends, malformed-frame rejection, split upload/download, shutdown
+reaping and RTS capability runs. Arm64 evidence must be non-emulated and
+native; QEMU runs are diagnostic and remain pending release evidence.
+Process flags alone cannot enumerate every permitted path. State which
+isolation claims were reviewed, observed or remain unverified.
