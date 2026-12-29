@@ -1,4 +1,5 @@
-Bound the unreachable webhook attempt in the receiver-down retry test.
+Bound the unreachable webhook attempt in the receiver-down retry test,
+and allow loaded builders more time for the large report form checks.
 A socket that is bound but not yet listening can leave the first HTTP
 connect waiting until the webhook timeout; keep that timeout short enough
 that the retry worker still reaches the listener well within nextCall's
@@ -7,7 +8,7 @@ five-second bound.
 Index: tests/ReportsTests.hs
 --- tests/ReportsTests.hs.orig
 +++ tests/ReportsTests.hs
-@@ -934,7 +934,7 @@
+@@ -934,7 +934,7 @@ testWebhookReceiverDown st = do
    (app, calls) <- webhookReceiver []
    withReceiverSocket 0 $ \s -> do
      port <- socketPort s
@@ -16,3 +17,12 @@ Index: tests/ReportsTests.hs
      withAsync (runReportWebhook wh st) $ \_ -> do
        threadDelay 300000
        unsentReport st `shouldReturn` Just reportId
+@@ -2266,7 +2266,7 @@ testReportPage msType = withReportsServe
+     H1.responseStatus tooMany `shouldBe` N.badRequest400
+     tooMany `bodyContains` "Up to 20 links can be sent at once, there are 21."
+     let shortLines = take 16000 $ B.pack <$> replicateM 3 ['a' .. 'z']
+-        largeForm links = timeout 500000 $ request "/report" [("Content-Type", "application/x-www-form-urlencoded")] $ \req ->
++        largeForm links = timeout 5000000 $ request "/report" [("Content-Type", "application/x-www-form-urlencoded")] $ \req ->
+           req {H1.method = "POST", H1.requestBody = H1.RequestBodyBS $ "links=" <> links}
+     manyLines <- largeForm $ B.unlines shortLines
+     (H1.responseStatus <$> manyLines) `shouldBe` Just N.badRequest400

@@ -53,6 +53,13 @@ if [ "$suite" = openbsd ]; then
     cd /root/probes
     exec route -T99 exec timeout -k 30s 600s ./suite
 fi
+# The MQ proxy stress test opens 500 concurrent sessions; OpenBSD clamps
+# listen(2) backlogs to kern.somaxconn, which defaults to 128.
+sysctl kern.somaxconn=1024 >/dev/null
+[ "$(sysctl -n kern.somaxconn)" = 1024 ] || {
+    printf 'kern.somaxconn is not 1024\n' >&2
+    exit 1
+}
 if [ "$backend" = postgresql ]; then
     install -d -m 700 -o _postgresql /var/test-db
     max_connections=500

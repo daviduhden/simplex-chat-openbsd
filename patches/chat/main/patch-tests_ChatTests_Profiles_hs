@@ -1,94 +1,10 @@
-Make the timed-message preference examples deterministic by using a ttl
-comfortably larger than the assertions (a 1s ttl is exceeded by the
-setup on a loaded builder). Give the persistent-server retry examples
-and the group-link profile update more time before the next reconnect,
-and accept the maintenance set-client-service echo and its "ok"
-response in any order.
+Give the persistent-server retry examples and the group-link profile
+update more time before the next reconnect, and accept the maintenance
+set-client-service echo and its "ok" response in any order.
 
 Index: tests/ChatTests/Profiles.hs
 --- tests/ChatTests/Profiles.hs.orig
 +++ tests/ChatTests/Profiles.hs
-@@ -3879,39 +3879,39 @@ testEnableTimedMessagesContact =
-     \alice bob -> do
-       connectUsers alice bob
--      alice ##> "/_set prefs @2 {\"timedMessages\": {\"allow\": \"yes\", \"ttl\": 3}}"
-+      alice ##> "/_set prefs @2 {\"timedMessages\": {\"allow\": \"yes\", \"ttl\": 20}}"
-       alice <## "you updated preferences for bob:"
--      alice <## "Disappearing messages: enabled (you allow: yes (3 sec), contact allows: yes)"
-+      alice <## "Disappearing messages: enabled (you allow: yes (20 sec), contact allows: yes)"
-       bob <## "alice updated preferences for you:"
--      bob <## "Disappearing messages: enabled (you allow: yes (3 sec), contact allows: yes (3 sec))"
-+      bob <## "Disappearing messages: enabled (you allow: yes (20 sec), contact allows: yes (20 sec))"
-       bob ##> "/set disappear @alice yes"
-       bob <## "your preferences for alice did not change"
-       alice <##> bob
-       threadDelay 500000
--      alice #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(1, "Disappearing messages: enabled (3 sec)"), (1, "hi"), (0, "hey")])
--      bob #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(0, "Disappearing messages: enabled (3 sec)"), (0, "hi"), (1, "hey")])
--      threadDelay 3000000
-+      alice #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(1, "Disappearing messages: enabled (20 sec)"), (1, "hi"), (0, "hey")])
-+      bob #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(0, "Disappearing messages: enabled (20 sec)"), (0, "hi"), (1, "hey")])
-+      threadDelay 1000000
-       alice <### ["timed message deleted: hi", "timed message deleted: hey"]
-       bob <### ["timed message deleted: hi", "timed message deleted: hey"]
--      alice #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(1, "Disappearing messages: enabled (3 sec)")])
--      bob #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(0, "Disappearing messages: enabled (3 sec)")])
-+      alice #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(1, "Disappearing messages: enabled (20 sec)")])
-+      bob #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(0, "Disappearing messages: enabled (20 sec)")])
-       -- turn off, messages are not disappearing
-       bob ##> "/set disappear @alice no"
-       bob <## "you updated preferences for alice:"
--      bob <## "Disappearing messages: off (you allow: no, contact allows: yes (3 sec))"
-+      bob <## "Disappearing messages: off (you allow: no, contact allows: yes (20 sec))"
-       alice <## "bob updated preferences for you:"
--      alice <## "Disappearing messages: off (you allow: yes (3 sec), contact allows: no)"
-+      alice <## "Disappearing messages: off (you allow: yes (20 sec), contact allows: no)"
-       alice <##> bob
-       threadDelay 1500000
--      alice #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(1, "Disappearing messages: enabled (3 sec)"), (0, "Disappearing messages: off"), (1, "hi"), (0, "hey")])
--      bob #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(0, "Disappearing messages: enabled (3 sec)"), (1, "Disappearing messages: off"), (0, "hi"), (1, "hey")])
-+      alice #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(1, "Disappearing messages: enabled (20 sec)"), (0, "Disappearing messages: off"), (1, "hi"), (0, "hey")])
-+      bob #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(0, "Disappearing messages: enabled (20 sec)"), (1, "Disappearing messages: off"), (0, "hi"), (1, "hey")])
-       -- test api
-       bob ##> "/set disappear @alice yes 30s"
-       bob <## "you updated preferences for alice:"
--      bob <## "Disappearing messages: enabled (you allow: yes (30 sec), contact allows: yes (3 sec))"
-+      bob <## "Disappearing messages: enabled (you allow: yes (30 sec), contact allows: yes (20 sec))"
-       alice <## "bob updated preferences for you:"
-       alice <## "Disappearing messages: enabled (you allow: yes (30 sec), contact allows: yes (30 sec))"
-       bob ##> "/set disappear @alice week" -- "yes" is optional
-       bob <## "you updated preferences for alice:"
--      bob <## "Disappearing messages: enabled (you allow: yes (1 week), contact allows: yes (3 sec))"
-+      bob <## "Disappearing messages: enabled (you allow: yes (1 week), contact allows: yes (20 sec))"
-       alice <## "bob updated preferences for you:"
-       alice <## "Disappearing messages: enabled (you allow: yes (1 week), contact allows: yes (1 week))"
-@@ -3974,18 +3974,18 @@ testTimedMessagesEnabledGlobally =
-       alice <## "user profile did not change"
-       connectUsers alice bob
--      bob ##> "/_set prefs @2 {\"timedMessages\": {\"allow\": \"yes\", \"ttl\": 3}}"
-+      bob ##> "/_set prefs @2 {\"timedMessages\": {\"allow\": \"yes\", \"ttl\": 20}}"
-       bob <## "you updated preferences for alice:"
--      bob <## "Disappearing messages: enabled (you allow: yes (3 sec), contact allows: yes)"
-+      bob <## "Disappearing messages: enabled (you allow: yes (20 sec), contact allows: yes)"
-       alice <## "bob updated preferences for you:"
--      alice <## "Disappearing messages: enabled (you allow: yes (3 sec), contact allows: yes (3 sec))"
-+      alice <## "Disappearing messages: enabled (you allow: yes (20 sec), contact allows: yes (20 sec))"
-       alice <##> bob
-       threadDelay 500000
--      alice #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(0, "Disappearing messages: enabled (3 sec)"), (1, "hi"), (0, "hey")])
--      bob #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(1, "Disappearing messages: enabled (3 sec)"), (0, "hi"), (1, "hey")])
--      threadDelay 3000000
-+      alice #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(0, "Disappearing messages: enabled (20 sec)"), (1, "hi"), (0, "hey")])
-+      bob #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(1, "Disappearing messages: enabled (20 sec)"), (0, "hi"), (1, "hey")])
-+      threadDelay 1000000
-       alice <### ["timed message deleted: hi", "timed message deleted: hey"]
-       bob <### ["timed message deleted: hi", "timed message deleted: hey"]
--      alice #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(0, "Disappearing messages: enabled (3 sec)")])
--      bob #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(1, "Disappearing messages: enabled (3 sec)")])
-+      alice #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(0, "Disappearing messages: enabled (20 sec)")])
-+      bob #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(1, "Disappearing messages: enabled (20 sec)")])
-
- testUpdateMultipleUserPrefs :: HasCallStack => TestParams -> IO ()
 @@ -4957,5 +4957,5 @@ testShortLinkAddressConnectRetry ps =
        withSmpServer' serverCfg' $ do
          alice <## "subscribed 1 connections on server localhost"

@@ -149,13 +149,17 @@ reproducibility.
   harness configures the disposable OpenBSD cluster with those limits,
   disables `fsync`, assigns `_postgresql` to the raised `postgresql`
   login class (`maxproc` 4096, `openfiles` 4096) and raises SysV
-  semaphore, process, thread and file limits. It also installs a text
-  `/etc/login.conf.d/pbuild` fragment that raises the builder's
-  `openfiles` limit from 512 to 4096 for the MQ proxy stress test and
+  semaphore, process, thread and file limits. It also sets
+  `kern.somaxconn` to 1024 so `listen(2)` accepts the MQ proxy stress
+  test's 500 concurrent sessions instead of clamping to the default 128,
+  installs a text `/etc/login.conf.d/pbuild` fragment that raises the
+  builder's `openfiles` limit from 512 to 4096 for that stress test and
   concurrent Chat/PostgreSQL sockets, and checks the active `ulimit -n`
   before running the suite. The fragments are not passed to `cap_mkdb`
   individually because their `tc=` references resolve through
-  `/etc/login.conf`. PostgreSQL schema verification closes its
+  `/etc/login.conf`. SQLite schema verification normalizes whitespace and
+  compares dumps in temporary files instead of rewriting fixtures.
+  PostgreSQL schema verification uses a temporary file and closes its
   connection pool instead of leaking backends. The harness prints the
   PostgreSQL log tail when a suite fails. Record the actual server
   versions, resource limits and job count for the guest.

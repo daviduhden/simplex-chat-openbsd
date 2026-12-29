@@ -1,0 +1,19 @@
+Keep the resolver mock's /health endpoint responsive while delaying
+lookup paths, so server startup probes do not consume the resolver
+timeout and fail to start under the concurrency tests.
+
+Index: tests/NamesResolverServer.hs
+--- tests/NamesResolverServer.hs.orig
++++ tests/NamesResolverServer.hs
+@@ -44,9 +44,10 @@ withResolverServerDelayed delayMs handle
+   where
+     app :: IORef [[Text]] -> Application
+     app reqs req send = do
+       atomicModifyIORef' reqs $ \rs -> (rs <> [pathInfo req], ())
+-      when (delayMs > 0) $ threadDelay (delayMs * 1000)
++      -- Keep /health responsive so server startup probes do not time out.
++      when (delayMs > 0 && pathInfo req /= ["health"]) $ threadDelay (delayMs * 1000)
+       let (st, body) = handler (pathInfo req)
+       send $ responseLBS st [(hContentType, "application/json")] body
+
+ -- | The resolver API is versioned on its own: v2 answers with NameRegistration
