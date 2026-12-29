@@ -1,19 +1,12 @@
 Reject access to a closed store under its connection lock before calling
-SQLite. Use real nested savepoints to roll back partial writes before
-retrying a uniqueness conflict, preserving the outer transaction.
+SQLite, preserving the withTransaction closed-store error contract. Use
+real nested savepoints to roll back partial writes before retrying a
+uniqueness conflict, preserving the outer transaction.
 
 Index: src/Simplex/Messaging/Agent/Store/SQLite/Common.hs
 --- src/Simplex/Messaging/Agent/Store/SQLite/Common.hs.orig
 +++ src/Simplex/Messaging/Agent/Store/SQLite/Common.hs
-@@ -1,6 +1,7 @@
- {-# LANGUAGE DuplicateRecordFields #-}
- {-# LANGUAGE LambdaCase #-}
- {-# LANGUAGE NamedFieldPuns #-}
-+{-# LANGUAGE OverloadedStrings #-}
- {-# LANGUAGE ScopedTypeVariables #-}
-
- module Simplex.Messaging.Agent.Store.SQLite.Common
-@@ -73,17 +74,22 @@ data SQLiteFuncPtrs
+@@ -73,17 +73,22 @@
    | SQLiteAggrPtrs {stepPtr :: FunPtr SQLiteFunc, finalPtr :: FunPtr SQLiteFuncFinal}
 
  withConnectionPriority :: DBStore -> Bool -> (DB.Connection -> IO a) -> IO a
@@ -26,7 +19,7 @@ Index: src/Simplex/Messaging/Agent/Store/SQLite/Common.hs
 +    -- Check under the same lock used by close/reopen. Never pass the closed
 +    -- C handle back to SQLite, including when close won a concurrent race.
 +    useConnection db = ifM (readTVarIO dbClosed)
-+      (E.throwIO $ SQL.SQLError SQL.ErrorMisuse "SQLite store is closed" "withConnection")
++      (E.throwIO $ userError "withTransaction: database closed")
 +      (action db)
      -- To debug FK errors, set foreign_keys = OFF in Simplex.Messaging.Agent.Store.SQLite and use action' instead of action
      -- action' conn = do
@@ -39,7 +32,7 @@ Index: src/Simplex/Messaging/Agent/Store/SQLite/Common.hs
      signal = atomically $ modifyTVar' dbSem (+ 1)
      release = atomically $ modifyTVar' dbSem $ \sem -> if sem > 0 then sem - 1 else 0
      wait = unlessM free $ atomically $ unlessM ((0 ==) <$> readTVar dbSem) retry
-@@ -117,10 +123,10 @@ withTransactionIsolation st _ = withTran
+@@ -117,10 +122,10 @@
  isTransactionConflict :: E.SomeException -> Bool
  isTransactionConflict _ = False
 

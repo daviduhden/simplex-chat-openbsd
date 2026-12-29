@@ -7,8 +7,8 @@ Own both new-pairing clients, observe either application peer's failure
 without first waiting for the listener, and bound exchange and
 cancellation. The old five-second timeout did not cover the preceding
 listener wait; a failed peer could leave that wait blocked until the
-300-second watchdog. Use loopback for this local pairing too, retaining
-TLS and encrypted packets.
+300-second watchdog. Use loopback for all local pairing tests too,
+retaining TLS and encrypted packets.
 
 Index: tests/RemoteControl.hs
 --- tests/RemoteControl.hs.orig
@@ -23,7 +23,7 @@ Index: tests/RemoteControl.hs
  import Control.Monad (void)
  import Control.Monad.Trans.Except (runExceptT)
  import Crypto.Random (ChaChaDRG)
-@@ -24,6 +25,7 @@ import Simplex.Messaging.Encoding.String
+@@ -24,6 +25,7 @@
  import Simplex.Messaging.Transport (TSbChainKeys (..))
  import Simplex.Messaging.Transport.Client (TransportHost)
  import qualified Simplex.RemoteControl.Client as HC (RCHostClient (action))
@@ -31,7 +31,7 @@ Index: tests/RemoteControl.hs
  import qualified Simplex.RemoteControl.Client as RC
  import Simplex.RemoteControl.Discovery (mkLastLocalHost, preferAddress)
  import Simplex.RemoteControl.Invitation
-@@ -140,65 +142,61 @@ testNewPairing :: IO ()
+@@ -140,65 +142,61 @@
  testNewPairing = do
    drg <- C.newRandom
    hp <- RC.newRCHostPairing drg
@@ -149,14 +149,25 @@ Index: tests/RemoteControl.hs
 
  testExistingPairing :: IO ()
  testExistingPairing = do
-@@ -296,7 +294,10 @@ testAnnouncementTimestamp = do
+@@ -243,7 +241,9 @@
+     Nothing -> fail "timeout"
+     Just (hp', cp') -> do
+       (_, caKey) <- atomically $ C.generateSignatureKeyPair C.SEd25519 drg
+-      (_found, signedInv, hc, r) <- runRight $ RC.connectRCHost drg hp' (J.String "app") False Nothing Nothing
++      -- Local peers must stay on loopback in the isolated routing domain.
++      let preferred = Just (RCCtrlAddress "127.0.0.1" "")
++      (_found, signedInv, hc, r) <- runRight $ RC.connectRCHost drg hp' (J.String "app") False preferred Nothing
+       inv' <- maybe (fail "bad invite") pure $ verifySignedInvitation signedInv
+       (_, r') <- runRight $ RC.connectRCCtrl drg inv' (Just (cp' :: RCCtrlPairing) {caKey}) (J.String "app")
+       _ <- atomically $ takeTMVar r'
+@@ -296,7 +296,10 @@
 
  runCtrl :: TVar ChaChaDRG -> Bool -> RCHostPairing -> MVar RCSignedInvitation -> IO (Async RCHostPairing)
  runCtrl drg multicast hp invVar = async . runRight $ do
 -  (_found, inv, hc, r) <- RC.connectRCHost drg hp (J.String "app") multicast Nothing Nothing
-+  -- Both peers are local. Exercise real multicast on loopback without
-+  -- depending on the builder's LAN firewall or multicast routing policy.
-+  let preferred = if multicast then Just (RCCtrlAddress "127.0.0.1" "") else Nothing
++  -- Both peers are local. Prefer loopback so invitation addresses are
++  -- reachable in the isolated routing domain regardless of other interfaces.
++  let preferred = Just (RCCtrlAddress "127.0.0.1" "")
 +  (_found, inv, hc, r) <- RC.connectRCHost drg hp (J.String "app") multicast preferred Nothing
    putMVar invVar inv
    Right (_sessId, _tls, r') <- atomically $ takeTMVar r

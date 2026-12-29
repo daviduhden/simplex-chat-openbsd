@@ -20,6 +20,22 @@ chat | mq)
     ;;
 *) exit 2 ;;
 esac
+# Raise the builder class above the base 512 open-file limit; the MQ
+# proxy stress test and Chat PostgreSQL fixture open more sockets.
+# Leave the fragment as text so tc=default resolves from /etc/login.conf.
+install -d /etc/login.conf.d
+cat > /etc/login.conf.d/pbuild <<'EOF'
+pbuild:\
+    :datasize-max=infinity:\
+    :datasize-cur=16G:\
+    :maxproc-max=1024:\
+    :maxproc-cur=1024:\
+    :openfiles-max=4096:\
+    :openfiles-cur=4096:\
+    :stacksize-cur=8M:\
+    :priority=5:\
+    :tc=default:
+EOF
 /bin/ksh scripts/toolchain-vm.ksh validate "$channel" "$arch"
 pkg_add "$@" dos2unix curl gtar--
 home=/home/simplexbuild
@@ -41,7 +57,7 @@ if [ "$backend" = postgresql ]; then
     install -d -m 700 -o _postgresql /var/test-db
     max_connections=500
     if [ "$suite" = chat ]; then max_connections=3000; fi
-    install -d /etc/login.conf.d
+    # Keep the fragment uncompiled so tc=daemon resolves from /etc/login.conf.
     cat > /etc/login.conf.d/postgresql <<'EOF'
 postgresql:\
     :datasize=8192M:\
@@ -51,13 +67,16 @@ postgresql:\
     :openfiles-max=4096:\
     :tc=daemon:
 EOF
-    cap_mkdb /etc/login.conf
     usermod -L postgresql _postgresql
     sysctl kern.seminfo.semmni=512 kern.seminfo.semmns=8192 >/dev/null
     sysctl kern.maxproc=4096 kern.maxthread=8192 kern.maxfiles=32768 >/dev/null
+    pg_openfiles=$(route -T99 exec su -s /bin/ksh _postgresql -c 'ulimit -n')
+    [ "$pg_openfiles" = 4096 ] || {
+        printf 'PostgreSQL openfiles limit is %s, expected 4096\n' "$pg_openfiles" >&2
+        exit 1
+    }
     if ! route -T99 exec su -s /bin/ksh _postgresql -c "
         cd /var/test-db && initdb -D data -U postgres -E UTF8 --auth-host=trust --auth-local=reject &&
-        printf '\nmax_connections = %s\n' $max_connections >> data/postgresql.conf &&
         pg_ctl -D data -l postgres.log -o '-h 127.0.0.1 -k /var/test-db -c max_connections=$max_connections -c fsync=off -c synchronous_commit=off' -w start"; then
         printf '%s\n' 'PostgreSQL test cluster failed to start; log tail:' >&2
         tail -200 /var/test-db/postgres.log >&2 || true
@@ -72,6 +91,7 @@ route -T99 exec su -s /bin/ksh simplexbuild -c '
     cd /home/simplexbuild/tree/main
     export CI=true PGHOST=127.0.0.1 LC_ALL=en_US.UTF-8 TZ=UTC
     test "$(id -R)" = 99
+    [ "$(ulimit -n)" = 4096 ] || { echo "builder openfiles is $(ulimit -n), expected 4096" >&2; exit 1; }
     mkdir -p tests/tmp
     set -- /home/simplexbuild/suite --no-color --fail-on=empty --jobs=1
     if [ -f simplex-chat.cabal ]; then set -- "$@" --skip="Names page against the store service"; fi

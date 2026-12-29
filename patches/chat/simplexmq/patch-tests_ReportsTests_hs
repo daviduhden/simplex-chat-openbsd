@@ -1,0 +1,18 @@
+Bound the unreachable webhook attempt in the receiver-down retry test.
+A socket that is bound but not yet listening can leave the first HTTP
+connect waiting until the webhook timeout; keep that timeout short enough
+that the retry worker still reaches the listener well within nextCall's
+five-second bound.
+
+Index: tests/ReportsTests.hs
+--- tests/ReportsTests.hs.orig
++++ tests/ReportsTests.hs
+@@ -934,7 +934,7 @@
+   (app, calls) <- webhookReceiver []
+   withReceiverSocket 0 $ \s -> do
+     port <- socketPort s
+-    wh <- newReportWebhook (testWebhookConfig $ fromIntegral port) {webhookAuth = Nothing}
++    wh <- newReportWebhook (testWebhookConfig $ fromIntegral port) {webhookAuth = Nothing, webhookTimeout = 1000000}
+     withAsync (runReportWebhook wh st) $ \_ -> do
+       threadDelay 300000
+       unsentReport st `shouldReturn` Just reportId

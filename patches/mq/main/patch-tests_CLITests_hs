@@ -2,6 +2,8 @@ Check production defaults before using unprivileged test ports.
 Start SMP and XFTP in separate processes so pledge and unveil
 cannot confine the test runner. Use fixture HTTPS credentials and
 wait for local listeners before checking output or HTTP behavior.
+Place XFTP test storage outside its configuration and log paths so the
+sandbox overlap rejection is exercised without a test-only exception.
 
 Index: tests/CLITests.hs
 --- tests/CLITests.hs.orig
@@ -289,7 +291,7 @@ Index: tests/CLITests.hs
 
  smpCloudScriptsDisableWeb :: HasCallStack => IO ()
  smpCloudScriptsDisableWeb = do
-@@ -425,14 +483,16 @@
+@@ -425,29 +483,35 @@
    lookupValue "TRANSPORT" "port" ini `shouldBe` Right "443"
    lookupValue "TRANSPORT" "websockets" ini `shouldBe` Right "off"
    doesFileExist (ntfCfgPath <> "/ca.key") `shouldReturn` True
@@ -308,7 +310,14 @@ Index: tests/CLITests.hs
  #endif
 
  xftpServerTest :: HasTestEnv => Bool -> IO ()
-@@ -444,10 +504,12 @@
+ xftpServerTest storeLog = do
+-  capture_ (withArgs (["init", "-p", testDir, "-q", "10gb"] <> ["--disable-store-log" | not storeLog]) $ xftpServerCLI fileCfgPath fileLogPath)
++  -- Keep file storage separate from configuration and log paths so the
++  -- server sandbox rejects no writable/read-only path overlap.
++  capture_ (withArgs (["init", "-p", testDir <> "/files", "-q", "10gb"] <> ["--disable-store-log" | not storeLog]) $ xftpServerCLI fileCfgPath fileLogPath)
+     >>= (`shouldSatisfy` (("Server initialized, you can modify configuration in " <> fileCfgPath <> "/file-server.ini") `isPrefixOf`))
+   Right ini <- readIniFile $ fileCfgPath <> "/file-server.ini"
+   lookupValue "STORE_LOG" "enable" ini `shouldBe` Right (if storeLog then "on" else "off")
    lookupValue "STORE_LOG" "log_stats" ini `shouldBe` Right "off"
    lookupValue "TRANSPORT" "port" ini `shouldBe` Right "443"
    doesFileExist (fileCfgPath <> "/ca.key") `shouldReturn` True

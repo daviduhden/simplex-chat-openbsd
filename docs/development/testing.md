@@ -148,9 +148,17 @@ reproducibility.
   connection limits of 3,000 and 500 respectively. The manual release
   harness configures the disposable OpenBSD cluster with those limits,
   disables `fsync`, assigns `_postgresql` to the raised `postgresql`
-  login class and raises SysV semaphore, process, thread and file limits.
-  It prints the PostgreSQL log tail when a suite fails. Record the actual
-  server versions, resource limits and job count for the guest.
+  login class (`maxproc` 4096, `openfiles` 4096) and raises SysV
+  semaphore, process, thread and file limits. It also installs a text
+  `/etc/login.conf.d/pbuild` fragment that raises the builder's
+  `openfiles` limit from 512 to 4096 for the MQ proxy stress test and
+  concurrent Chat/PostgreSQL sockets, and checks the active `ulimit -n`
+  before running the suite. The fragments are not passed to `cap_mkdb`
+  individually because their `tc=` references resolve through
+  `/etc/login.conf`. PostgreSQL schema verification closes its
+  connection pool instead of leaking backends. The harness prints the
+  PostgreSQL log tail when a suite fails. Record the actual server
+  versions, resource limits and job count for the guest.
 
 ## Native entry points
 

@@ -2028,10 +2028,31 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         'test-upstream assigns the PostgreSQL login class to its service user' );
     like( $source, qr/kern\.maxfiles=32768/,
         'test-upstream raises the file limit for PostgreSQL connections' );
+    like( $source, qr/:openfiles-cur=4096:/,
+        'test-upstream raises open files for builders and PostgreSQL' );
+    like( $source, qr{cat > /etc/login\.conf\.d/pbuild},
+        'test-upstream writes the pbuild login-class fragment' );
+    unlike( $source, qr/cap_mkdb \/etc\/login\.conf\.d\//,
+        'test-upstream leaves login-class fragments uncompiled for tc resolution' );
+    like( $source, qr/ulimit -n.*4096/,
+        'test-upstream verifies the active open-file limit' );
     like( $source, qr/PostgreSQL test cluster log tail/,
         'test-upstream prints the PostgreSQL log on failure' );
     like( $source, qr/PostgreSQL test cluster failed to start/,
         'test-upstream prints the PostgreSQL log on startup failure' );
+    for my $patch (
+        'patches/mq/main/patch-tests_RSLVTests_hs',
+        'patches/chat/simplexmq/patch-tests_RSLVTests_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/withResolverServerDelayed 10000/,
+            "$patch widens the resolver concurrency timing window" );
+        like( $text, qr/resolverTimeoutMs = 5000/,
+            "$patch keeps resolver lookups in flight during the cap check" );
+    }
     for my $patch (
         'patches/mq/main/patch-tests_XFTPAgent_hs',
         'patches/chat/simplexmq/patch-tests_XFTPAgent_hs'
@@ -2073,6 +2094,76 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
             unlike( $text, qr/transaction_timeout/,
                 "$patch keeps Chat PostgreSQL transaction_timeout headers" );
         }
+        like( $text, qr/bracket \(pure st\) closeDBStore/,
+            "$patch closes the PostgreSQL verification store" );
+    }
+    for my $patch (
+        'patches/mq/main/patch-src_Simplex_Messaging_Agent_Store_SQLite_Common_hs',
+        'patches/chat/simplexmq/patch-src_Simplex_Messaging_Agent_Store_SQLite_Common_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/userError "withTransaction: database closed"/,
+            "$patch preserves the closed-store error contract" );
+    }
+    for my $patch (
+        'patches/mq/main/patch-tests_XFTPServerTests_hs',
+        'patches/chat/simplexmq/patch-tests_XFTPServerTests_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/unless \(written > 0\)/,
+            "$patch waits for the first flushed upload bytes" );
+    }
+    for my $patch (
+        'patches/mq/main/patch-tests_CLITests_hs',
+        'patches/chat/simplexmq/patch-tests_CLITests_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/testDir <> "\/files"/,
+            "$patch isolates XFTP test storage from configuration paths" );
+    }
+    for my $patch (
+        'patches/mq/main/patch-tests_RemoteControl_hs',
+        'patches/chat/simplexmq/patch-tests_RemoteControl_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/let preferred = Just \(RCCtrlAddress "127\.0\.0\.1" ""\)/,
+            "$patch prefers loopback for local XRCP tests" );
+        like( $text, qr/connectRCHost drg hp' \(J\.String "app"\) False preferred Nothing/,
+            "$patch keeps the host-certificate test on loopback" );
+    }
+    for my $patch (
+        'patches/mq/main/patch-tests_ReportsTests_hs',
+        'patches/chat/simplexmq/patch-tests_ReportsTests_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/webhookTimeout = 1000000/,
+            "$patch bounds the receiver-down webhook timeout" );
+    }
+    for my $patch (
+        'patches/mq/main/patch-tests_AgentTests_FunctionalAPITests_hs',
+        'patches/chat/simplexmq/patch-tests_AgentTests_FunctionalAPITests_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/Postgres\.closeDBStore st/,
+            "$patch closes temporary PostgreSQL admin stores" );
     }
 }
 

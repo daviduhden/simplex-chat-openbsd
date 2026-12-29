@@ -1,12 +1,33 @@
 Use OpenBSD sed -i without a separate empty backup suffix.
 OpenBSD parses that empty argument as the editing script.
 Normalize PostgreSQL 18 generated NOT NULL constraint names for schema
-comparisons.
+comparisons. Close the verification store so repeated schema checks do
+not retain PostgreSQL connection-pool backends.
 
 Index: tests/PostgresSchemaDump.hs
 --- tests/PostgresSchemaDump.hs.orig
 +++ tests/PostgresSchemaDump.hs
-@@ -67,8 +67,8 @@ postgresSchemaDumpTest migrations skipCo
+@@ -6,6 +6,7 @@
+
+ import Control.Concurrent (threadDelay)
+ import Control.DeepSeq
++import Control.Exception (bracket)
+ import Control.Monad (unless, void)
+ import qualified Data.ByteString.Char8 as B
+ import Data.List (dropWhileEnd)
+@@ -32,8 +33,9 @@
+     testVerifySchemaDump = do
+       savedSchema <- ifM (doesFileExist srcSchemaPath) (readFile srcSchemaPath) (pure "")
+       savedSchema `deepseq` pure ()
+-      void $ createDBStore testDBOpts migrations (MigrationConfig MCConsole Nothing)
+-      getSchema srcSchemaPath `shouldReturn` savedSchema
++      Right st <- createDBStore testDBOpts migrations (MigrationConfig MCConsole Nothing)
++      bracket (pure st) closeDBStore $ \_ ->
++        getSchema srcSchemaPath `shouldReturn` savedSchema
+
+     testSchemaMigrations = do
+       let noDownMigrations = dropWhileEnd (\Migration {down} -> isJust down) migrations
+@@ -67,8 +69,8 @@
                <> schemaPath
        void $ readCreateProcess (shell cmd) ""
        threadDelay 20000
