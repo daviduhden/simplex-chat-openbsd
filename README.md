@@ -37,11 +37,11 @@ the OpenBSD base system and official dependency packages.
 
 ## Supported platforms
 
-The published evidence below belongs to the
+The historical evidence below belongs to the
 [first release](https://github.com/daviduhden/simplex-chat-openbsd/releases/tag/2026-12-27)
 and its [native checks](docs/development/release-evidence.md). It does
-not certify later code, later OpenBSD-current snapshots or the current
-unreleased snapshot.
+not certify later code, later OpenBSD-current snapshots or newer rolling
+snapshots.
 
 | OpenBSD | Architecture | Storage | Build verified | Functional tests | Published binaries |
 | --- | --- | --- | --- | --- | --- |
@@ -57,11 +57,12 @@ unreleased snapshot.
 OpenBSD-current is a moving snapshot. Compare the running kernel and
 shared libraries with the release's `.BUILDINFO` and linkage reports
 before installing or upgrading; a newer snapshot can change the ABI.
-`main` currently contains an unreleased snapshot for the next rolling
-release. Its package version is `20261228`, with SimpleX Chat `7.2.0.1`
-and SimpleXMQ `7.2.2.0`; it has not yet completed native validation or
-been published. See [compatibility](docs/development/compatibility.md)
-and [supported platforms](docs/reference/supported-platforms.md).
+`main` carries the current frozen rolling snapshot. Its package version is
+`20261229`, with SimpleX Chat `7.2.0.1` and SimpleXMQ `7.2.2.0`.
+Downloadable signed packages, native validation summaries and current
+platform status are published in [Releases](https://github.com/daviduhden/simplex-chat-openbsd/releases/latest).
+See [compatibility](docs/development/compatibility.md) and
+[supported platforms](docs/reference/supported-platforms.md).
 
 ## Available packages
 
@@ -153,7 +154,7 @@ initialize [SMP](docs/administration/smp-server.md#first-start) or
 [XFTP](docs/administration/xftp-server.md#first-start), review the
 generated configuration and back up existing data before enabling a
 service. The `--accept-reports` option below belongs to the current
-unreleased snapshot; omit it for the historical `2026-12-27` package and
+frozen snapshot; omit it for the historical `2026-12-27` package and
 follow that package's shipped manual. For example, initialize SMP:
 
 ```ksh

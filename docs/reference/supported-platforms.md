@@ -8,13 +8,14 @@ verification procedures are in the
 [installation guide](../getting-started/installation.md) and
 [requirements](../getting-started/requirements.md).
 
-## Latest published release: 2026-12-27
+## Historical unsigned release: 2026-12-27
 
-The published evidence below belongs to the
+The evidence below belongs to the
 [first release](https://github.com/daviduhden/simplex-chat-openbsd/releases/tag/2026-12-27)
 and its [native checks](../development/release-evidence.md). It does not
-certify later code, later OpenBSD-current snapshots or the current
-unreleased snapshot.
+certify later code, later OpenBSD-current snapshots or newer rolling
+snapshots. For the latest signed release and its platform matrix, see
+[Releases](https://github.com/daviduhden/simplex-chat-openbsd/releases/latest).
 
 | OpenBSD | Architecture | Storage | Build verified | Functional tests | Published binaries |
 | --- | --- | --- | --- | --- | --- |
@@ -34,24 +35,16 @@ procedure only for those files. There are no arm64 binaries, signed
 installation results or complete upstream suite reports for this
 release.
 
-## Current main snapshot: unreleased and pending
+## Current frozen snapshot
 
-Current `main` contains an unreleased snapshot for package version
-`20261228` with SimpleX Chat `7.2.0.1`, SimpleXMQ `7.2.2.0`,
-`haskell-openbsd` `3.0.0`, GHC `9.14.2` and cabal-install `3.16.1.0`.
-It has not completed native validation and has no published packages or
-release tag.
-
-| OpenBSD | Architecture | Storage | Current main build status | Functional tests | Published binaries |
-| --- | --- | --- | --- | --- | --- |
-| 8.0-stable | amd64 | SQLite/SQLCipher | Pending native validation | Pending native validation | None |
-| 8.0-stable | amd64 | PostgreSQL | Pending native validation | Pending native validation | None |
-| current | amd64 | SQLite/SQLCipher | Pending native validation | Pending native validation | None |
-| current | amd64 | PostgreSQL | Pending native validation | Pending native validation | None |
-| 8.0-stable | arm64 | SQLite/SQLCipher | Unverified | Unverified | None |
-| 8.0-stable | arm64 | PostgreSQL | Unverified | Unverified | None |
-| current | arm64 | SQLite/SQLCipher | Unverified | Unverified | None |
-| current | arm64 | PostgreSQL | Unverified | Unverified | None |
+Current `main` freezes package version `20261229` with SimpleX Chat
+`7.2.0.1`, SimpleXMQ `7.2.2.0`, `haskell-openbsd` `3.0.0`, GHC `9.14.2`
+and cabal-install `3.16.1.0`. Downloadable signed packages, native
+validation summaries and the platform matrix for this snapshot are
+recorded in the dated release notes and validation JSON at
+[Releases](https://github.com/daviduhden/simplex-chat-openbsd/releases/latest)
+once native validation completes. Static checks alone do not certify a
+build or platform.
 
 Hosted `architectures=both` runs apply QEMU arm64 emulation only as a
 diagnostic after the complete amd64 gate. Emulated reports are not

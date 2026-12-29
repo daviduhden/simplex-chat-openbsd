@@ -83,7 +83,7 @@ setup, [configuration](configuration.md) for INI keys and
 ## Reports, admin access and webhooks
 
 The report opt-in, admin page and webhook settings belong to the current
-unreleased snapshot; the 2026-12-27 package predates them. Check the shipped
+frozen snapshot; the 2026-12-27 package predates them. Check the shipped
 manual for the exact installed version.
 
 | Symptom | Checks |

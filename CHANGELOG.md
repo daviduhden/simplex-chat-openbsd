@@ -3,7 +3,7 @@
 Dates identify OpenBSD packages. See [all releases](https://github.com/daviduhden/simplex-chat-openbsd/releases)
 for download links, checksums and the exact build environments.
 
-## Unreleased
+## Current rolling snapshot
 
 - The manual release workflow requires signed packages and full amd64
   validation on stable and current for publication. Optional hosted
@@ -23,8 +23,9 @@ for download links, checksums and the exact build environments.
   development and reference guides. Maintainer procedures remain
   separate from user documentation.
 
-These changes still require native validation. The first release's
-files and trust requirements remain unchanged.
+Native validation status is recorded in each dated release's validation
+reports. The historical first release's files and trust requirements remain
+unchanged.
 
 ## 2026-12-27
 

@@ -128,7 +128,7 @@ journal directory also conflicts with database storage. `--compact-log` on
 `start` compacts the queue store log when `db_store_log` is on and errors
 otherwise.
 
-**Current unreleased snapshot:** the queue store migrations include
+**Current frozen snapshot:** the queue store migrations include
 `20261220_queue_reports` and `20261225_operator_reports` (latest). The latter
 changes report tables and converts existing report rows; downgrade
 reconstructs legacy report rows with new identifiers. New store-log report
@@ -232,7 +232,7 @@ Test recovery using a known file before admitting new uploads, and keep
 - Separate server state from backup destinations. Store logs, database dumps
   and SQLCipher keys have different confidentiality and retention needs.
 - Check the exact deployed version. The source tree and current package names
-  may describe an unreleased snapshot whose migrations and report features are
+  may describe a current snapshot whose migrations and report features were
   not present in the 2026-12-27 package.
 
 ## Related guides

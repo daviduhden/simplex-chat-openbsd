@@ -203,5 +203,5 @@ attachments) together with the old package if a migration format changed. See
 [upgrading](../getting-started/upgrading.md) and
 [troubleshooting](troubleshooting.md). Consult the
 [upstream CLI guide](https://github.com/simplex-chat/simplex-chat/blob/3fd286b2a678121af3bea70f883f9d1da6317560/docs/CLI.md)
-for additional examples; that link tracks the current unreleased upstream
+for additional examples; that link tracks the current upstream master
 snapshot. The historical `2026-12-27` package shipped an older manual and CLI.

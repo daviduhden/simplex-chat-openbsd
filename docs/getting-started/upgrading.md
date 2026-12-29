@@ -68,7 +68,7 @@ always apply forward at startup and `--confirm-migrations down` does not
 enable a queue-schema downgrade.
 
 Examples of forward-only changes include SMP PostgreSQL migration
-`20261225_operator_reports` in the current unreleased snapshot and newer SMP
+`20261225_operator_reports` in the current frozen snapshot and newer SMP
 store-log report record types. Older binaries cannot read the new report
 records, and downgrade reconstructs legacy report rows with new identifiers.
 Some migrations are not reversible at all. Back up before any upgrade and do

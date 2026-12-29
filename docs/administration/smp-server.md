@@ -25,7 +25,7 @@ doas -u _simplexsmp /bin/ksh -c \
     'umask 077; exec /usr/local/bin/smp-server init --yes --accept-reports off --disable-web -n smp.example.org'
 ```
 
-`--accept-reports` is present in the current unreleased snapshot. Omit it
+`--accept-reports` is present in the current frozen snapshot. Omit it
 when initializing the 2026-12-27 package and follow that package's shipped
 manual.
 
@@ -86,7 +86,7 @@ database changes to `smp-server-store.log`, but startup then requires both the
 schema and that log file to exist; a leftover log conflicts with database
 storage when the setting is off.
 
-**Current unreleased snapshot:** migration `20261225_operator_reports` changes
+**Current frozen snapshot:** migration `20261225_operator_reports` changes
 the report and reported-queue tables and converts existing report rows;
 downgrade reconstructs legacy rows with new identifiers. Store logs gain new
 report record types while older records remain readable; older binaries cannot
@@ -198,7 +198,7 @@ reachable. The resolver and webhook clients use the trust store described in
 
 ## Link reports and webhooks
 
-The following report controls are present in the current unreleased snapshot.
+The following report controls are present in the current frozen snapshot.
 The 2026-12-27 package predates them; consult its shipped manual and
 configuration before relying on these keys.
 

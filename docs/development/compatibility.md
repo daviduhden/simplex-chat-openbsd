@@ -1,8 +1,8 @@
 # Compatibility and validation scope
 
 This page explains what the platform, architecture and storage matrix
-means and distinguishes the published `2026-12-27` release from the
-current unreleased `main` snapshot. See the
+means and distinguishes the historical unsigned `2026-12-27` release
+from the current frozen `main` snapshot and later dated releases. See the
 [supported platforms table](../reference/supported-platforms.md) for the
 compact matrix and the
 [installation guide](../getting-started/installation.md) for package
@@ -24,10 +24,10 @@ Current `main` code, later OpenBSD-current snapshots and expanded suites
 are not certified by that run. Current-commit-required validation is
 explained in the [testing guide](testing.md).
 
-## Published release: 2026-12-27
+## Historical unsigned release: 2026-12-27
 
-The first release published four **unsigned amd64** packages. It is the
-only published binary evidence in this repository at present.
+The first release published four **unsigned amd64** packages before the
+current signed publication path and expanded validation gates.
 
 | OpenBSD | Architecture | Storage | Built | Functional checks | Published binaries |
 | --- | --- | --- | --- | --- | --- |
@@ -49,10 +49,10 @@ signing, complete upstream suites or arm64 results. See
 limits. The historical unsigned verification procedure applies only to
 those four files; a new release requires the signed workflow.
 
-## Current main snapshot: unreleased
+## Current frozen snapshot
 
-`main` currently carries an unreleased snapshot for package version
-`20261228`: SimpleX Chat `7.2.0.1` at
+`main` carries the current frozen snapshot for package version
+`20261229`: SimpleX Chat `7.2.0.1` at
 `3fd286b2a678121af3bea70f883f9d1da6317560`, SimpleXMQ `7.2.2.0` at
 `ad705f55510defbded8849c1293cf018285458fb`, `haskell-openbsd` `3.0.0`
 at `d081b2444b95a6536bc894b39dd61083e94bf340`, GHC `9.14.2` and
@@ -60,13 +60,14 @@ cabal-install `3.16.1.0`. The manifests pin Hackage index state
 `2026-11-28T00:00:00Z`. It includes report opt-in, webhook trust-store
 unveiling and migration `20261225_operator_reports` changes.
 
-This snapshot has not completed native validation and has no published
-binaries, signed packages or release tag. Until complete reports exist
-for the exact commit, its amd64 targets are pending and arm64 targets
-are unverified. Do not treat static checks, patch replay, a previous
-release or diagnostic runs as validation of current `main`. See the
-[source manifest guide](../building/source-manifests.md) and
-[upstream update guide](upstream-updates.md).
+Published status, downloadable packages and native validation summaries for
+this snapshot are recorded in the dated release notes and validation JSON
+at [Releases](https://github.com/daviduhden/simplex-chat-openbsd/releases/latest).
+Until complete matching reports exist for the exact commit, do not treat
+static checks, patch replay, a previous release or diagnostic runs as
+validation of current `main`; arm64 remains unverified without
+non-emulated native evidence. See the [source manifest guide](../building/source-manifests.md)
+and [upstream update guide](upstream-updates.md).
 
 ## OpenBSD-current ABI caveat
 

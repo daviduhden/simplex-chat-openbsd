@@ -55,7 +55,7 @@ processes never unveil `ca.key` or the configuration directory itself.
 
 SMP initialization uses configuration and state directories and clears
 their contents when the INI file is absent. Non-interactive initialization
-in the current unreleased snapshot requires `--accept-reports on` or
+in the current frozen snapshot requires `--accept-reports on` or
 `--accept-reports off`; the historical `2026-12-27` package predates this
 requirement and its shipped manual applies. It generates a queue creation
 password unless `--no-password` or `--password` is given and writes transport

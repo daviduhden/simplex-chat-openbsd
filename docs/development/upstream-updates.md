@@ -125,11 +125,11 @@ Update each component independently and preserve every other frozen pin:
   date tag. Fix compatibility, patch or test failures forward in a new
   reviewed snapshot or revision.
 
-For the current unreleased snapshot, manifests identify SimpleX Chat
+For the current frozen snapshot, manifests identify SimpleX Chat
 `7.2.0.1` at `3fd286b2a678121af3bea70f883f9d1da6317560`, SimpleXMQ
 `7.2.2.0` at `ad705f55510defbded8849c1293cf018285458fb`,
 `haskell-openbsd` `3.0.0` at
-`d081b2444b95a6536bc894b39dd61083e94bf340`, package `20261228`,
+`d081b2444b95a6536bc894b39dd61083e94bf340`, package `20261229`,
 Hackage index state `2026-11-28T00:00:00Z`, GHC `9.14.2` and
 cabal-install `3.16.1.0`. Record current snapshot facts and any reviewed
 pairing override in the

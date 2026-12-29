@@ -21,7 +21,7 @@ constraints, index states, dependencies and security changes.
 
 | Input | Pin and authority | Notes |
 | --- | --- | --- |
-| SimpleX Chat 7.2.0.1 | Commit `3fd286b2a678121af3bea70f883f9d1da6317560`, archive SHA-256 `b8c0daeee20dabfaba1c632d8f83af5d6255e3627f18306dfbc05a9b843a8716` in `sources/chat.tsv` | Current unreleased snapshot; upstream Cabal version is reported by `simplex-chat --version`. |
+| SimpleX Chat 7.2.0.1 | Commit `3fd286b2a678121af3bea70f883f9d1da6317560`, archive SHA-256 `b8c0daeee20dabfaba1c632d8f83af5d6255e3627f18306dfbc05a9b843a8716` in `sources/chat.tsv` | Current frozen snapshot; upstream Cabal version is reported by `simplex-chat --version`. |
 | SimpleXMQ 7.2.2.0 | Commit `ad705f55510defbded8849c1293cf018285458fb`, archive SHA-256 `b886d4321dc342be394f9b2d3f6cdfcf890841caeb8271718815c69ab1783cc9` in `sources/mq.tsv` and as the vendored `main` in `sources/chat.tsv` | Deliberately paired with Chat even though its upstream project names an older tag. |
 | `haskell-openbsd` 3.0.0 | Commit `d081b2444b95a6536bc894b39dd61083e94bf340`, archive SHA-256 `853ca94211f9b16c01ebebbcffc5d0415ef6440782a215fbc3ffd99190a34cfb` in both profiles | Reviewed separately; `+openbsd80` enabled. |
 | Private toolchain | GHC 9.14.2 and cabal-install 3.16.1.0 from pinned inputs in `sources/ghc.tsv` and `sources/cabal-install.tsv` | Built per channel and architecture; bootstrap GHC 9.10.3 from OpenBSD packages. |

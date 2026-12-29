@@ -59,7 +59,7 @@ doas -u _simplexsmp /bin/ksh -c \
     'umask 077; exec /usr/local/bin/smp-server init --yes --accept-reports off --disable-web -n smp.example.org'
 ```
 
-The `--accept-reports` option belongs to the current unreleased snapshot;
+The `--accept-reports` option belongs to the current frozen snapshot;
 omit it when initializing the 2026-12-27 package and follow that package's
 shipped manual. Initialization prints the server address and a random queue
 creation password. Protect the terminal, logs and forwarding destinations.

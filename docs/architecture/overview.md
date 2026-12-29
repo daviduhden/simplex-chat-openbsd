@@ -36,7 +36,7 @@ flowchart LR
 | Question | Authoritative input |
 | --- | --- |
 | Which upstream code? | Full commits and archive SHA-256 digests in `sources/chat.tsv` and `sources/mq.tsv`, plus the pinned `haskell-openbsd` component commit and digest. Each refresh resolves both official `master` branches once; the OpenBSD binding pin is reviewed separately. |
-| Which version does each program report? | The upstream Cabal version. The current unreleased snapshot records SimpleX Chat 7.2.0.1 and SimpleXMQ 7.2.2.0; the 2026-12-27 release predates it. See the [upstream update guide](../development/upstream-updates.md). |
+| Which version does each program report? | The upstream Cabal version. The current frozen snapshot records SimpleX Chat 7.2.0.1 and SimpleXMQ 7.2.2.0; the historical 2026-12-27 release predates it. See the [upstream update guide](../development/upstream-updates.md). |
 | Which OpenBSD distribution? | An annotated UTC date tag on the tested `main` commit. The first tag `YYYY-MM-DD` maps to `YYYYMMDD`; revision `.1` maps to `p1`. |
 | Which inputs can change between builds? | The OpenBSD kernel, system packages and available build infrastructure. Compare `BUILDINFO`, library reports, plans and test kernels, especially on current. |
 

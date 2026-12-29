@@ -110,7 +110,7 @@ Major options:
 the INI file is absent, generates a queue creation password unless disabled,
 writes the configuration and TLS credentials, and lists generated transport
 ports `5223` and `443`; remove `443` before an unprivileged start.
-`--accept-reports` belongs to the current unreleased snapshot; the historical
+`--accept-reports` belongs to the current frozen snapshot; the historical
 `2026-12-27` package predates it and its shipped manual omits the option. It
 defaults to `ED25519` because OpenBSD LibreSSL does not implement
 `ED448`. Keep `ca.key` offline. The installed configuration is
@@ -129,7 +129,7 @@ doas -u _simplexsmp /bin/ksh -c \
 Before starting SMP, replace `port = 5223,443` with `port = 5223` under
 `[TRANSPORT]` in `/etc/simplex/smp-server/smp-server.ini`, review the other
 settings and move `ca.key` offline. The `--accept-reports` option belongs to
-the current unreleased snapshot; omit it for the historical `2026-12-27`
+the current frozen snapshot; omit it for the historical `2026-12-27`
 package. Then enable and start the service:
 
 ```ksh

@@ -169,7 +169,7 @@ to `[WEB] report_webhook`.
 
 ### `[WEB]`
 
-The following report controls describe the current unreleased snapshot. The
+The following report controls describe the current frozen snapshot. The
 2026-12-27 package predates report opt-in, admin pages and webhooks.
 
 | Key | Default | Constraints and meaning |
