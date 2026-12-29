@@ -121,7 +121,7 @@ for my $manifest (@manifests) {
         if ( $target =~ /\.cabal\z/ ) {
             die "Invalid Cabal revision URL: $url\n"
               unless $url =~
-m{\Ahttps://hackage-content\.haskell\.org/package/[A-Za-z0-9.-]+/revision/[0-9]+\.cabal\z};
+m{\Ahttps://hackage-content\.haskell\.org/package/[A-Za-z0-9.-]+-[0-9][0-9.]*/revision/[0-9]+\.cabal\z};
         }
         else {
             die "Invalid archive URL: $url\n"

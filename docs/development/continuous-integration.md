@@ -99,7 +99,7 @@ archive in a fresh guest.
 
 | Job | Needs | Matrix | Purpose |
 | --- | --- | --- | --- |
-| `static` | none | ubuntu-latest | Requires `main` and runs `scripts/check-static.sh` |
+| `static` | none | ubuntu-latest | Requires `main`, installs the static linters and runs `STRICT_TOOLS=1 sh scripts/check-static.sh` |
 | `build-toolchain` | `static` | stable, current amd64 | Boots a fresh guest, upgrades channel, builds and packages toolchain |
 | `validate-toolchain` | `build-toolchain` | stable, current amd64 | Restores archive under a different prefix in a fresh guest and runs strict toolchain validation |
 
@@ -109,8 +109,9 @@ The native-release preflight runs on `ubuntu-latest` with a 45-minute
 timeout and read-only repository permissions. It performs:
 
 1. Pinned checkout of the dispatched SHA with credentials not persisted.
-2. `sh scripts/check-static.sh` for repository static validation and
-   script regression tests.
+2. Installs `ksh`, `mandoc`, `shellcheck` and pinned `actionlint`, then
+   runs `STRICT_TOOLS=1 sh scripts/check-static.sh` for repository static
+   validation and script regression tests.
 3. Installs `dos2unix`, runs `sh scripts/preflight.sh` to replay source
    preparation for both profiles and backends, checks test targets and
    the index state, and prepares toolchain inputs; then runs
@@ -123,8 +124,8 @@ timeout and read-only repository permissions. It performs:
    package version format; unused tags and revisions are checked later by
    the publish job.
 
-The toolchain workflow's static job similarly requires `main` before
-running static validation.
+The toolchain workflow's static job similarly requires `main`, installs the
+same static linters and runs strict static validation.
 
 ## Permissions, environments and secrets
 

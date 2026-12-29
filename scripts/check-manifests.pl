@@ -54,7 +54,7 @@ my @source_files = qw(
 );
 my %records;
 
-for my $file ( @source_files[ 0 .. 5 ] ) {
+for my $file (@source_files) {
     my %destinations;
     for my $line ( read_lines($file) ) {
         my ( $target, $digest, $url, @extra ) = split /\t/, $line, -1;
