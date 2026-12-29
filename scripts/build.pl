@@ -66,6 +66,13 @@ sub open_read {
     return $file;
 }
 
+# Read a binary file handle fully; callers use this when parsing metadata.
+sub read_all {
+    my ($file) = @_;
+    local $/;
+    return <$file> // '';
+}
+
 # Write generated metadata or checksums in binary mode and fail on any error.
 sub write_file {
     my ( $path, $contents ) = @_;
@@ -701,13 +708,15 @@ for my $backend (@backends) {
     die "Chat and MQ haskell-openbsd digests differ\n"
       unless $haskell_openbsd_digest eq $haskell_openbsd_chat_digest;
     for my $profile (qw(chat mq)) {
-        my $cabal = open_read("$source/$profile/haskell-openbsd/openbsd.cabal");
+        my $cabal =
+          read_all( open_read("$source/$profile/haskell-openbsd/openbsd.cabal") );
         my ($actual_openbsd_version) = $cabal =~ /^version:\s*(\S+)/mi;
         die "Unexpected haskell-openbsd version in $profile tree\n"
           unless defined $actual_openbsd_version
           && $actual_openbsd_version eq $versions{'haskell-openbsd'};
     }
-    my $common_project = open_read("$project/sources/common.project");
+    my $common_project =
+      read_all( open_read("$project/sources/common.project") );
     my ($cabal_index_state) = $common_project =~ /^index-state:\s*(\S+)\s*$/m;
     die "sources/common.project does not pin index-state\n"
       unless defined $cabal_index_state
