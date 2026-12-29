@@ -6,8 +6,7 @@ Read its platform table, package filenames and signature status before
 downloading anything. For an earlier build, choose the exact UTC date and
 revision in the
 [release archive](https://github.com/daviduhden/simplex-chat-openbsd/releases).
-No signed distribution has been published yet; the initial 2026-12-27 packages
-are unsigned. Use the
+The initial 2026-12-27 packages are unsigned. Use the
 [historical unsigned procedure](#unsigned-release-of-2026-12-27) for those
 files instead of the signed procedure below.
 
@@ -55,8 +54,8 @@ separate archives for inspection and rebuilding.
 
 ### Signed packages
 
-No signed release exists yet. Use this procedure when a release publishes a
-package signature. Start in a private directory containing one package, the
+Use this procedure for a release that publishes a package signature. Start in
+a private directory containing one package, the
 `SHA256` and `SHA512` manifests, and the `simplex-openbsd-pkg.pub` public key
 from the same
 [signed release](https://github.com/daviduhden/simplex-chat-openbsd/releases).
