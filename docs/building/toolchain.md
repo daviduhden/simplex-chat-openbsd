@@ -41,7 +41,7 @@ gh api repos/daviduhden/simplex-chat-openbsd/actions/runners --paginate \
 - GitHub offers [Linux arm64 runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
   such as `ubuntu-24.04-arm`. The [runner image team's KVM assessment](https://github.com/actions/runner-images/issues/14062#issuecomment-5352403358)
   reports that hosted ARM runners do not expose nested KVM.
-- The [pinned VM action](https://github.com/vmactions/openbsd-vm/blob/f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3/README.md)
+- The [pinned VM action](https://github.com/vmactions/openbsd-vm/blob/e134fcc94e49365caeaf8934e490b79381d4b1b4/README.md)
   lists OpenBSD 8.0 with `arch: aarch64` and recommends an x86_64 host.
   The hosted release path uses QEMU CPU emulation and the publish
   validator rejects those reports. Record the guest platform and host

@@ -153,7 +153,7 @@ External actions are pinned to full commit SHAs with release comments:
 | Action | Pinned version | Used for |
 | --- | --- | --- |
 | `actions/checkout` | `3d3c42e5aac5ba805825da76410c181273ba90b1` (v7.0.1) | Repository checkout |
-| `vmactions/openbsd-vm` | `f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3` (v1.4.9) | OpenBSD guest boot with QEMU/x86 or emulated arm64 |
+| `vmactions/openbsd-vm` | `e134fcc94e49365caeaf8934e490b79381d4b1b4` (v1.5.0) | OpenBSD guest boot with QEMU/x86 or emulated arm64 |
 | `actions/download-artifact` | `9000827ccba6bdab643e8b6fd33ac0654aef8333` (v8.0.2) | Toolchain, candidate, signed package and report downloads |
 | `actions/upload-artifact` | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` (v7.0.2) | Toolchain, diagnostic, candidate, signed package and report uploads |
 
