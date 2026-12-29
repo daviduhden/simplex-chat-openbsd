@@ -30,8 +30,11 @@ done
 case "$1" in
 stable)
     # syspatch status 2 means no patch is applicable; both 0 and 2 are success.
+    # Capture both streams so failures remain visible in workflow logs.
+    log=/root/.simplex-upgrade/syspatch.log
     status=0
-    syspatch || status=$?
+    syspatch >"$log" 2>&1 || status=$?
+    cat "$log"
     if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
         echo "syspatch failed with status $status" >&2
         exit 1
@@ -42,7 +45,14 @@ current)
     # /bsd.upgrade without rebooting; the delayed reboot below triggers the
     # one-shot upgrade on the next boot. Refuse to reboot without a verified
     # upgrade kernel.
-    sysupgrade -s -n
+    log=/root/.simplex-upgrade/sysupgrade.log
+    status=0
+    sysupgrade -s -n >"$log" 2>&1 || status=$?
+    cat "$log"
+    if [ "$status" -ne 0 ]; then
+        echo "sysupgrade failed with status $status" >&2
+        exit 1
+    fi
     if [ -L /bsd.upgrade ] || [ ! -f /bsd.upgrade ] || [ ! -s /bsd.upgrade ]; then
         echo "sysupgrade did not create a regular non-empty /bsd.upgrade" >&2
         exit 1
