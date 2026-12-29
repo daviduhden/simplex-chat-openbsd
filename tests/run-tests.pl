@@ -2022,10 +2022,12 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         'test-upstream sizes MQ PostgreSQL connections like upstream CI' );
     like( $source, qr/-c fsync=off/,
         'test-upstream disables fsync for the disposable PostgreSQL cluster' );
-    like( $source, qr/kern\.seminfo\.semmns=2048/,
+    like( $source, qr/kern\.seminfo\.semmns=8192/,
         'test-upstream raises SysV semaphore limits for PostgreSQL' );
     like( $source, qr/PostgreSQL test cluster log tail/,
         'test-upstream prints the PostgreSQL log on failure' );
+    like( $source, qr/PostgreSQL test cluster failed to start/,
+        'test-upstream prints the PostgreSQL log on startup failure' );
     for my $patch (
         'patches/chat/main/patch-tests_PostgresSchemaDump_hs',
         'patches/mq/main/patch-tests_PostgresSchemaDump_hs',
@@ -2037,6 +2039,14 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         close $pf;
         like( $text, qr/s\/ CONSTRAINT \[A-Za-z0-9_\]\*_not_null NOT NULL\/ NOT NULL\//,
             "$patch normalizes PostgreSQL 18 generated NOT NULL constraint names" );
+        if ( $patch =~ m{/mq/main/|/simplexmq/} ) {
+            like( $text, qr{/\^SET transaction_timeout = 0;\$/d},
+                "$patch strips PostgreSQL 18 transaction_timeout headers" );
+        }
+        else {
+            unlike( $text, qr/transaction_timeout/,
+                "$patch keeps Chat PostgreSQL transaction_timeout headers" );
+        }
     }
 }
 

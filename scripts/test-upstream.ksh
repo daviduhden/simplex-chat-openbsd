@@ -52,11 +52,15 @@ postgresql:\
     :tc=daemon:
 EOF
     cap_mkdb /etc/login.conf
-    sysctl kern.seminfo.semmni=256 kern.seminfo.semmns=2048 >/dev/null
+    sysctl kern.seminfo.semmni=512 kern.seminfo.semmns=8192 >/dev/null
     sysctl kern.maxproc=4096 kern.maxthread=8192 >/dev/null
-    route -T99 exec su -s /bin/ksh _postgresql -c "
+    if ! route -T99 exec su -s /bin/ksh _postgresql -c "
         cd /var/test-db && initdb -D data -U postgres -E UTF8 --auth-host=trust --auth-local=reject &&
-        pg_ctl -D data -l postgres.log -o '-h 127.0.0.1 -k /var/test-db -c max_connections=$max_connections -c fsync=off -c synchronous_commit=off' -w start"
+        pg_ctl -D data -l postgres.log -o '-h 127.0.0.1 -k /var/test-db -c max_connections=$max_connections -c fsync=off -c synchronous_commit=off' -w start"; then
+        printf '%s\n' 'PostgreSQL test cluster failed to start; log tail:' >&2
+        tail -200 /var/test-db/postgres.log >&2 || true
+        exit 1
+    fi
 fi
 # Discover independently, then require exactly the same number of results.
 test_status=0
