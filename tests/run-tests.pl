@@ -682,6 +682,8 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
             "$profile rejects writable overlap with read-only paths" );
         like( $patch, qr/splitPathComponents/,
             "$profile rejects parent components in sandbox paths" );
+        unlike( $patch, qr/splitPathComponents path =/,
+            "$profile avoids shadowing the outer sandbox path" );
         like(
             $patch,
             qr/basePromises = \[Stdio, Rpath, Wpath, Cpath, Inet, Dns\]/,
@@ -750,6 +752,8 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
             "$profile handles SSL_CERT_DIR for the NAMES trust store" );
         like( $smp_main_patch, qr/sandboxServerWith dbPromises/,
             "$profile applies the SMP sandbox with database promises" );
+        unlike( $smp_main_patch, qr/nonEmpty \(Just value\)|splitDirs value =/,
+            "$profile avoids shadowing the imported value helper" );
         like(
             $smp_main_patch,
             qr/postgresSandbox connstr/,
@@ -913,6 +917,21 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
         );
         like(
             $privsep_patch,
+            qr/OpenBSD\.setProcessTitle "file-worker"/,
+            "$profile omits the program prefix from the worker title"
+        );
+        like(
+            $privsep_patch,
+            qr/workerRequest :: FileWorker -> Ipc\.IpcMessage -> \(Ipc\.IpcMessage -> IO a\) -> IO a/,
+            "$profile handles worker replies under the caller mask"
+        );
+        like(
+            $privsep_patch,
+            qr/Right reply -> do\n\+\s+putMVar fwLock True\n\+\s+handleReply reply/,
+            "$profile keeps descriptor transfer masked"
+        );
+        like(
+            $privsep_patch,
             qr/storageFileExists .*MonadIO m/,
             "$profile keeps the storage wrapper polymorphic"
         );
@@ -959,6 +978,17 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
             $privsep_patch,
             qr/\{-# LANGUAGE NamedFieldPuns #-\}/,
             "$profile declares NamedFieldPuns for worker records"
+        );
+    }
+    for my $profile (qw(chat mq)) {
+        open my $fh, '<:raw', "patches/$profile/network/HsNetworkConfig.h"
+          or die "open network config: $!\n";
+        my $header = do { local $/; <$fh> // '' };
+        close $fh;
+        like(
+            $header,
+            qr/^#define HAVE_DECL_SO_PEERCRED 0$/m,
+            "$profile network config marks SO_PEERCRED unavailable"
         );
     }
 }
@@ -1029,6 +1059,16 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
             $c_patch,
             qr/fcntl\(pfd\[1\], F_DUPFD, 5\)/,
             "$profile relocates the error-pipe write end away from stdio"
+        );
+        like(
+            $c_patch,
+            qr/total < \(ssize_t\)sizeof\(err_code\)/,
+            "$profile distinguishes short spawn error-pipe reads"
+        );
+        like(
+            $c_patch,
+            qr/\(void\)kill\(pid, SIGKILL\)/,
+            "$profile kills a failed spawn child before reaping"
         );
         open $fh, '<:raw', "$base/patch-add_src_System_OpenBSD_Ipc_hs"
           or die "open $base/patch-add_src_System_OpenBSD_Ipc_hs: $!\n";
@@ -1382,6 +1422,21 @@ qr/backend:.*fromJSON\(inputs\.backend == 'both' && '\["sqlite","postgresql"\]'/
         qr/^  prepare-toolchain-arm64:\n.*?needs: validate-amd64/ms,
         'arm64 toolchain requires amd64 validation'
     );
+    like(
+        $source,
+        qr/apt-get install -y ksh mandoc shellcheck/,
+        'native release preflight installs the static linters'
+    );
+    like(
+        $source,
+        qr/go install github\.com\/rhysd\/actionlint\/cmd\/actionlint\@v1\.7\.12/,
+        'native release preflight installs pinned actionlint'
+    );
+    like(
+        $source,
+        qr/STRICT_TOOLS: "1"/,
+        'native release preflight runs strict static validation'
+    );
 
     for my $arch (qw(amd64 arm64)) {
         my $suffix = $arch eq 'amd64' ? '' : '-arm64';
@@ -1415,6 +1470,23 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         $source,
         qr/^  prepare-toolchain-arm64:\n.*?if: inputs\.architectures == 'both'/ms,
         'arm64 toolchain is opt-in'
+    );
+}
+
+{
+    open my $fh, '<:raw', '.github/workflows/toolchain.yml'
+      or die "open toolchain.yml: $!\n";
+    my $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like(
+        $source,
+        qr/apt-get install -y ksh mandoc shellcheck/,
+        'toolchain static job installs the static linters'
+    );
+    like(
+        $source,
+        qr/STRICT_TOOLS: "1"/,
+        'toolchain static job runs strict static validation'
     );
 }
 
@@ -2012,6 +2084,34 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
 }
 
 {
+    open my $fh, '<:raw', 'scripts/check-manifests.pl'
+      or die "open check-manifests.pl: $!\n";
+    my $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like(
+        $source,
+        qr/for my \$file \(\@source_files\)/,
+        'check-manifests validates every source manifest'
+    );
+    unlike(
+        $source,
+        qr/\@source_files\[ 0 \.\. 5 \]/,
+        'check-manifests does not hard-code a manifest slice'
+    );
+    open $fh, '<:raw', 'scripts/prepare-sources.pl'
+      or die "open prepare-sources.pl: $!\n";
+    $source = do { local $/; <$fh> // '' };
+    close $fh;
+    ok(
+        index(
+            $source,
+            'https://hackage-content\.haskell\.org/package/[A-Za-z0-9.-]+-[0-9][0-9.]*/revision/[0-9]+\.cabal\z'
+          ) >= 0,
+        'prepare-sources enforces package-version Cabal revision URLs'
+    );
+}
+
+{
     open my $fh, '<:raw', 'scripts/test-upstream.ksh'
       or die "open test-upstream.ksh: $!\n";
     my $source = do { local $/; <$fh> // '' };
@@ -2036,6 +2136,10 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         'test-upstream leaves login-class fragments uncompiled for tc resolution' );
     like( $source, qr/ulimit -n.*4096/,
         'test-upstream verifies the active open-file limit' );
+    like( $source, qr/sysctl kern\.somaxconn=1024/,
+        'test-upstream raises the listen backlog for the proxy stress test' );
+    like( $source, qr/sysctl -n kern\.somaxconn/,
+        'test-upstream verifies the active listen backlog' );
     like( $source, qr/PostgreSQL test cluster log tail/,
         'test-upstream prints the PostgreSQL log on failure' );
     like( $source, qr/PostgreSQL test cluster failed to start/,
@@ -2052,6 +2156,17 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
             "$patch widens the resolver concurrency timing window" );
         like( $text, qr/resolverTimeoutMs = 5000/,
             "$patch keeps resolver lookups in flight during the cap check" );
+    }
+    for my $patch (
+        'patches/mq/main/patch-tests_NamesResolverServer_hs',
+        'patches/chat/simplexmq/patch-tests_NamesResolverServer_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/pathInfo req \/= \["health"\]/,
+            "$patch keeps the resolver health probe responsive" );
     }
     for my $patch (
         'patches/mq/main/patch-tests_XFTPAgent_hs',
@@ -2096,6 +2211,28 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         }
         like( $text, qr/bracket \(pure st\) closeDBStore/,
             "$patch closes the PostgreSQL verification store" );
+        like( $text, qr/getSchema testSchemaPath/,
+            "$patch verifies PostgreSQL dumps in a temporary file" );
+        unlike( $text, qr/^\+.*getSchema srcSchemaPath/m,
+            "$patch does not overwrite the PostgreSQL schema fixture" );
+    }
+    for my $patch (
+        'patches/mq/main/patch-tests_AgentTests_SchemaDump_hs',
+        'patches/chat/simplexmq/patch-tests_AgentTests_SchemaDump_hs',
+        'patches/chat/main/patch-tests_SchemaDump_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/normalizeSchema = unwords \. words/,
+            "$patch canonicalizes SQLite schema whitespace" );
+        like( $text, qr/getSchema (?:testDB|dbFilePath) testSchema/,
+            "$patch verifies SQLite dumps in a temporary file" );
+        like( $text, qr/closeDBStore st' >> removeFile (?:testDB|dbFilePath)/,
+            "$patch removes the SQLite verification database on failure" );
+        unlike( $text, qr/^\+.*getSchema (?:testDB|dbFilePath) (?:appSchema|srcSchemaPath)/m,
+            "$patch does not overwrite the SQLite schema fixture" );
     }
     for my $patch (
         'patches/mq/main/patch-src_Simplex_Messaging_Agent_Store_SQLite_Common_hs',
@@ -2118,6 +2255,8 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         close $pf;
         like( $text, qr/unless \(written > 0\)/,
             "$patch waits for the first flushed upload bytes" );
+        like( $text, qr/\+          flush\n\+          timeout 5000000 waitForFirstBlock/,
+            "$patch flushes the first block before waiting for the server" );
     }
     for my $patch (
         'patches/mq/main/patch-tests_CLITests_hs',
@@ -2153,6 +2292,18 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         close $pf;
         like( $text, qr/webhookTimeout = 1000000/,
             "$patch bounds the receiver-down webhook timeout" );
+        like( $text, qr/timeout 5000000 \$ request/,
+            "$patch gives large report forms a wider response bound" );
+    }
+    {
+        my $patch = 'patches/chat/main/patch-tests_ChatTests_Profiles_hs';
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        unlike( $text, qr/\\"ttl\\": \\"20\\"/,
+            "$patch restores the short timed-message TTL" );
+        like( $text, qr/threadDelay 2000000/,
+            "$patch retains the persistent-server retry delays" );
     }
     for my $patch (
         'patches/mq/main/patch-tests_AgentTests_FunctionalAPITests_hs',
