@@ -68,7 +68,7 @@ Index: tests/XFTPServerTests.hs
  testFileChunkDelivery2 :: HasTestEnv => AFStoreType -> Expectation
  testFileChunkDelivery2 = xftpTest2 $ \s r -> runRight_ $ runTestFileChunkDelivery s r
 
-+testPausedFileChunkUpload :: AFStoreType -> Expectation
++testPausedFileChunkUpload :: HasTestEnv => AFStoreType -> Expectation
 +testPausedFileChunkUpload = xftpTest $ \c -> runRight_ $ do
 +  g <- liftIO C.newRandom
 +  (sndKey, spKey) <- atomically $ C.generateAuthKeyPair C.SEd25519 g

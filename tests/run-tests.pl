@@ -2024,10 +2024,36 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         'test-upstream disables fsync for the disposable PostgreSQL cluster' );
     like( $source, qr/kern\.seminfo\.semmns=8192/,
         'test-upstream raises SysV semaphore limits for PostgreSQL' );
+    like( $source, qr/usermod -L postgresql _postgresql/,
+        'test-upstream assigns the PostgreSQL login class to its service user' );
+    like( $source, qr/kern\.maxfiles=32768/,
+        'test-upstream raises the file limit for PostgreSQL connections' );
     like( $source, qr/PostgreSQL test cluster log tail/,
         'test-upstream prints the PostgreSQL log on failure' );
     like( $source, qr/PostgreSQL test cluster failed to start/,
         'test-upstream prints the PostgreSQL log on startup failure' );
+    for my $patch (
+        'patches/mq/main/patch-tests_XFTPAgent_hs',
+        'patches/chat/simplexmq/patch-tests_XFTPAgent_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/sndFilePaths :: \(HasCallStack, HasTestEnv\)/,
+            "$patch threads HasTestEnv into sndFilePaths" );
+    }
+    for my $patch (
+        'patches/mq/main/patch-tests_XFTPServerTests_hs',
+        'patches/chat/simplexmq/patch-tests_XFTPServerTests_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/testPausedFileChunkUpload :: HasTestEnv =>/,
+            "$patch threads HasTestEnv into testPausedFileChunkUpload" );
+    }
     for my $patch (
         'patches/chat/main/patch-tests_PostgresSchemaDump_hs',
         'patches/mq/main/patch-tests_PostgresSchemaDump_hs',

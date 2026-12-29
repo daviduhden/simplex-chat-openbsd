@@ -47,15 +47,17 @@ postgresql:\
     :datasize=8192M:\
     :maxproc-cur=4096:\
     :maxproc-max=4096:\
-    :openfiles-cur=1024:\
-    :openfiles-max=1024:\
+    :openfiles-cur=4096:\
+    :openfiles-max=4096:\
     :tc=daemon:
 EOF
     cap_mkdb /etc/login.conf
+    usermod -L postgresql _postgresql
     sysctl kern.seminfo.semmni=512 kern.seminfo.semmns=8192 >/dev/null
-    sysctl kern.maxproc=4096 kern.maxthread=8192 >/dev/null
+    sysctl kern.maxproc=4096 kern.maxthread=8192 kern.maxfiles=32768 >/dev/null
     if ! route -T99 exec su -s /bin/ksh _postgresql -c "
         cd /var/test-db && initdb -D data -U postgres -E UTF8 --auth-host=trust --auth-local=reject &&
+        printf '\nmax_connections = %s\n' $max_connections >> data/postgresql.conf &&
         pg_ctl -D data -l postgres.log -o '-h 127.0.0.1 -k /var/test-db -c max_connections=$max_connections -c fsync=off -c synchronous_commit=off' -w start"; then
         printf '%s\n' 'PostgreSQL test cluster failed to start; log tail:' >&2
         tail -200 /var/test-db/postgres.log >&2 || true
@@ -76,6 +78,14 @@ route -T99 exec su -s /bin/ksh simplexbuild -c '
     timeout -k 30s 300s "$@" --dry-run --format=progress
     timeout -k 30s 10800s "$@" --fail-on=pending' || test_status=$?
 if [ "$backend" = postgresql ]; then
+    if [ "$test_status" -ne 0 ]; then
+        printf '%s\n' 'PostgreSQL test cluster diagnostics:' >&2
+        route -T99 exec su -s /bin/ksh _postgresql -c '
+            cd /var/test-db
+            ulimit -a
+            psql -h 127.0.0.1 -U postgres -d postgres -Atc "SHOW max_connections"
+        ' >&2 || true
+    fi
     route -T99 exec su -s /bin/ksh _postgresql -c 'cd /var/test-db && pg_ctl -D data -m fast -w stop' || true
     if [ "$test_status" -ne 0 ]; then
         printf '%s\n' 'PostgreSQL test cluster log tail:' >&2

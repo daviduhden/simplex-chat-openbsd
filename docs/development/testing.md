@@ -147,8 +147,9 @@ reproducibility.
   Upstream Linux jobs use PostgreSQL 17 for Chat and 15 for MQ with
   connection limits of 3,000 and 500 respectively. The manual release
   harness configures the disposable OpenBSD cluster with those limits,
-  disables `fsync`, raises the SysV semaphore and login-class limits, and
-  prints the PostgreSQL log tail when a suite fails. Record the actual
+  disables `fsync`, assigns `_postgresql` to the raised `postgresql`
+  login class and raises SysV semaphore, process, thread and file limits.
+  It prints the PostgreSQL log tail when a suite fails. Record the actual
   server versions, resource limits and job count for the guest.
 
 ## Native entry points

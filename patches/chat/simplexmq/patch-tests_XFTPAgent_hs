@@ -248,7 +248,7 @@ Index: tests/XFTPAgent.hs
 +      f.status `shouldNotBe` FT.SFSError
 +      unless (ready f) $ threadDelay 10000 >> loop
 +
-+sndFilePaths :: HasCallStack => AgentClient -> SndFileId -> IO (FilePath, FilePath)
++sndFilePaths :: (HasCallStack, HasTestEnv) => AgentClient -> SndFileId -> IO (FilePath, FilePath)
 +sndFilePaths c sfId = do
 +  sf <- getSndFileState c sfId
 +  case sf.prefixPath of
