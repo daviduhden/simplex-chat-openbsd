@@ -39,11 +39,27 @@ if [ "$suite" = openbsd ]; then
 fi
 if [ "$backend" = postgresql ]; then
     install -d -m 700 -o _postgresql /var/test-db
-    route -T99 exec su -s /bin/ksh _postgresql -c '
+    max_connections=500
+    if [ "$suite" = chat ]; then max_connections=3000; fi
+    install -d /etc/login.conf.d
+    cat > /etc/login.conf.d/postgresql <<'EOF'
+postgresql:\
+    :datasize=8192M:\
+    :maxproc-cur=4096:\
+    :maxproc-max=4096:\
+    :openfiles-cur=1024:\
+    :openfiles-max=1024:\
+    :tc=daemon:
+EOF
+    cap_mkdb /etc/login.conf
+    sysctl kern.seminfo.semmni=256 kern.seminfo.semmns=2048 >/dev/null
+    sysctl kern.maxproc=4096 kern.maxthread=8192 >/dev/null
+    route -T99 exec su -s /bin/ksh _postgresql -c "
         cd /var/test-db && initdb -D data -U postgres -E UTF8 --auth-host=trust --auth-local=reject &&
-        pg_ctl -D data -l postgres.log -o "-h 127.0.0.1 -k /var/test-db" -w start'
+        pg_ctl -D data -l postgres.log -o '-h 127.0.0.1 -k /var/test-db -c max_connections=$max_connections -c fsync=off -c synchronous_commit=off' -w start"
 fi
 # Discover independently, then require exactly the same number of results.
+test_status=0
 # shellcheck disable=SC2016
 route -T99 exec su -s /bin/ksh simplexbuild -c '
     set -eu
@@ -54,7 +70,12 @@ route -T99 exec su -s /bin/ksh simplexbuild -c '
     set -- /home/simplexbuild/suite --no-color --fail-on=empty --jobs=1
     if [ -f simplex-chat.cabal ]; then set -- "$@" --skip="Names page against the store service"; fi
     timeout -k 30s 300s "$@" --dry-run --format=progress
-    timeout -k 30s 10800s "$@" --fail-on=pending'
+    timeout -k 30s 10800s "$@" --fail-on=pending' || test_status=$?
 if [ "$backend" = postgresql ]; then
-    route -T99 exec su -s /bin/ksh _postgresql -c 'cd /var/test-db && pg_ctl -D data -m fast -w stop'
+    route -T99 exec su -s /bin/ksh _postgresql -c 'cd /var/test-db && pg_ctl -D data -m fast -w stop' || true
+    if [ "$test_status" -ne 0 ]; then
+        printf '%s\n' 'PostgreSQL test cluster log tail:' >&2
+        tail -200 /var/test-db/postgres.log >&2 || true
+    fi
 fi
+exit "$test_status"

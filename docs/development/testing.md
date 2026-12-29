@@ -145,8 +145,11 @@ reproducibility.
   and `_db` with prefixes `test_server`, `ntf_test_server`,
   `test_xftp_server` and, for the PostgreSQL agent, `test_agent`.
   Upstream Linux jobs use PostgreSQL 17 for Chat and 15 for MQ with
-  connection limits of 3,000 and 500 respectively. Size concurrency for
-  the guest and record the actual versions, resource limits and job count.
+  connection limits of 3,000 and 500 respectively. The manual release
+  harness configures the disposable OpenBSD cluster with those limits,
+  disables `fsync`, raises the SysV semaphore and login-class limits, and
+  prints the PostgreSQL log tail when a suite fails. Record the actual
+  server versions, resource limits and job count for the guest.
 
 ## Native entry points
 

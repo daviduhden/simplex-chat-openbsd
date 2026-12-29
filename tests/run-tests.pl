@@ -1086,6 +1086,16 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
     );
     like( $build_source, qr/mq\/haskell-openbsd/,
         'build.pl ships the haskell-openbsd runtime license notice' );
+    like(
+        $build_source,
+        qr/read_all\(\s*open_read\(\s*"\$source\/\$profile\/haskell-openbsd\/openbsd\.cabal"\s*\)\s*\)/s,
+        'build.pl reads haskell-openbsd cabal metadata'
+    );
+    like(
+        $build_source,
+        qr/read_all\(\s*open_read\(\s*"\$project\/sources\/common\.project"\s*\)\s*\)/s,
+        'build.pl reads common project metadata'
+    );
     like( $build_source, qr/SIMPLEX_SOURCE_CACHE/,
         'build.pl supports an offline source-archive cache' );
     like(
@@ -1998,6 +2008,35 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
     }
     else {
         fail('copy repository for documentation checker tests');
+    }
+}
+
+{
+    open my $fh, '<:raw', 'scripts/test-upstream.ksh'
+      or die "open test-upstream.ksh: $!\n";
+    my $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $source, qr/max_connections=3000/,
+        'test-upstream sizes Chat PostgreSQL connections like upstream CI' );
+    like( $source, qr/max_connections=500/,
+        'test-upstream sizes MQ PostgreSQL connections like upstream CI' );
+    like( $source, qr/-c fsync=off/,
+        'test-upstream disables fsync for the disposable PostgreSQL cluster' );
+    like( $source, qr/kern\.seminfo\.semmns=2048/,
+        'test-upstream raises SysV semaphore limits for PostgreSQL' );
+    like( $source, qr/PostgreSQL test cluster log tail/,
+        'test-upstream prints the PostgreSQL log on failure' );
+    for my $patch (
+        'patches/chat/main/patch-tests_PostgresSchemaDump_hs',
+        'patches/mq/main/patch-tests_PostgresSchemaDump_hs',
+        'patches/chat/simplexmq/patch-tests_PostgresSchemaDump_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/s\/ CONSTRAINT \[A-Za-z0-9_\]\*_not_null NOT NULL\/ NOT NULL\//,
+            "$patch normalizes PostgreSQL 18 generated NOT NULL constraint names" );
     }
 }
 
