@@ -5,7 +5,16 @@ passing, malformed frames, relative removal and native spawn promises.
 Index: test/Spec.hs
 --- test/Spec.hs.orig
 +++ test/Spec.hs
-@@ -36,7 +36,7 @@
+@@ -21,6 +21,8 @@ runtime.
+ -}
+ module Main (main) where
+
++import Control.Concurrent (forkIO)
++import Control.Concurrent.MVar (newEmptyMVar, putMVar, takeMVar)
+ import Control.Exception (
+     IOException,
+     SomeException,
+@@ -36,7 +38,7 @@ import Data.Bits ((.|.))
  import Data.ByteString qualified as BS
  import Data.List (isInfixOf, nub)
  import Data.Word (Word8)
@@ -14,13 +23,14 @@ Index: test/Spec.hs
  import Foreign.C.Types (CInt (..), CSize (..))
  import Foreign.Marshal.Alloc (free, mallocBytes)
  import Foreign.Marshal.Array (allocaArray, peekArray)
-@@ -69,17 +69,24 @@
+@@ -69,17 +71,25 @@ import System.IO (
      stdout,
   )
  import System.Posix.Directory (changeWorkingDirectory)
 +import System.Posix.Files (createSymbolicLink)
  import System.Posix.IO (
 +    FdOption (CloseOnExec),
++    OpenFileFlags (..),
 +    OpenMode (ReadOnly),
      closeFd,
      createPipe,
@@ -39,7 +49,7 @@ Index: test/Spec.hs
  import System.Posix.Process (
      ProcessStatus (..),
      executeFile,
-@@ -102,6 +109,7 @@
+@@ -102,6 +112,7 @@ import System.Posix.User (
  import System.Timeout (timeout)
 
  import System.OpenBSD
@@ -47,7 +57,7 @@ Index: test/Spec.hs
 
  foreign import ccall unsafe "unistd.h _exit"
      c__exit :: CInt -> IO ()
-@@ -159,6 +167,13 @@
+@@ -159,6 +170,13 @@ expectIOError context action = do
          Left (_ :: IOException) -> pure Pass
          Right _ -> pure (Fail ("expected an IOError: " ++ context))
 
@@ -61,7 +71,7 @@ Index: test/Spec.hs
  -- | The numeric code behind an 'Errno'.  'Errno' has no 'Show' instance.
  errnoValue :: Errno -> CInt
  errnoValue (Errno code) = code
-@@ -1034,6 +1049,182 @@
+@@ -1034,6 +1052,189 @@ getpeereidNotSockTest = inChild "getpeer
          Left (_ :: IOException) -> pure ()
          Right _ -> fail "getpeereid succeeded on a regular file"
 
@@ -87,8 +97,15 @@ Index: test/Spec.hs
 +            | kind == 41 && BS.null payload -> pure ()
 +        _ -> fail ("unexpected empty IPC reply: " ++ show empty)
 +    let maxPayload = BS.replicate Ipc.maxIpcPayload 0x41
-+    Ipc.sendIpcMessage a (Ipc.IpcMessage 250 maxPayload Nothing)
++    sent <- newEmptyMVar
++    _ <- forkIO $ do
++        result <- try (Ipc.sendIpcMessage a (Ipc.IpcMessage 250 maxPayload Nothing)) :: IO (Either IOException ())
++        putMVar sent result
 +    large <- Ipc.recvIpcMessage b
++    sendResult <- takeMVar sent
++    case sendResult of
++        Left err -> fail ("maximum IPC payload send failed: " ++ show err)
++        Right () -> pure ()
 +    case large of
 +        Ipc.IpcMessage kind payload Nothing
 +            | kind == 250 && payload == maxPayload -> pure ()
@@ -244,7 +261,7 @@ Index: test/Spec.hs
  -- process-title tests
 
  {- | Coordinate with a child over pipes to inspect its process title
-@@ -1612,6 +1803,11 @@
+@@ -1612,6 +1813,11 @@ runtimeTests =
      , ("random: arc4random works under pledge stdio", arc4randomPledgeTest)
      , ("proc: daemonize detaches the process", daemonizeTest)
      , ("proc: daemonize can preserve cwd and streams", daemonizePreserveTest)
@@ -256,7 +273,7 @@ Index: test/Spec.hs
      ]
  #ifdef OPENBSD_80
          ++ [("proc: getExecPath returns an absolute path", getExecPathTest)]
-@@ -1626,6 +1822,7 @@
+@@ -1626,6 +1832,7 @@ main :: IO ()
  main = do
      hSetBuffering stdout LineBuffering
  #if defined(openbsd_HOST_OS)
