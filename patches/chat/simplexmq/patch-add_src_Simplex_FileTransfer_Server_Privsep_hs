@@ -8,6 +8,8 @@ files with openat(2) and O_NOFOLLOW, and transfers descriptors with
 bounded IPC frames. The worker PID is tracked and reaped. The default
 server path is unchanged.
 
+The worker title omits the program prefix that setproctitle(3) adds.
+Keep reply handling masked and close stray descriptors on every exit.
 
 Index: src/Simplex/FileTransfer/Server/Privsep.hs
 --- /dev/null
@@ -349,9 +351,9 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +  reapWorker fwPid
 +  ioError (userError ("file worker: " <> reason))
 +
-+workerRequest :: FileWorker -> Ipc.IpcMessage -> IO Ipc.IpcMessage
-+workerRequest FileWorker {fwFd, fwLock, fwPid} message =
-+  mask $ \restore -> do
++workerRequest :: FileWorker -> Ipc.IpcMessage -> (Ipc.IpcMessage -> IO a) -> IO a
++workerRequest FileWorker {fwFd, fwLock, fwPid} message handleReply =
++  mask_ $ do
 +    alive <- takeMVar fwLock
 +    if not alive
 +      then do
@@ -359,8 +361,8 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +        ioError (userError "file worker is no longer available")
 +      else do
 +        result <-
-+          restore
-+            ( tryIOError $ do
++          tryIOError
++            ( do
 +                Ipc.sendIpcMessage fwFd message
 +                Ipc.recvIpcMessage fwFd
 +            )
@@ -371,7 +373,7 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +        case result of
 +          Right reply -> do
 +            putMVar fwLock True
-+            pure reply
++            handleReply reply
 +          Left e -> do
 +            tryCloseFd fwFd
 +            putMVar fwLock False
@@ -403,23 +405,23 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +        WriteMode -> frameOpenWrite
 +        ReadWriteMode -> frameOpenReadWrite
 +        AppendMode -> frameOpenAppend
-+  reply <- workerRequest worker (Ipc.IpcMessage kind (B.pack relative) Nothing)
-+  case reply of
-+    Ipc.IpcMessage rkind payload (Just fileFd)
-+      | rkind == frameOpenOk && BS.null payload -> do
-+          status <- getFdStatus fileFd `onException` tryCloseFd fileFd
-+          unless (isRegularFile status) $ do
-+            tryCloseFd fileFd
-+            workerProtocolFailure worker "open reply is not a regular file"
-+          handle <- fdToHandle fileFd `onException` tryCloseFd fileFd
-+          hSetBinaryMode handle True `onException` hClose handle
-+          pure handle
-+    Ipc.IpcMessage rkind payload Nothing
-+      | rkind == frameError -> throwWorkerError worker payload
-+    Ipc.IpcMessage _ _ (Just stray) -> do
-+      tryCloseFd stray
-+      workerProtocolFailure worker "unexpected open reply"
-+    _ -> workerProtocolFailure worker "unexpected open reply"
++  workerRequest worker (Ipc.IpcMessage kind (B.pack relative) Nothing) $ \reply ->
++    case reply of
++      Ipc.IpcMessage rkind payload (Just fileFd)
++        | rkind == frameOpenOk && BS.null payload -> do
++            status <- getFdStatus fileFd `onException` tryCloseFd fileFd
++            unless (isRegularFile status) $ do
++              tryCloseFd fileFd
++              workerProtocolFailure worker "open reply is not a regular file"
++            handle <- fdToHandle fileFd `onException` tryCloseFd fileFd
++            hSetBinaryMode handle True `onException` hClose handle
++            pure handle
++      Ipc.IpcMessage rkind payload Nothing
++        | rkind == frameError -> throwWorkerError worker payload
++      Ipc.IpcMessage _ _ (Just stray) -> do
++        tryCloseFd stray
++        workerProtocolFailure worker "unexpected open reply"
++      _ -> workerProtocolFailure worker "unexpected open reply"
 +
 +storageFileExists :: MonadIO m => FilePath -> m Bool
 +storageFileExists path = liftIO $
@@ -427,18 +429,18 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +    Nothing -> doesFileExist path
 +    Just worker -> do
 +      relative <- relativeUnderRoot (fwRoot worker) path
-+      reply <- workerRequest worker (Ipc.IpcMessage frameExists (B.pack relative) Nothing)
-+      case reply of
-+        Ipc.IpcMessage kind payload Nothing
-+          | kind == frameExistsReply ->
-+              case BS.uncons payload of
-+                Just (byte, rest) | BS.null rest && byte <= 1 -> pure (byte == 1)
-+                _ -> workerProtocolFailure worker "unexpected exists reply"
-+          | kind == frameError -> throwWorkerError worker payload
-+        Ipc.IpcMessage _ _ (Just stray) -> do
-+          tryCloseFd stray
-+          workerProtocolFailure worker "unexpected exists reply"
-+        _ -> workerProtocolFailure worker "unexpected exists reply"
++      workerRequest worker (Ipc.IpcMessage frameExists (B.pack relative) Nothing) $ \reply ->
++        case reply of
++          Ipc.IpcMessage kind payload Nothing
++            | kind == frameExistsReply ->
++                case BS.uncons payload of
++                  Just (byte, rest) | BS.null rest && byte <= 1 -> pure (byte == 1)
++                  _ -> workerProtocolFailure worker "unexpected exists reply"
++            | kind == frameError -> throwWorkerError worker payload
++          Ipc.IpcMessage _ _ (Just stray) -> do
++            tryCloseFd stray
++            workerProtocolFailure worker "unexpected exists reply"
++          _ -> workerProtocolFailure worker "unexpected exists reply"
 +
 +removeStorageFile :: MonadIO m => FilePath -> m ()
 +removeStorageFile path = liftIO $
@@ -446,15 +448,15 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +    Nothing -> removeFileLocal path
 +    Just worker -> do
 +      relative <- relativeUnderRoot (fwRoot worker) path
-+      reply <- workerRequest worker (Ipc.IpcMessage frameRemove (B.pack relative) Nothing)
-+      case reply of
-+        Ipc.IpcMessage kind payload Nothing
-+          | kind == frameOk && BS.null payload -> pure ()
-+          | kind == frameError -> throwWorkerError worker payload
-+        Ipc.IpcMessage _ _ (Just stray) -> do
-+          tryCloseFd stray
-+          workerProtocolFailure worker "unexpected remove reply"
-+        _ -> workerProtocolFailure worker "unexpected remove reply"
++      workerRequest worker (Ipc.IpcMessage frameRemove (B.pack relative) Nothing) $ \reply ->
++        case reply of
++          Ipc.IpcMessage kind payload Nothing
++            | kind == frameOk && BS.null payload -> pure ()
++            | kind == frameError -> throwWorkerError worker payload
++          Ipc.IpcMessage _ _ (Just stray) -> do
++            tryCloseFd stray
++            workerProtocolFailure worker "unexpected remove reply"
++          _ -> workerProtocolFailure worker "unexpected remove reply"
 +
 +throwWorkerError :: FileWorker -> ByteString -> IO a
 +throwWorkerError worker payload
@@ -491,7 +493,7 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +    ioError (userError "file worker: invalid descriptor")
 +  root <- validateWorkerRoot rootInput
 +  let ipcFd = Fd (fromIntegral fdNumber)
-+  OpenBSD.setProcessTitle "xftp-server: file-worker"
++  OpenBSD.setProcessTitle "file-worker"
 +  ipcStatus <-
 +    getFdStatus ipcFd
 +      `onException` ioError (userError "file worker: cannot stat IPC descriptor")
