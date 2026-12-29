@@ -229,20 +229,20 @@ Index: tests/AgentTests/FunctionalAPITests.hs
                  liftIO $ (mId >) <$> atomically (swapTVar mIdVar mId) `shouldReturn` True
                  liftIO $ c == bId && pq == pqEnc && ("message " `B.isPrefixOf` msg) `shouldBe` True
 -                ackMessageAsync a "123" bId mId (Just "")
-+                ackMessageAsync a (bshow mId) bId mId (Just "")
++                ackMessageAsync a (fromString $ show mId) bId mId (Just "")
                  unless (m > 0) $ error "unexpected MSG"
                  loop (s, m - 1, r, o)
                ("", c, Rcvd' mId _rcvdMsgId) -> do
                  liftIO $ (mId >) <$> atomically (swapTVar mIdVar mId) `shouldReturn` True
                  liftIO $ c == bId `shouldBe` True
 -                ackMessageAsync a "123" bId mId Nothing
-+                ackMessageAsync a (bshow mId) bId mId Nothing
++                ackMessageAsync a (fromString $ show mId) bId mId Nothing
                  unless (r > 0) $ error "unexpected RCVD"
                  loop (s, m, r - 1, o)
 -              ("123", c, OK) -> do
 -                liftIO $ c == bId `shouldBe` True
 +              (corrId, c, OK) -> do
-+                liftIO $ c == bId && not (B.null corrId) `shouldBe` True
++                liftIO $ c == bId && not (SB.null corrId) `shouldBe` True
                  unless (o > 0) $ error "unexpected OK"
                  loop (s, m, r, o - 1)
 -              _ -> liftIO $ expectationFailure $ "unexpected: " <> show r
