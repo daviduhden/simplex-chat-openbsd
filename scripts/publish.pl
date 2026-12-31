@@ -9,6 +9,7 @@ use File::Spec;
 use FindBin qw($RealBin);
 use JSON::PP;
 use POSIX      ();
+use Time::Piece;
 use File::Temp qw(tempdir);
 
 my $project = abs_path( dirname($RealBin) )
@@ -51,6 +52,9 @@ my ( $year, $month, $day, $revision ) =
   or die "Invalid package revision\n";
 my $date = "$year-$month-$day";
 my $tag  = defined $revision ? "$date.$revision" : $date;
+my $parsed = eval { Time::Piece->strptime( "$year$month$day", '%Y%m%d' ) };
+die "Invalid calendar date in package version\n"
+  unless $parsed && $parsed->strftime('%Y%m%d') eq "$year$month$day";
 
 sub check_date {
     die "UTC publication day changed. Refresh versions.tsv and rebuild.\n"
@@ -1096,6 +1100,10 @@ for my $profile (qw(chat mq postgresql ghc cabal-install bootstrap)) {
     ( $pins{$profile} ) = $rows =~ m{^main\t\w+\t.+/([a-f0-9]{40})$}m
       if $profile eq 'chat' || $profile eq 'mq';
 }
+my ($ho_commit) =
+  $manifests{chat} =~
+  m{^haskell-openbsd\t[0-9a-f]{64}\t\S+/([0-9a-f]{40})$}m;
+die "Missing haskell-openbsd pin for release notes\n" unless defined $ho_commit;
 for my $name (
     qw(versions.tsv toolchain.tsv cabal-install.openbsd.json common.project
     xftp-web.lock.json)
@@ -1121,7 +1129,7 @@ my $arch_note =
 my $notes = <<"NOTES";
 This independent project builds the SimpleX Chat terminal client, SMP and XFTP servers for OpenBSD outside the Ports tree. These packages are published by this project and are not affiliated with, sponsored by, or endorsed by the SimpleX Chat/SimpleXMQ developers or the OpenBSD project.
 
-The date identifies our rolling distribution of frozen upstream `master` snapshots, not an upstream release or an OpenBSD release. Package version **$package_version** uses Chat $versions{chat} at commit `$pins{chat}` ([source](https://github.com/simplex-chat/simplex-chat/commit/$pins{chat})) and SimpleXMQ $versions{mq} at commit `$pins{mq}` ([source](https://github.com/simplex-chat/simplexmq/commit/$pins{mq})), with GHC $expected_ghc and cabal-install $expected_cabal. Chat's upstream `cabal.project` still names an older SimpleXMQ tag; this distribution intentionally pairs the vendored and standalone MQ snapshots recorded above, as documented in the source manifest record.
+The date tag and package version identify this project's rolling distribution of frozen upstream `master` snapshots, not an upstream release or an OpenBSD release. Package version **$package_version** uses SimpleX Chat $versions{chat} at commit `$pins{chat}` ([source](https://github.com/simplex-chat/simplex-chat/commit/$pins{chat})), SimpleXMQ $versions{mq} at commit `$pins{mq}` ([source](https://github.com/simplex-chat/simplexmq/commit/$pins{mq})) and haskell-openbsd $versions{'haskell-openbsd'} at commit `$ho_commit` ([source](https://github.com/daviduhden/haskell-openbsd/commit/$ho_commit)), with GHC $expected_ghc and cabal-install $expected_cabal. Chat's upstream `cabal.project` still names an older SimpleXMQ tag; this distribution intentionally pairs the vendored and standalone MQ snapshots recorded above, as documented in the source manifest record. Each dated tag is an immutable snapshot of this repository; later `main` changes do not alter these artifacts.
 
 $arch_note
 
@@ -1152,19 +1160,25 @@ doas pkg_add ./PACKAGE.tgz
 pkg_info simplex-openbsd
 ```
 
-[Initialize private service directories and certificates](https://github.com/$repo/blob/$tag/docs/administration/services.md) before enabling and starting smp_server and xftp_server with rcctl. Back up keys and databases before upgrading with `pkg_add -r ./PACKAGE.tgz`. Stop services before removing the installed package with `pkg_delete simplex-openbsd`. Keep your data backups separately.
+## Services and configuration
+
+Packages install `simplex-chat`, `smp-server`, `xftp-server`, their manual pages, both `rc.d` service scripts and documentation under `/usr/local/share/simplex`. Chat runs as the invoking user and has no server pledge/unveil policy. Initialize the `_simplexsmp` and `_simplexxftp` accounts, configuration under `/etc/simplex` and state under `/var/simplex` following the [services guide](https://github.com/$repo/blob/$tag/docs/administration/services.md). Back up keys, databases, logs and file stores before changes. Server startup paths apply `pledge(2)` and `unveil(2)` to exact configuration and credential files; the experimental XFTP file-store worker remains opt-in through `SIMPLEX_PRIVSEP=1` and is disabled by default.
+
+## Upgrading and removal
+
+Download the new package and matching checksum manifests, verify the signature as above, stop the services, back up configuration and data, then upgrade with `pkg_add -r ./PACKAGE.tgz` and restart the services. Stop services before removing the installed package with `pkg_delete simplex-openbsd`; removal preserves profiles, configuration, databases and file stores. Restore matching package, configuration, databases, store logs and file stores together when rolling back.
 
 ## Assets and validation
 
-`PACKAGES` lists native package filenames. `SOURCES.tsv` records the frozen upstream manifests and metadata digests. Each variant has a `.BUILDINFO` file, a CycloneDX `.cdx.json` inventory, and runtime and source archives; source archives include verified downloads and build inputs. `validation-amd64.json` and, when included, `validation-arm64.json` record exact counts, kernels and package digests for the lifecycle, openbsd, Chat and MQ suites. See [native tests](https://github.com/$repo/actions/runs/$ENV{GITHUB_RUN_ID}).
+`PACKAGES` lists native package filenames. `SOURCES.tsv` records the frozen upstream manifests and metadata digests. Each variant has a `.BUILDINFO` file, a CycloneDX `.cdx.json` inventory, and runtime and source archives; source archives include verified downloads and build inputs. `validation-amd64.json` and, when included, `validation-arm64.json` record exact counts, kernels and package digests for the lifecycle, openbsd, Chat and MQ suites. See the [native validation run](https://github.com/$repo/actions/runs/$ENV{GITHUB_RUN_ID}) and [release evidence](https://github.com/$repo/blob/$tag/docs/development/release-evidence.md). Static analysis alone does not establish runtime, sandbox or package behavior.
 
 ## Limitations
 
 - These packages are built from frozen master snapshots. Internal versions remain those declared by upstream and can repeat across distributions.
-- Only the platforms listed in the package table are provided. The XFTP split file-store worker remains experimental and opt-in through `SIMPLEX_PRIVSEP=1`; the default service uses direct storage.
+- Only the platforms listed in the package table are provided. arm64 packages require non-emulated native validation and are not published from hosted QEMU runs. The XFTP split file-store worker remains experimental and opt-in through `SIMPLEX_PRIVSEP=1`; the default service uses direct storage.
 - OpenBSD-current packages target the snapshot recorded in `BUILDINFO`. A newer current kernel or shared-library set can change the ABI.
 - SMP PostgreSQL migration `20261225_operator_reports` changes report tables; back up databases before upgrading. New report records in store logs are not readable by older binaries.
-- Bit-for-bit binary reproducibility has not been established. Source bundles pin inputs and record resolved plans and linkage.
+- Bit-for-bit binary reproducibility has not been established. Source bundles pin inputs and record resolved plans and linkage. The embedded signify signature covers each native package `.tgz`; aggregate checksum manifests, runtime/source archives and reports are not covered by that embedded signature.
 NOTES
 write_asset( 'INSTALL.md', $notes );
 my %checks;
@@ -1233,8 +1247,14 @@ my $releases = capture(
 );
 die "Release already exists\n" if grep { $_ eq $tag } split /\n/, $releases;
 unless ( ( $ENV{DIST_REBUILD} // '' ) eq 'true' ) {
-    my ($previous) = grep { /^\d{4}-\d{2}-\d{2}(?:\.\d+)?$/ } split /\n/,
-      $releases;
+    my @dated_tags = grep { /\A\d{4}-\d{2}-\d{2}(?:\.\d+)?\z/ } split /\n/,
+      capture( 'git', '-C', $project, 'tag', '--list' );
+    my @ordered = sort {
+        my ( $ad, $ar ) = split /\./, $a, 2;
+        my ( $bd, $br ) = split /\./, $b, 2;
+        $bd cmp $ad || ( $br // 0 ) <=> ( $ar // 0 );
+    } grep { $_ ne $tag } @dated_tags;
+    my ($previous) = @ordered;
     if ( defined $previous ) {
         my $changes = capture(
             'git',            '-C',

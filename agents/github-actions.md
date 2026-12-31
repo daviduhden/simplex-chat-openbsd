@@ -32,7 +32,7 @@ canceling in-progress publication.
 | `channel` | `both`, `stable`, `current`; publication requires `both` |
 | `backend` | `both`, `sqlite`, `postgresql`; publication requires `both` |
 | `architectures` | `amd64` or `both`; publication preflight rejects `both` |
-| `diagnostic_toolchain` | Empty or a prior successful native run ID; nonempty disables publication and candidate signing |
+| `diagnostic_toolchain` | Empty or a prior completed native run ID whose toolchain build succeeded; nonempty disables publication and candidate signing and is for diagnostics only |
 | `rebuild` | Boolean; only for a new revision with unchanged build inputs |
 | `publish` | Boolean; true requires full amd64 matrix, fresh toolchain, main ref and valid UTC tag |
 

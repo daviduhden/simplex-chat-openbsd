@@ -50,9 +50,10 @@ archive in a fresh guest.
   `architectures=both` it also signs emulated arm64 candidates.
   Confirmation of signing authorization is required before dispatch.
 - A diagnostic run (`diagnostic_toolchain` nonempty) skips toolchain
-  building, signing and upstream suites. It still builds selected targets,
-  packages a native candidate, uploads diagnostic-only archives and runs
-  an unsigned lifecycle probe. It cannot publish.
+  building and signing. It still builds selected targets, packages a
+  native candidate, uploads diagnostic-only archives, runs an unsigned
+  lifecycle probe and runs the selected upstream suites with the reused
+  compiler for diagnosis. It cannot publish or provide release evidence.
 - A partial `channel` or `backend` selection runs only the selected amd64
   build, sign, lifecycle and upstream targets. The full amd64 validation
   job is skipped, so publication is impossible; the preflight also
@@ -85,7 +86,7 @@ archive in a fresh guest.
 | `build` | `prepare-toolchain` | selected channels and backends, amd64 | Boots a fresh guest, verifies diagnostic toolchain origin if used, restores compiler, builds and packages one candidate |
 | `sign` | `build` | selected channels and backends, amd64; fresh toolchain and `main` | Validates unsigned candidate, embeds signify signature and uploads signed artifact under `package-signing` |
 | `test-signed` | `sign` | selected channels and backends, amd64 | Boots a fresh guest, verifies and installs the signed package, runs lifecycle and uploads report |
-| `upstream` | `prepare-toolchain` | `openbsd`, `chat`, `mq` suites for selected channels and backends, amd64; fresh toolchain | Runs one upstream suite in its own fresh guest and uploads report |
+| `upstream` | `prepare-toolchain` | `openbsd`, `chat`, `mq` suites for selected channels and backends, amd64 | Runs one upstream suite in its own fresh guest with the fresh or verified diagnostic toolchain and uploads report |
 | `validate-amd64` | `prepare-toolchain`, `build`, `sign`, `test-signed`, `upstream` | Successful full amd64 matrix with fresh toolchain | Requires 16 complete reports and uploads `validation-amd64.json` |
 | `prepare-toolchain-arm64` | `validate-amd64` | `architectures == both` | Builds or skips arm64 toolchain jobs |
 | `build-arm64` | `prepare-toolchain-arm64` | `architectures == both` | Builds emulated arm64 candidates |
@@ -134,8 +135,8 @@ level. Jobs that need more request it explicitly.
 
 | Job | Permissions | Environment | Notes |
 | --- | --- | --- | --- |
-| `preflight`, `prepare-toolchain`, `validate-amd64`, `prepare-toolchain-arm64`, `validate-arm64`, `test-signed`, `upstream` | `contents: read` inherited | None | Read-only repository access |
-| `build`, `build-arm64` | `contents: read`, `actions: read` | None | Reads prior workflow run/artifact for diagnostic toolchain reuse |
+| `preflight`, `prepare-toolchain`, `validate-amd64`, `prepare-toolchain-arm64`, `validate-arm64`, `test-signed` | `contents: read` inherited | None | Read-only repository access |
+| `build`, `build-arm64`, `upstream` | `contents: read`, `actions: read` | None | Reads prior workflow run/artifact for diagnostic toolchain reuse |
 | `sign`, `sign-arm64` | `contents: read` inherited | `package-signing` | Receives `SIGNIFY_PACKAGE_KEY` only in the signing step; restricted to reviewed `main` runs |
 | `test-signed-arm64`, `upstream-arm64` | `contents: read` inherited | None | Emulated arm64 diagnostic evidence |
 | `publish` | `actions: read`, `contents: write` | None | Only job with write access; downloads artifacts and publishes release |
@@ -200,13 +201,15 @@ OpenBSD guests are booted with release `8.0`, `arch: x86_64` on amd64 or
 ## Diagnostic toolchain reuse
 
 Setting `diagnostic_toolchain` to a previous numeric run ID skips
-toolchain build, signing and upstream suites for faster failure analysis.
-Before downloading or using that artifact, the build job verifies all of
-the following:
+toolchain build and signing for faster failure analysis. The build and
+upstream jobs verify all of the following before downloading or using
+that artifact:
 
 - the input is a positive decimal run ID;
-- the prior workflow run is a completed successful `workflow_dispatch` of
-  `.github/workflows/native-release.yml` from `main`;
+- the prior workflow run is a completed `workflow_dispatch` of
+  `.github/workflows/native-release.yml` from `main`; a later test
+  failure does not invalidate a successfully built toolchain for
+  diagnostic reuse;
 - the prior head SHA is a full 40-hex commit and an ancestor of the
   dispatched commit;
 - the selected channel is `stable` or `current`;
@@ -221,15 +224,18 @@ the following:
   `scripts/build-cabal.sh`, `sources/ghc.tsv`,
   `sources/cabal-install*`, `sources/toolchain.tsv`,
   `sources/bootstrap.tsv`; and
-- `sources/versions.tsv` is unchanged except for the `package` line.
+- `sources/versions.tsv` is unchanged except for the `package` and
+  `source-date-epoch` lines, neither of which the compiler consumes.
 
 The build downloads that toolchain artifact and runs it in a fresh guest.
 The package lifecycle runs in `--diagnostic` mode without signature
-verification. Diagnostic builds cannot publish, and the preflight rejects
-`publish=true` with a nonempty diagnostic field. Diagnostic artifacts
-are retained for investigation only. Validation removes stale
-`validated.info` markers before revalidation; restored archives also drop
-any archived marker until a fresh validation succeeds.
+verification, and the selected upstream suites run with the same
+verified compiler. Diagnostic builds cannot publish, and the preflight
+rejects `publish=true` with a nonempty diagnostic field. Diagnostic
+artifacts and reports are retained for investigation only and are never
+release evidence. Validation removes stale `validated.info` markers
+before revalidation; restored archives also drop any archived marker
+until a fresh validation succeeds.
 
 ## Report aggregation
 

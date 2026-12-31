@@ -401,7 +401,7 @@ sub run_command {
 "$file publish job must declare only actions: read and contents: write";
                     }
                 }
-                elsif ($job =~ /\Abuild(?:-arm64)?\z/
+                elsif ($job =~ /\A(?:build(?:-arm64)?|upstream)\z/
                     && $file =~ /native-release\.yml$/ )
                 {
                     my @actual = sort @job_perms;
@@ -410,7 +410,7 @@ sub run_command {
                     {
                         $read_only = 0;
                         push @problems,
-                          "$file build must only read contents and artifacts";
+                          "$file $job must only read contents and artifacts";
                     }
                 }
                 elsif ($job_perms_declared) {
@@ -1408,6 +1408,21 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
         qr/This publication includes amd64 packages only/,
         'publish.pl explains amd64-only publication limits'
     );
+    like(
+        $source,
+        qr/Invalid calendar date in package version/,
+        'publish.pl rejects impossible calendar dates'
+    );
+    like(
+        $source,
+        qr/capture\( 'git', '-C', \$project, 'tag', '--list' \)/,
+        'publish.pl selects the previous dated tag for rebuild checks'
+    );
+    like(
+        $source,
+        qr/haskell-openbsd \$versions\{'haskell-openbsd'\} at commit/,
+        'publish.pl records the haskell-openbsd pin in release notes'
+    );
 }
 
 {
@@ -1493,6 +1508,16 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         $source,
         qr/^  prepare-toolchain-arm64:\n.*?if: inputs\.architectures == 'both'/ms,
         'arm64 toolchain is opt-in'
+    );
+    like(
+        $source,
+        qr/^  upstream:\n.*?permissions:\n\s+contents: read\n\s+actions: read/ms,
+        'upstream suites may read a verified diagnostic toolchain'
+    );
+    is(
+        scalar( () = $source =~ /run-id: \$\{\{ inputs\.diagnostic_toolchain \|\| github\.run_id \}\}/g ),
+        2,
+        'build and upstream jobs reuse the verified diagnostic toolchain artifact'
     );
 }
 

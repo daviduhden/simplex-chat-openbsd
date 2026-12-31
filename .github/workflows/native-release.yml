@@ -152,7 +152,7 @@ jobs:
           set -eu
           [[ $PRIOR =~ ^[1-9][0-9]*$ ]]
           api="repos/$GITHUB_REPOSITORY/actions/runs/$PRIOR"
-          sha=$(gh api "$api" --jq 'select(.event=="workflow_dispatch" and .head_branch=="main" and .path==".github/workflows/native-release.yml" and .status=="completed" and .conclusion=="success") | .head_sha')
+          sha=$(gh api "$api" --jq 'select(.event=="workflow_dispatch" and .head_branch=="main" and .path==".github/workflows/native-release.yml" and .status=="completed") | .head_sha')
           [[ $sha =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$sha" HEAD
           case "$CHANNEL" in
@@ -170,9 +170,9 @@ jobs:
             scripts/run-in-guest.pl scripts/PatchResult.pm scripts/build-ghc.sh \
             scripts/build-cabal.sh sources/ghc.tsv sources/cabal-install* \
             sources/toolchain.tsv sources/bootstrap.tsv
-          # The compiler does not consume the distribution package date.
-          diff -u <(git show "$sha:sources/versions.tsv" | grep -v '^package[[:space:]]') \
-            <(grep -v '^package[[:space:]]' sources/versions.tsv)
+          # The compiler does not consume the distribution package date or source epoch.
+          diff -u <(git show "$sha:sources/versions.tsv" | grep -Ev '^(package|source-date-epoch)[[:space:]]') \
+            <(grep -Ev '^(package|source-date-epoch)[[:space:]]' sources/versions.tsv)
       # Boot a fresh OpenBSD 8.0 guest. sync/copyback transfer workspace
       # files between runner and guest; cache is disabled for clean package state.
       - name: Boot the OpenBSD VM
@@ -367,7 +367,9 @@ jobs:
   upstream:
     name: amd64 Test ${{ matrix.suite }} on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
     needs: prepare-toolchain
-    if: inputs.diagnostic_toolchain == ''
+    permissions:
+      contents: read
+      actions: read
     env:
       DIST_ARCH: amd64
     runs-on: ubuntu-latest
@@ -385,6 +387,38 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+      - name: Verify the origin and inputs of a diagnostic compiler
+        if: inputs.diagnostic_toolchain != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIOR: ${{ inputs.diagnostic_toolchain }}
+          CHANNEL: ${{ matrix.channel }}
+        run: |
+          # shellcheck disable=SC2016
+          set -eu
+          [[ $PRIOR =~ ^[1-9][0-9]*$ ]]
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$PRIOR"
+          sha=$(gh api "$api" --jq 'select(.event=="workflow_dispatch" and .head_branch=="main" and .path==".github/workflows/native-release.yml" and .status=="completed") | .head_sha')
+          [[ $sha =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$sha" HEAD
+          case "$CHANNEL" in
+            stable|current) ;;
+            *) echo "Invalid channel" >&2; exit 1 ;;
+          esac
+          job="amd64 Build private toolchain on OpenBSD $CHANNEL"
+          artifact="toolchain-openbsd-$CHANNEL-amd64"
+          gh api --paginate "$api/jobs" --jq ".jobs[] | select(.name == \"$job\" and .conclusion == \"success\") | .steps[] | select(.name == \"Build and package private toolchain in OpenBSD\" and .conclusion == \"success\") | .name" |
+            grep -Fx "Build and package private toolchain in OpenBSD"
+          gh api --paginate "$api/artifacts" --jq ".artifacts[] | select(.name == \"$artifact\" and .expired == false) | .name" |
+            grep -Fx "$artifact"
+          git diff --exit-code "$sha" HEAD -- .github/actions/build-toolchain \
+            patches/ghc patches/cabal-install scripts/*toolchain* scripts/check-vm.ksh scripts/upgrade-vm.ksh \
+            scripts/run-in-guest.pl scripts/PatchResult.pm scripts/build-ghc.sh \
+            scripts/build-cabal.sh sources/ghc.tsv sources/cabal-install* \
+            sources/toolchain.tsv sources/bootstrap.tsv
+          # The compiler does not consume the distribution package date or source epoch.
+          diff -u <(git show "$sha:sources/versions.tsv" | grep -Ev '^(package|source-date-epoch)[[:space:]]') \
+            <(grep -Ev '^(package|source-date-epoch)[[:space:]]' sources/versions.tsv)
       # Boot a fresh OpenBSD 8.0 guest. sync/copyback transfer workspace
       # files between runner and guest; cache is disabled for clean package state.
       - name: Boot the OpenBSD VM
@@ -418,6 +452,8 @@ jobs:
         with:
           name: toolchain-openbsd-${{ matrix.channel }}-${{ env.DIST_ARCH }}
           path: toolchain
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.diagnostic_toolchain || github.run_id }}
       - name: Run isolated upstream suite
         env:
           ARCH: ${{ env.DIST_ARCH }}
