@@ -5,7 +5,7 @@ suite.
 Index: tests/Bots/StoreService/BotTests.hs
 --- tests/Bots/StoreService/BotTests.hs.orig
 +++ tests/Bots/StoreService/BotTests.hs
-@@ -33,7 +33,7 @@
+@@ -33,7 +33,7 @@ import ChatTests.DBUtils
  import ChatTests.Utils
  import Control.Concurrent (newEmptyMVar, putMVar, takeMVar, threadDelay)
  import Control.Concurrent.Async (async, cancel)
@@ -14,7 +14,7 @@ Index: tests/Bots/StoreService/BotTests.hs
  import Control.Monad (forM, forM_, replicateM, void, when)
  import Control.Monad.Except (runExceptT)
  import Control.Exception (finally)
-@@ -76,7 +76,6 @@
+@@ -76,7 +76,6 @@ import Simplex.Chat.PaymentService (Serv
  import Simplex.Chat.PaymentService.Types (InvoiceId (..), PaymentProvider (PPGoogle), StoreTransactionRef (StoreTransactionRef))
  import Simplex.Chat.Store.Badges (StoreHoldKind (..), clearShownBadge, getLatestIssuedCredential, getNextHeldStoreReceipt, holdStoreReceipt, holdStoreTransfer, reholdStoreReceipt, storeReceiptHeldFor)
  import Simplex.Chat.Store.Profiles (getUser, setUserBadge)
@@ -22,7 +22,7 @@ Index: tests/Bots/StoreService/BotTests.hs
  import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..))
  import Simplex.Messaging.Agent.RetryInterval (RetryInterval (..))
  import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
-@@ -465,7 +464,7 @@
+@@ -465,7 +464,7 @@ runStoreService ps verifier cfg opts act
    t <- async $ storeService opts Nothing (fst $ testPortsCfg ps cfg testOpts) env
    ready <- timeout 30000000 $ atomically $ readTMVar $ serviceCC env
    when (isNothing ready) $ cancel t >> error "store service did not start"

@@ -42,7 +42,7 @@ Index: tests/ChatClient.hs
  import Control.Logger.Simple (LogLevel (..))
  import Control.Monad
  import Control.Monad.Except
-@@ -85,7 +86,8 @@
+@@ -85,7 +86,8 @@ import System.FilePath (takeFileName)
  import Data.ByteArray (ScrubbedBytes)
  import qualified Data.Map.Strict as M
  import Simplex.Messaging.Agent.Client (agentClientStore)
@@ -52,7 +52,7 @@ Index: tests/ChatClient.hs
  #endif
 
  #if defined(dbPostgres)
-@@ -94,7 +96,7 @@
+@@ -94,7 +96,7 @@ schemaDumpDBOpts =
    DBOpts
      { connstr = B.pack testDBConnstr,
        schema = "test_chat_schema",
@@ -61,7 +61,7 @@ Index: tests/ChatClient.hs
        createSchema = True
      }
 
-@@ -224,7 +226,7 @@
+@@ -224,7 +226,7 @@ testCoreOpts =
            -- dbSchemaPrefix is not used in tests (except bot tests where it's redefined),
            -- instead different schema prefix is passed per client so that single test database is used
            dbSchemaPrefix = "",
@@ -70,7 +70,7 @@ Index: tests/ChatClient.hs
            dbCreateSchema = True
  #else
          { dbFilePrefix = "./simplex_v1", -- dbFilePrefix is not used in tests (except bot tests where it's redefined)
-@@ -459,14 +461,17 @@
+@@ -459,14 +461,17 @@ stopTestChat ps TestCC {chatController =
    stopped <- async $ do
      stopChatController cc
      cancel chatAsync
@@ -91,7 +91,7 @@ Index: tests/ChatClient.hs
    case r of
      Just () -> closeDBStore chatStore
      Nothing -> putStrLn "stopTestChat: chat did not stop in 60 seconds"
-@@ -479,10 +484,16 @@
+@@ -479,11 +484,17 @@ stopTestChat ps TestCC {chatController =
          DB.SlowQueryStats
            { count = count + count',
              timeMax = max timeMax timeMax',
@@ -100,16 +100,17 @@ Index: tests/ChatClient.hs
              errs = M.unionWith (+) errs errs'
            }
  #endif
-+
+
 +-- | Close both stores held by a service controller after its thread stops.
 +disposeTestChatController :: ChatController -> IO ()
 +disposeTestChatController ChatController {smpAgent, chatStore} = do
 +  disposeAgentClient smpAgent
 +  closeDBStore chatStore
-
++
  withNewTestChat :: HasCallStack => TestParams -> String -> Profile -> (HasCallStack => TestCC -> IO a) -> IO a
  withNewTestChat ps = withNewTestChatCfgOpts ps testCfg testOpts
-@@ -588,7 +599,7 @@
+
+@@ -588,7 +599,7 @@ getTermLine = getTermLine' Nothing
 
  getTermLine' :: HasCallStack => Maybe String -> TestCC -> IO String
  getTermLine' expected cc@TestCC {printOutput} =
@@ -118,7 +119,7 @@ Index: tests/ChatClient.hs
      Just s -> do
        -- remove condition to always echo virtual terminal
        -- when True $ do
-@@ -601,7 +612,7 @@
+@@ -601,7 +612,7 @@ getTermLine' expected cc@TestCC {printOu
        let expectedMsg = case expected of
              Just e -> ", expected: " <> show e
              Nothing -> ""
@@ -127,15 +128,7 @@ Index: tests/ChatClient.hs
 
  userName :: TestCC -> IO [Char]
  userName TestCC {chatController = ChatController {currentUser}} =
-@@ -694,6 +705,7 @@
-       controlPortUserAuth = Nothing,
-       controlPortAdminAuth = Nothing,
-       dailyBlockQueueQuota = 20,
-+      acceptReports = True,
-       messageExpiration = Just defaultMessageExpiration,
-       expireMessagesOnStart = False,
-       expireMessagesOnSend = False,
-@@ -806,12 +818,33 @@
+@@ -807,12 +818,33 @@ withXFTPServer' cfg@XFTPServerConfig {fi
  serverBracket :: (TMVar Bool -> IO ()) -> IO a -> IO a
  serverBracket server f = do
    started <- newEmptyTMVarIO

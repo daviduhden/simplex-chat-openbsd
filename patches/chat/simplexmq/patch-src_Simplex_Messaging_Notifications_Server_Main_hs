@@ -6,7 +6,7 @@ the packaged server.
 Index: src/Simplex/Messaging/Notifications/Server/Main.hs
 --- src/Simplex/Messaging/Notifications/Server/Main.hs.orig
 +++ src/Simplex/Messaging/Notifications/Server/Main.hs
-@@ -286,7 +286,7 @@ cliCommandP cfgPath logPath iniFile =
+@@ -290,7 +290,7 @@ cliCommandP cfgPath logPath iniFile =
            ( long "sign-algorithm"
                <> short 'a'
                <> help "Signature algorithm used for TLS certificates: ED25519, ED448"

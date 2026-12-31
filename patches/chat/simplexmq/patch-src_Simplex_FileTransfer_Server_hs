@@ -6,7 +6,7 @@ server holds only stream descriptors received from the file worker.
 Index: src/Simplex/FileTransfer/Server.hs
 --- src/Simplex/FileTransfer/Server.hs.orig
 +++ src/Simplex/FileTransfer/Server.hs
-@@ -54,6 +54,7 @@
+@@ -54,6 +54,7 @@ import Simplex.FileTransfer.Server.Contr
  import Simplex.FileTransfer.Server.Env
  import Simplex.FileTransfer.Server.Prometheus
  import Simplex.FileTransfer.Server.Stats
@@ -14,7 +14,7 @@ Index: src/Simplex/FileTransfer/Server.hs
  import Simplex.FileTransfer.Server.Store
  import Simplex.FileTransfer.Server.StoreLog
  import Simplex.FileTransfer.Transport
-@@ -85,12 +86,13 @@
+@@ -85,12 +86,13 @@ import System.Environment (lookupEnv)
  import System.Exit (exitFailure)
  import System.FilePath ((</>))
  import System.IO (hPrint, hPutStrLn, universalNewlineMode)
@@ -29,7 +29,7 @@ Index: src/Simplex/FileTransfer/Server.hs
  import qualified UnliftIO.Exception as E
 
  type M s a = ReaderT (XFTPEnv s) IO a
-@@ -139,12 +141,23 @@
+@@ -139,12 +141,23 @@ xftpServer cfg@XFTPServerConfig {xftpPor
    raceAny_
      ( runServer
          : expireFiles fileExpiration
@@ -53,7 +53,7 @@ Index: src/Simplex/FileTransfer/Server.hs
      runServer :: M s ()
      runServer = do
        srvCreds@(chain, pk) <- asks tlsServerCreds
-@@ -455,7 +468,7 @@
+@@ -455,7 +468,7 @@ processRequest XFTPTransportRequest {thP
                send $ byteString t
                -- timeout sending file in the same way as receiving
                forM_ serverFile_ $ \ServerFile {filePath, fileSize, sbState} -> do
@@ -62,7 +62,7 @@ Index: src/Simplex/FileTransfer/Server.hs
            done
 
  #ifdef slow_servers
-@@ -614,14 +627,14 @@
+@@ -614,14 +627,14 @@ processXFTPRequest ent HTTP2Body {bodyPa
            release fPath = do
              us <- asks usedStorage
              atomically $ modifyTVar' us $ subtract (fromIntegral size)
@@ -79,7 +79,7 @@ Index: src/Simplex/FileTransfer/Server.hs
            where
              sendFile = do
                g <- asks random
-@@ -667,7 +680,7 @@
+@@ -667,7 +680,7 @@ deleteOrBlockServerFile_ :: FileStoreCla
  deleteOrBlockServerFile_ FileRec {filePath, fileInfo} stat storeAction = mask_ $ runExceptT $ do
    path <- readTVarIO filePath
    stats <- asks serverStats
@@ -88,7 +88,7 @@ Index: src/Simplex/FileTransfer/Server.hs
    st <- asks fileStore
    ExceptT $ liftIO $ storeAction st
    forM_ path $ \_ -> do
-@@ -701,8 +714,8 @@
+@@ -701,8 +714,8 @@ expireServerFiles itemDelay expCfg = do
        forM_ expired $ \(_, filePath_, _) -> do
          mapM_ threadDelay itemDelay
          forM_ filePath_ $ \fp ->

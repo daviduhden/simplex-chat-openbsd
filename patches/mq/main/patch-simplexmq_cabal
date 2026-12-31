@@ -6,7 +6,7 @@ depend on the pinned openbsd package and unix only on OpenBSD.
 Index: simplexmq.cabal
 --- simplexmq.cabal.orig
 +++ simplexmq.cabal
-@@ -347,6 +347,7 @@ library
+@@ -348,6 +348,7 @@ library
                Simplex.Messaging.Server.QueueStore.Postgres
                Simplex.Messaging.Server.QueueStore.Postgres.Migrations
    other-modules:
@@ -14,7 +14,7 @@ Index: simplexmq.cabal
        Paths_simplexmq
    hs-source-dirs:
        src
-@@ -363,7 +364,7 @@ library
+@@ -364,7 +365,7 @@ library
        cbits/libbbs/include
        cbits/libbbs/src
    -- libsecp256k1's only -D flag enables its recovery module: every other setting has an #ifndef default that matches the checked-in tables
@@ -23,7 +23,7 @@ Index: simplexmq.cabal
    if flag(commoncrypto)
      cc-options: -DBBS_CRYPTO_CC
      frameworks: Security
-@@ -506,6 +507,11 @@ library
+@@ -477,6 +478,11 @@ library
          case-insensitive ==1.2.*
        , crypton-x509-system ==1.10.*
 
@@ -32,6 +32,6 @@ Index: simplexmq.cabal
 +        openbsd ==3.0.*
 +      , unix >=2.8 && <2.9
 +
- executable ntf-server
-   if flag(client_library)
-       buildable: False
+ library ntruprime
+   include-dirs:
+       cbits/libntruprime/simplex_libntruprime

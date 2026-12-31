@@ -76,8 +76,8 @@ Index: tests/XFTPAgent.hs
          let srv1 :: HasTestEnv => XFTPServer
              srv1 = testXFTPServer2 {keyHash = "1234"}
          it "should fail with incorrect fingerprint" $ \_ -> do
--          testXFTPServerTest Nothing (noAuthSrv srv1) `shouldReturn` Left (ProtocolTestFailure TSConnect $ BROKER (B.unpack $ strEncode srv1) $ NETWORK NEUnknownCAError)
-+          testXFTPServerTest Nothing (noAuthSrv srv1) `shouldRespond` Left (ProtocolTestFailure TSConnect $ BROKER (B.unpack $ strEncode srv1) $ NETWORK NEUnknownCAError)
+-          testXFTPServerTest Nothing (noAuthSrv srv1) `shouldReturn` Left (ProtocolTestFailure TSConnect $ BROKER (B.unpack $ strEncodeBytes srv1) $ NETWORK NEUnknownCAError)
++          testXFTPServerTest Nothing (noAuthSrv srv1) `shouldRespond` Left (ProtocolTestFailure TSConnect $ BROKER (B.unpack $ strEncodeBytes srv1) $ NETWORK NEUnknownCAError)
          describe "server with password" $ do
            let auth = Just "abcd"
                srv :: HasTestEnv => Maybe BasicAuth -> XFTPServerWithAuth

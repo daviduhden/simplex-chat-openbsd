@@ -6,7 +6,7 @@ block unrelated temporary files when their inodes are reused.
 Index: tests/MobileTests.hs
 --- tests/MobileTests.hs.orig
 +++ tests/MobileTests.hs
-@@ -41,7 +41,6 @@
+@@ -42,7 +42,6 @@ import Foreign.Ptr
  import Foreign.StablePtr
  import Foreign.Storable (peek)
  import GHC.IO.Encoding (setLocaleEncoding, setFileSystemEncoding, setForeignEncoding)
@@ -14,7 +14,7 @@ Index: tests/MobileTests.hs
  import GHC.IO.Handle.FD (fdToHandle)
  import ImageTests (pngShortImageData, pngSideAbove16384)
  import JSONFixtures
-@@ -585,7 +584,7 @@
+@@ -597,7 +596,7 @@ testResizeImageFdCApi ps = do
    (peekCAString =<< cChatResizeImageFdUri oversized 14000) `shouldReturn` ""
    isOpen oversized oversizedFile `shouldReturn` False
    where

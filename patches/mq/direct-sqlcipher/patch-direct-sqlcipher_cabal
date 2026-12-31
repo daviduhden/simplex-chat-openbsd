@@ -12,4 +12,4 @@ Index: direct-sqlcipher.cabal
 +    include-dirs: /usr/local/include/sqlcipher
      cpp-options:     -Ddirect_sqlite_systemlib
    else
-     c-sources:        cbits/sqlite3.c
+     c-sources:        cbits/direct-sqlcipher.c

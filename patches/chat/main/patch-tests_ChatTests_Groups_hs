@@ -30,7 +30,7 @@ arrived on every member.
 Index: tests/ChatTests/Groups.hs
 --- tests/ChatTests/Groups.hs.orig
 +++ tests/ChatTests/Groups.hs
-@@ -6721,11 +6721,21 @@ testGroupMsgForwardBlockedToModerators =
+@@ -6770,11 +6770,21 @@ testGroupMsgForwardBlockedToModerators =
 
  setupGroupForwarding :: TestCC -> TestCC -> TestCC -> IO ()
  setupGroupForwarding host invitee1 invitee2 = do
@@ -54,7 +54,7 @@ Index: tests/ChatTests/Groups.hs
    -- set up test: break connections between invitee1 and invitee2 to enable group forwarding
    void $ withCCTransaction invitee1 $ \db ->
      DB.execute
-@@ -6746,6 +6756,10 @@ setupGroupForwarding host invitee1 invit
+@@ -6795,6 +6805,10 @@ setupGroupForwarding host invitee1 invit
 
    setupGroupForwardingVectors host invitee1 invitee2
 
@@ -65,7 +65,7 @@ Index: tests/ChatTests/Groups.hs
  setupGroupForwardingVectors :: TestCC -> TestCC -> TestCC -> IO ()
  setupGroupForwardingVectors host invitee1 invitee2 = do
    invitee1Name <- userName invitee1
-@@ -6802,8 +6816,8 @@ testGroupMsgForwardDeduplicate =
+@@ -6851,8 +6865,8 @@ testGroupMsgForwardDeduplicate =
      \alice bob cath -> do
        createGroup3 "team" alice bob cath
 
@@ -75,7 +75,7 @@ Index: tests/ChatTests/Groups.hs
 
        bob #> "#team hi there"
        alice <# "#team bob> hi there"
-@@ -8767,12 +8781,12 @@ testGroupHistoryDisappearingMessage =
+@@ -8816,12 +8830,12 @@ testGroupHistoryDisappearingMessage =
        threadDelay 1000000
 
        -- 3 seconds so that messages 2 and 3 are not deleted for alice before sending history to cath
@@ -91,7 +91,7 @@ Index: tests/ChatTests/Groups.hs
 
        bob #> "#team 2"
        alice <# "#team bob> 2"
-@@ -10268,7 +10282,9 @@ testGroupMemberInactive ps = do
+@@ -10317,7 +10331,9 @@ testGroupMemberInactive ps = do
          bob <# "#team alice> hi"
          bob #> "#team hey"
          alice <# "#team bob> hey"
@@ -102,7 +102,7 @@ Index: tests/ChatTests/Groups.hs
 
        -- bob is offline
        alice #> "#team 1"
-@@ -10307,6 +10323,12 @@ testGroupMemberInactive ps = do
+@@ -10356,6 +10372,12 @@ testGroupMemberInactive ps = do
          bob #> "#team hey"
          alice <# "#team bob> hey"
    where
@@ -115,7 +115,7 @@ Index: tests/ChatTests/Groups.hs
      serverCfg' =
        (smpServerCfg ps)
          { transports = [(smpTestPort2 ps, transport @TLS, False)],
-@@ -13489,7 +13511,7 @@ checkMemberRow :: HasCallStack => TestCC
+@@ -13538,7 +13560,7 @@ checkMemberRow :: HasCallStack => TestCC
  checkMemberRow cc name expectedRole = memberRoles cc name `shouldReturn` maybeToList expectedRole
 
  waitMemberRow :: HasCallStack => TestCC -> T.Text -> Maybe T.Text -> IO ()

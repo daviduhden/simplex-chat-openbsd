@@ -4,7 +4,7 @@ orderly shutdown path that persists store logs and stats.
 Index: src/Simplex/Messaging/Server.hs
 --- src/Simplex/Messaging/Server.hs.orig
 +++ src/Simplex/Messaging/Server.hs
-@@ -69,7 +69,6 @@
+@@ -69,7 +69,6 @@ import qualified Data.ByteString.Lazy.Ch
  import Data.ByteString.Short (ShortByteString)
  import qualified Data.ByteString.Short as SB
  import Data.Constraint (Dict (..))
@@ -12,7 +12,7 @@ Index: src/Simplex/Messaging/Server.hs
  import Data.Either (fromRight, isRight, partitionEithers)
  import Data.Foldable (foldrM)
  import Data.Functor (($>), (<&>))
-@@ -98,7 +97,6 @@
+@@ -98,7 +97,6 @@ import Data.Typeable (cast)
  import qualified Data.X509 as X
  import qualified Data.X509.Validation as XV
  import GHC.Conc (listThreads, threadStatus)
@@ -20,7 +20,7 @@ Index: src/Simplex/Messaging/Server.hs
  import GHC.Conc.Sync (threadLabel)
  import GHC.IORef (atomicSwapIORef)
  import GHC.Stats (getRTSStats)
-@@ -140,6 +138,7 @@
+@@ -141,6 +139,7 @@ import System.Environment (lookupEnv)
  import System.Exit (exitFailure, exitSuccess)
  import System.IO (hPrint, hPutStrLn, hSetNewlineMode, universalNewlineMode)
  import System.Mem.Weak (deRefWeak)
@@ -28,7 +28,7 @@ Index: src/Simplex/Messaging/Server.hs
  import UnliftIO (timeout)
  import UnliftIO.Concurrent
  import UnliftIO.Directory (doesFileExist, renameFile)
-@@ -220,13 +219,13 @@
+@@ -221,13 +220,13 @@ smpServer started cfg@ServerConfig {tran
 
      sigIntHandlerThread :: M s ()
      sigIntHandlerThread = do

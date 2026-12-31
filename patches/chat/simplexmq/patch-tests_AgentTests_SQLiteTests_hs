@@ -20,7 +20,7 @@ Index: tests/AgentTests/SQLiteTests.hs
  import Control.Monad (forM_, replicateM_, when)
  import Control.Monad.Trans.Except
  import Crypto.Random (ChaChaDRG)
-@@ -47,7 +48,7 @@ import Simplex.Messaging.Agent.Store
+@@ -52,7 +53,7 @@ import Simplex.Messaging.Agent.Store
  import Simplex.Messaging.Agent.Store.AgentStore
  import Simplex.Messaging.Agent.Store.Migrations.App (appMigrations)
  import Simplex.Messaging.Agent.Store.SQLite
@@ -29,7 +29,7 @@ Index: tests/AgentTests/SQLiteTests.hs
  import qualified Simplex.Messaging.Agent.Store.SQLite.DB as DB
  import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (..), MigrationConfirmation (..))
  import qualified Simplex.Messaging.Crypto as C
-@@ -72,11 +73,10 @@ withStore :: SpecWith DBStore -> Spec
+@@ -77,11 +78,10 @@ withStore :: SpecWith DBStore -> Spec
  withStore = before createStore' . after removeStore
 
  withStore2 :: SpecWith (DBStore, DBStore) -> Spec
@@ -40,10 +40,10 @@ Index: tests/AgentTests/SQLiteTests.hs
 -    connect2 = do
 -      s1@DBStore {dbFilePath} <- createStore'
 +    connect2 = E.bracketOnError createStore' removeStore $ \s1@DBStore {dbFilePath} -> do
-       s2 <- connectSQLiteStore $ DBOpts dbFilePath [] "" False False DB.TQOff
+       s2 <- connectSQLiteStore $ DBOpts dbFilePath [] "" False False DB.TQOff True
        pure (s1, s2)
 
-@@ -94,11 +94,8 @@ createEncryptedStore key keepKey = do
+@@ -99,11 +99,8 @@ createEncryptedStore key keepKey = do
 
  removeStore :: DBStore -> IO ()
  removeStore db@DBStore {dbFilePath} = do
@@ -56,7 +56,7 @@ Index: tests/AgentTests/SQLiteTests.hs
 
  storeTests :: Spec
  storeTests = do
-@@ -111,6 +108,20 @@ storeTests = do
+@@ -117,6 +114,20 @@ storeTests = do
      describe "db setup" $ do
        testCompiledThreadsafe
        testForeignKeysEnabled
@@ -75,9 +75,9 @@ Index: tests/AgentTests/SQLiteTests.hs
 +        withTransaction st (\db -> DB.query_ db "SELECT id FROM savepoint_test ORDER BY id")
 +          `shouldReturn` [Only (1 :: Int), Only 3]
        testShortByteStringField
-     describe "execSQL" $ do
-       testExecSQL
-@@ -152,6 +163,19 @@ storeTests = do
+     describe "statement cache" $ do
+       testStatementReuse
+@@ -166,6 +177,19 @@ storeTests = do
        it "should keep only the newest skipped message keys" testGetSkippedMsgKeys
        describe "Work items" $ do
          it "should getPendingQueueMsg" testGetPendingQueueMsg
@@ -97,7 +97,7 @@ Index: tests/AgentTests/SQLiteTests.hs
          it "should getPendingServerCommand" testGetPendingServerCommand
          it "should getNextRcvChunkToDownload" testGetNextRcvChunkToDownload
          it "should getNextRcvFileToDecrypt" testGetNextRcvFileToDecrypt
-@@ -952,6 +976,8 @@ testGetNextSndChunkToUpload st = do
+@@ -1108,6 +1132,8 @@ testGetNextSndChunkToUpload st = do
      Right fId2 <- createSndFile db g 1 (CryptoFile "filepath" Nothing) 1 "filepath" testFileSbKey testFileCbNonce Nothing Nothing
      updateSndFileEncrypted db 2 (FileDigest "abc") [(XFTPChunkSpec "filepath" 1 1, FileDigest "ghi")]
      createSndFileReplica_ db 2 newSndChunkReplica1

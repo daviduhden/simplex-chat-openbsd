@@ -120,6 +120,6 @@ Index: tests/XFTPServerTests.hs
  testFileStorageQuota fsType = withXFTPServerConfigOn (updateXFTPCfg (cfgFS fsType) $ \c -> c {fileSizeQuota = Just $ chSize * 2}) $
 @@ -664,4 +713,3 @@ testStaleWebSession =
        decoded <- either (error . show) pure $ C.unPad respBody
-       decoded `shouldBe` smpEncode SESSION
+       decoded `shouldBe` smpEncodeBytes SESSION
 
 -

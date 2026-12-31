@@ -8,7 +8,7 @@ Keep upstream TLS session identifiers for wire compatibility.
 Index: src/Simplex/Messaging/Transport.hs
 --- src/Simplex/Messaging/Transport.hs.orig
 +++ src/Simplex/Messaging/Transport.hs
-@@ -146,7 +146,7 @@ import Simplex.Messaging.Server.Informat
+@@ -147,7 +147,7 @@ import Simplex.Messaging.Server.Informat
  import Simplex.Messaging.SystemTime (SystemSeconds)
  import Simplex.Messaging.Transport.Buffer
  import Simplex.Messaging.Transport.Shared
@@ -17,7 +17,7 @@ Index: src/Simplex/Messaging/Transport.hs
  import Simplex.Messaging.Version
  import Simplex.Messaging.Version.Internal
  import System.IO.Error (isEOFError)
-@@ -355,7 +355,7 @@ type ALPN = ByteString
+@@ -356,7 +356,7 @@ type ALPN = ByteString
 
  connectTLS :: T.TLSParams p => Maybe HostName -> TransportConfig -> p -> Socket -> IO T.Context
  connectTLS host_ TransportConfig {logTLSErrors} params sock =
@@ -26,7 +26,7 @@ Index: src/Simplex/Messaging/Transport.hs
      logHandshakeErrors (T.handshake ctx) $> ctx
    where
      logHandshakeErrors = if logTLSErrors then (`catchOwn'` logThrow) else id
-@@ -379,6 +379,9 @@ withTlsUnique cxt f =
+@@ -380,6 +380,9 @@ withTlsUnique cxt f =
        STServer -> T.getPeerFinished
        STClient -> T.getFinished
 

@@ -9,7 +9,7 @@ Avoid shadowing the imported value helper in the local sandbox parsers.
 Index: src/Simplex/Messaging/Server/Main.hs
 --- src/Simplex/Messaging/Server/Main.hs.orig
 +++ src/Simplex/Messaging/Server/Main.hs
-@@ -83,6 +83,7 @@ import Simplex.Messaging.Transport.HTTP2
+@@ -84,6 +84,7 @@ import Simplex.Messaging.Transport.HTTP2
  import Simplex.Messaging.Transport.Server (ServerCredentials (..), defaultCredentialCheckInterval, mkTransportServerConfig)
  import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8)
  import System.Directory (createDirectoryIfMissing, doesDirectoryExist, doesFileExist)
@@ -17,7 +17,7 @@ Index: src/Simplex/Messaging/Server/Main.hs
  import System.Exit (exitFailure)
  import System.FilePath (combine)
  import System.IO (BufferMode (..), hSetBuffering, stderr, stdout)
-@@ -127,7 +128,13 @@ smpServerCLI_ generateSite serveStaticFi
+@@ -128,7 +129,13 @@ smpServerCLI_ generateSite serveStaticFi
          True -> exitError $ "Error: server is already initialized (" <> iniFile <> " exists).\nRun `" <> executableName <> " start`."
          _ -> initializeServer opts
      OnlineCert certOpts -> withIniFile $ \_ -> genOnline cfgPath certOpts
@@ -32,7 +32,7 @@ Index: src/Simplex/Messaging/Server/Main.hs
      Delete -> do
        confirmOrExit
          "WARNING: deleting the server will make all queues inaccessible, because the server identity (certificate fingerprint) will change.\nTHIS CANNOT BE UNDONE!"
-@@ -271,6 +278,69 @@ smpServerCLI_ generateSite serveStaticFi
+@@ -272,6 +279,69 @@ smpServerCLI_ generateSite serveStaticFi
        doesFileExist iniFile >>= \case
          True -> readIniFile iniFile >>= either exitError a
          _ -> exitError $ "Error: server is not initialized (" <> iniFile <> " does not exist).\nRun `" <> executableName <> " init`."

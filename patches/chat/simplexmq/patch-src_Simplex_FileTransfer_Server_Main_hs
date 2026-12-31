@@ -37,7 +37,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
  import qualified Data.List.NonEmpty as L
  import Data.Map.Strict (Map)
  import qualified Data.Map.Strict as M
-@@ -33,11 +36,15 @@
+@@ -33,11 +36,15 @@ import Simplex.FileTransfer.Chunks
  import Simplex.FileTransfer.Description (FileSize (..))
  import Simplex.FileTransfer.Server (runXFTPServer)
  import Simplex.FileTransfer.Server.Env (XFTPServerConfig (..), XFTPStoreConfig, defFileExpirationHours, defaultFileExpiration, defaultInactiveClientExpiration, readFileStoreType, runWithStoreConfig, checkFileStoreMode, importToDatabase, exportFromDatabase)
@@ -53,7 +53,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
  import Simplex.Messaging.Server.CLI
  import Simplex.Messaging.Server.Expiration
  import Simplex.Messaging.Server.Information (ServerPublicInfo (..))
-@@ -48,11 +55,26 @@
+@@ -48,11 +55,26 @@ import Simplex.Messaging.Transport.Clien
  import Simplex.Messaging.Transport.HTTP2 (httpALPN)
  import Simplex.Messaging.Transport.Server (ServerCredentials (..), TransportServerConfig (..), acceptCredential, defaultCredentialCheckInterval, mkTransportServerConfig)
  import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8, tshow)
@@ -82,7 +82,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
  xftpServerCLI :: FilePath -> FilePath -> IO ()
  xftpServerCLI = xftpServerCLI_ (\_ _ _ _ -> pure ()) (\_ -> pure ())
 
-@@ -63,6 +85,7 @@
+@@ -63,6 +85,7 @@ xftpServerCLI_ ::
    FilePath ->
    IO ()
  xftpServerCLI_ generateSite serveStaticFiles cfgPath logPath = do
@@ -90,7 +90,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
    getCliCommand' (cliCommandP cfgPath logPath iniFile) serverVersion >>= \case
      Init opts ->
        doesFileExist iniFile >>= \case
-@@ -74,7 +97,27 @@
+@@ -74,7 +97,27 @@ xftpServerCLI_ generateSite serveStaticF
          _ -> exitError $ "Error: server is not initialized (" <> iniFile <> " does not exist).\nRun `" <> executableName <> " init`."
      Start opts ->
        doesFileExist iniFile >>= \case
@@ -119,7 +119,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
          _ -> exitError $ "Error: server is not initialized (" <> iniFile <> " does not exist).\nRun `" <> executableName <> " init`."
      Database cmd ->
        doesFileExist iniFile >>= \case
-@@ -90,6 +133,68 @@
+@@ -90,6 +133,68 @@ xftpServerCLI_ generateSite serveStaticF
    where
      iniFile = combine cfgPath "file-server.ini"
      serverVersion = "SimpleX XFTP server v" <> simplexmqVersionCommit
@@ -188,7 +188,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
      defaultServerPort = "443"
      executableName = "file-server"
      storeLogFilePath = combine logPath "file-server-store.log"
-@@ -124,95 +229,95 @@
+@@ -124,95 +229,95 @@ xftpServerCLI_ generateSite serveStaticF
        printServiceInfo serverVersion srv
        where
          iniFileContent host =
@@ -331,7 +331,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
 +            <> "\n"
 +            <> "[FILES]\n"
              <> ("path = " <> T.pack filesPath <> "\n")
-             <> ("storage_quota = " <> safeDecodeUtf8 (strEncode fileSizeQuota) <> "\n")
+             <> ("storage_quota = " <> safeDecodeUtf8 (strEncodeBytes fileSizeQuota) <> "\n")
 -            <> "\n\
 -               \[INACTIVE_CLIENTS]\n\
 -               \# TTL and interval to check inactive clients\n\
@@ -364,7 +364,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
        hSetBuffering stdout LineBuffering
        hSetBuffering stderr LineBuffering
        fp <- checkSavedFingerprint cfgPath defaultX509Config
-@@ -289,7 +394,7 @@
+@@ -289,7 +394,7 @@ xftpServerCLI_ generateSite serveStaticF
                fileIdSize = 16,
                serverStoreCfg,
                storeLogFile = enableStoreLog $> storeLogFilePath,
@@ -373,7 +373,7 @@ Index: src/Simplex/FileTransfer/Server/Main.hs
                fileSizeQuota = either error unFileSize <$> strDecodeIni "FILES" "storage_quota" ini,
                allowedChunkSizes = serverChunkSizes,
                allowNewFiles = fromMaybe True $ iniOnOff "AUTH" "new_files" ini,
-@@ -390,7 +495,7 @@
+@@ -390,7 +495,7 @@ cliCommandP cfgPath logPath iniFile =
            ( long "sign-algorithm"
                <> short 'a'
                <> help "Signature algorithm used for TLS certificates: ED25519, ED448"
