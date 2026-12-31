@@ -84,7 +84,7 @@ native jobs and the openbsd diagnostic project must use the same value.
 | Test build | Coverage to check |
 | --- | --- |
 | Chat, both stores | Protocol, JSON, markdown, views, image handling, names, profiles, direct and group messages, relays, file transfer, remote sessions, directory bot, store service and simulated providers |
-| Chat, SQLite | Chat and agent SQLCipher stores, schema and foreign key index checks, migration round trips, query plans, mobile API, WebRTC encryption and bot API generation |
+| Chat, SQLite | Chat and agent SQLCipher stores, schema and foreign key index checks, migration round trips, mobile API, WebRTC encryption and bot API generation; upstream query-plan examples are Linux-only |
 | Chat, PostgreSQL | `+client_postgres` on Chat and vendored MQ, chat and store service PostgreSQL schema dumps, migrations and per-client database clones |
 | MQ, both server builds | Encoding, crypto, protocol versions, storage logs, batching, retries, locks, TLS, SMP in memory, proxies, agent API, name resolution, XFTP, web, reports and remote control |
 | MQ, SQLite | `-client_postgres -server_postgres`, SQLite agent migrations, schema dump, foreign key index checks and temporary files |
@@ -125,10 +125,13 @@ reproducibility.
 
 ### Database prerequisites
 
-- Install the SQLite CLI for `.schema --indent` and `.lint fkey-indexes`
+- Install the SQLite CLI for `.schema` and `.lint fkey-indexes`
   alongside system SQLCipher. Review generated SQL and API file changes
   against the clean tree. Preserve upstream migration comparison exceptions
-  listed in the respective `Test.hs` and schema dump modules.
+  listed in the respective `Test.hs` and schema dump modules. Schema dump
+  tests compare raw `.schema` output and the checked-in fixture after
+  canonicalizing whitespace, SQL comments and punctuation spacing outside
+  quoted text; they use temporary files instead of rewriting fixtures.
 - **Never connect these suites to an existing PostgreSQL cluster.** The
   helpers terminate connections and drop databases and roles before and
   after tests. Even a filtered Chat run initializes the PostgreSQL fixture
@@ -147,9 +150,12 @@ reproducibility.
   Upstream Linux jobs use PostgreSQL 17 for Chat and 15 for MQ with
   connection limits of 3,000 and 500 respectively. The manual release
   harness configures the disposable OpenBSD cluster with those limits,
-  disables `fsync`, assigns `_postgresql` to the raised `postgresql`
-  login class (`maxproc` 4096, `openfiles` 4096) and raises SysV
-  semaphore, process, thread and file limits. It also sets
+  disables `fsync` and full-page writes, uses minimal WAL without
+  archiving or WAL senders, disables autovacuum, reduces checkpoint
+  frequency and work-memory limits, and adds a small swap file when the
+  guest disk has room. It assigns `_postgresql` to the raised
+  `postgresql` login class (`maxproc` 4096, `openfiles` 4096) and raises
+  SysV semaphore, process, thread and file limits. It also sets
   `kern.somaxconn` to 1024 so `listen(2)` accepts the MQ proxy stress
   test's 500 concurrent sessions instead of clamping to the default 128,
   installs a text `/etc/login.conf.d/pbuild` fragment that raises the
@@ -157,12 +163,18 @@ reproducibility.
   concurrent Chat/PostgreSQL sockets, and checks the active `ulimit -n`
   before running the suite. The fragments are not passed to `cap_mkdb`
   individually because their `tc=` references resolve through
-  `/etc/login.conf`. SQLite schema verification normalizes whitespace and
-  compares dumps in temporary files instead of rewriting fixtures.
-  PostgreSQL schema verification uses a temporary file and closes its
-  connection pool instead of leaking backends. The harness prints the
-  PostgreSQL log tail when a suite fails. Record the actual server
-  versions, resource limits and job count for the guest.
+  `/etc/login.conf`. Test fixtures lower each PostgreSQL priority and
+  normal connection pool to four connections, and test service helpers
+  close both chat and agent stores after cancellation to bound backend
+  memory, descriptors and connection churn. SQLite schema verification
+  normalizes `--` comments, whitespace and punctuation spacing and
+  compares raw `.schema` dumps in temporary files instead of rewriting
+  fixtures. PostgreSQL schema verification uses a temporary file and
+  closes its connection pool instead of leaking backends. The harness
+  prints periodic guest resource samples and, on failure, the
+  PostgreSQL log tail, guest memory/swap state and kernel message tail.
+  Record the actual server versions, resource limits and job count for
+  the guest.
 
 ## Native entry points
 
@@ -266,11 +278,14 @@ project and package cache. Do not ship an executable from a test plan.
   the fixtures it needs for certificate rotation and cleanup.
 - Chat retains the broadcast bot example. The bot consumes controller
   events independently of the interactive REPL. The OpenBSD patch enables
-  the SQLite store service schema checks even with `CI=true`.
-  The SQLite suite unconditionally compares both regenerated query
-  plan files with their pinned contents. Preserve the diff from the
-  first run if the system SQLCipher planner produces a different plan.
-  Never retry against files overwritten by the failing test.
+  the SQLite store service schema checks even with `CI=true`. The
+  upstream `Save query plans` examples stay Linux-only because the
+  SQLCipher planner differs on OpenBSD; do not treat that skip as a
+  failure, and keep the platform guard in `tests/Test.hs`. Schema dump
+  comparisons use temporary files and never overwrite the checked-in
+  fixtures. Remote session tests bind local host addresses to loopback,
+  and mobile image-fd tests open image descriptors without GHC's file
+  lock wrapper.
 - MQ retains both the six- and 200-subscription batching cases.
   The runner sets `CI=true` to include the 500-by-20 proxy case and
   enables `+slow_servers` for delayed responses. The WebSockets server

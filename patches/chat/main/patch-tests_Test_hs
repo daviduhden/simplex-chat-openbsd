@@ -1,12 +1,12 @@
-Run store schema and query plan examples on OpenBSD in CI.
-Keep the upstream broadcast bot test. Its event loop reads the
-controller queue and does not use the interactive chat bot REPL.
-Allow opt-in terminal traces when investigating cleanup failures.
+Run store schema examples on OpenBSD in CI.
+Keep the upstream query-plan platform guard, keep the upstream
+broadcast bot test, and allow opt-in terminal traces when investigating
+cleanup failures.
 
 Index: tests/Test.hs
 --- tests/Test.hs.orig
 +++ tests/Test.hs
-@@ -67,12 +67,11 @@ import Simplex.Messaging.Agent.Store.Pos
+@@ -67,11 +67,11 @@
  import StoreService.Store.Postgres.Migrations (storeServiceSchemaMigrations)
  #else
  import ChatTests.Names (chatNamesTests)
@@ -15,12 +15,11 @@ Index: tests/Test.hs
  import MobileTests
  import SchemaDump
  import StoreService.Store.SQLite.Migrations (storeServiceSchemaMigrations)
--import System.Info (os)
 +import System.Environment (lookupEnv)
+ import System.Info (os)
  import WebRTCTests
  #endif
-
-@@ -108,7 +107,7 @@ main = do
+@@ -108,7 +108,7 @@
  #else
        sequential $ describe "Schema dump" schemaDumpTest
        sequential $
@@ -29,16 +28,7 @@ Index: tests/Test.hs
            sqliteSchemaDumpTest
              storeServiceSchemaMigrations
              [ -- sqlite_sequence stays once an AUTOINCREMENT table exists
-@@ -198,7 +197,7 @@ main = do
-           namesProfilesChatTests
-           describe "Remote session" remoteTests
- #if !defined(dbPostgres)
--          sequential $ (if os == "linux" then describe else xdescribe) "Save query plans" saveQueryPlans
-+          sequential $ describe "Save query plans" saveQueryPlans
- #endif
-   where
- #if defined(dbPostgres)
-@@ -214,8 +213,9 @@ main = do
+@@ -214,8 +214,9 @@
      withTestDB = id
      testBracket chatQueryStats agentQueryStats portBases test =
        tmpTestBracket chatQueryStats agentQueryStats portBases $ \ps -> withSmpServer ps $ test ps

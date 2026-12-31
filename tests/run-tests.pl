@@ -843,6 +843,10 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
             qr/handshake `onException` cleanupAfterSpawn/,
             'worker handshake preserves cleanup on failure'
         );
+        like( $privsep_patch, qr/failed to reap worker process/,
+            'worker reaping fails closed if the helper cannot be reaped' );
+        unlike( $privsep_patch, qr/signalProcess|sigKILL/,
+            'worker reaping does not require the proc promise' );
         for my $func (qw(storageFileExists removeStorageFile)) {
             like(
                 $privsep_patch,
@@ -2144,6 +2148,24 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         'test-upstream prints the PostgreSQL log on failure' );
     like( $source, qr/PostgreSQL test cluster failed to start/,
         'test-upstream prints the PostgreSQL log on startup failure' );
+    like( $source, qr/swapctl -a \/var\/swap/,
+        'test-upstream adds disposable guest swap for PostgreSQL suites' );
+    like( $source, qr/df -k \/var \| awk/,
+        'test-upstream checks free space on the PostgreSQL data filesystem' );
+    like( $source, qr/-c full_page_writes=off/,
+        'test-upstream disables full-page writes on the disposable cluster' );
+    like( $source, qr/-c wal_level=minimal/,
+        'test-upstream minimizes WAL generation for PostgreSQL tests' );
+    like( $source, qr/-c max_wal_senders=0/,
+        'test-upstream disables WAL senders for PostgreSQL tests' );
+    like( $source, qr/-c checkpoint_timeout=30min/,
+        'test-upstream reduces PostgreSQL checkpoint frequency' );
+    like( $source, qr/-c autovacuum=off/,
+        'test-upstream disables autovacuum on the disposable cluster' );
+    like( $source, qr/\[guest diag %s\]/,
+        'test-upstream emits periodic guest resource diagnostics' );
+    like( $source, qr/printf '%s\\n' 'Guest diagnostics:'/,
+        'test-upstream emits guest diagnostics after PostgreSQL failure' );
     for my $patch (
         'patches/mq/main/patch-tests_RSLVTests_hs',
         'patches/chat/simplexmq/patch-tests_RSLVTests_hs'
@@ -2156,6 +2178,10 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
             "$patch widens the resolver concurrency timing window" );
         like( $text, qr/resolverTimeoutMs = 5000/,
             "$patch keeps resolver lookups in flight during the cap check" );
+        like( $text, qr/rs <- tPut h \$ L\.fromList \$ map transmission \[1 \.\. n\]/,
+            "$patch batches all RSLV transmissions in one protocol block" );
+        unlike( $text, qr/^\+.*forM_/m,
+            "$patch removes per-RSLV writes that serialize on socket backpressure" );
     }
     for my $patch (
         'patches/mq/main/patch-tests_NamesResolverServer_hs',
@@ -2225,14 +2251,152 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         open my $pf, '<:raw', $patch or die "open $patch: $!\n";
         my $text = do { local $/; <$pf> // '' };
         close $pf;
-        like( $text, qr/normalizeSchema = unwords \. words/,
+        like( $text, qr/normalizeSchema = go Normal Nothing False/,
             "$patch canonicalizes SQLite schema whitespace" );
+        like( $text,
+            qr/go Normal prev pending \('-':'-':cs\) = go LineComment prev True cs/,
+            "$patch ignores SQL line comments without altering quoted text" );
+        like( $text, qr/go BlockComment prev pending/,
+            "$patch ignores SQL block comments without altering quoted text" );
+        like( $text, qr/go SingleQuote _ _ \('\\'':'\\'':cs\)/,
+            "$patch preserves doubled single quotes in schema literals" );
+        like( $text, qr/isWord c = isAlphaNum c \|\| c == '_' \|\| c == '\$'/,
+            "$patch preserves token boundaries while removing formatting" );
+        like( $text, qr/^\+\s+void \$ readCreateProcess \(shell \$ "sqlite3 " <> dbPath <> " '\.schema' > "/m,
+            "$patch reads raw SQLite .schema output" );
+        unlike( $text, qr/^\+.*\.schema --indent/m,
+            "$patch does not request .schema --indent formatting" );
         like( $text, qr/getSchema (?:testDB|dbFilePath) testSchema/,
             "$patch verifies SQLite dumps in a temporary file" );
         like( $text, qr/closeDBStore st' >> removeFile (?:testDB|dbFilePath)/,
             "$patch removes the SQLite verification database on failure" );
         unlike( $text, qr/^\+.*getSchema (?:testDB|dbFilePath) (?:appSchema|srcSchemaPath)/m,
             "$patch does not overwrite the SQLite schema fixture" );
+    }
+    {
+        my $patch =
+          'patches/chat/main/patch-src_Simplex_Chat_Store_SQLite_Migrations_chat_schema_sql';
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        my $added = () = $text =~ /^\+CREATE TABLE "/mg;
+        is( $added, 5,
+            "$patch removes IF NOT EXISTS from the five recreated tables" );
+        unlike( $text, qr/^\+.*prev_dh_priv_key.*STRICT/m,
+            "$patch preserves the SQL comment and closing-parenthesis layout" );
+    }
+    {
+        my $patch = 'patches/chat/main/patch-tests_Test_hs';
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/import System\.Info \(os\)/,
+            "$patch keeps the platform guard import" );
+        unlike( $text, qr/^\+.*"Save query plans"/m,
+            "$patch does not enable query plan fixtures on OpenBSD" );
+        unlike( $text, qr/^-.*System\.Info \(os\)/m,
+            "$patch keeps the upstream platform guard import" );
+        like( $text, qr/describe "Store service schema dump"/,
+            "$patch runs store service schema comparison on OpenBSD" );
+        like( $text, qr/lookupEnv "SIMPLEX_TEST_OUTPUT"/,
+            "$patch keeps opt-in terminal traces" );
+    }
+    {
+        my $patch = 'patches/chat/main/patch-tests_MobileTests_hs';
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/withFilePath path \$ \\p -> c_open p o_RDONLY 0/,
+            "$patch opens test image descriptors without GHC file locking" );
+        unlike( $text, qr/^\+.*FD\.openFile/m,
+            "$patch removes the locked low-level FD.openFile path" );
+    }
+    {
+        my $patch = 'patches/chat/main/patch-tests_RemoteTests_hs';
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        my $count = () = $text =~ /addr=127\.0\.0\.1 iface=/g;
+        is( $count, 5,
+            "$patch binds every local remote-session test host to loopback" );
+        like( $text,
+            qr{/start remote host 1 multicast=on addr=127\.0\.0\.1 iface=},
+            "$patch keeps multicast before the address option" );
+    }
+    {
+        my $patch = 'patches/chat/main/patch-tests_ChatClient_hs';
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/tryPutTMVar started False/,
+            "$patch avoids blocking on a filled server-start signal" );
+        like( $text,
+            qr/isAsync e = case \(E\.fromException e :: Maybe E\.AsyncException\)/,
+            "$patch rethrows asynchronous server cancellation" );
+        like( $text, qr/waitStopped stopped/,
+            "$patch waits for the server thread to finish stopping" );
+        like( $text, qr/dbPoolSize = 4/,
+            "$patch bounds Chat PostgreSQL test connection pools" );
+        like( $text, qr/\+\s+poolSize = 4,/,
+            "$patch bounds Chat PostgreSQL schema-dump connection pools" );
+        like( $text,
+            qr/disposeTestChatController ChatController \{smpAgent, chatStore\}/,
+            "$patch adds a helper that closes both service stores" );
+    }
+    for my $patch (
+        'patches/chat/main/patch-tests_Bots_DirectoryTests_hs',
+        'patches/chat/main/patch-tests_Bots_StoreService_BotTests_hs',
+        'patches/chat/main/patch-tests_Bots_StoreService_GroupIntegrationTests_hs',
+        'patches/chat/main/patch-tests_Bots_BroadcastTests_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/disposeTestChatController/,
+            "$patch closes both service stores on cleanup" );
+        unlike( $text, qr/^\+.*disposeAgentClient/m,
+            "$patch replaces agent-only cleanup with full store cleanup" );
+    }
+    for my $patch (
+        'patches/mq/main/patch-tests_SMPClient_hs',
+        'patches/chat/simplexmq/patch-tests_SMPClient_hs',
+        'patches/mq/main/patch-tests_NtfClient_hs',
+        'patches/chat/simplexmq/patch-tests_NtfClient_hs',
+        'patches/mq/main/patch-tests_XFTPClient_hs',
+        'patches/chat/simplexmq/patch-tests_XFTPClient_hs',
+        'patches/mq/main/patch-tests_AgentTests_FunctionalAPITests_hs',
+        'patches/chat/simplexmq/patch-tests_AgentTests_FunctionalAPITests_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/\+\s+poolSize = 4,/,
+            "$patch bounds MQ PostgreSQL test connection pools" );
+    }
+    for my $patch (
+        'patches/mq/main/patch-src_Simplex_Messaging_Transport_KeepAlive_hs',
+        'patches/chat/simplexmq/patch-src_Simplex_Messaging_Transport_KeepAlive_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text,
+            qr/\+#if !defined\(openbsd_HOST_OS\)\n import Foreign\.C \(CInt \(\.\.\)\)\n\+#endif/,
+            "$patch avoids an unused Foreign.C import on OpenBSD" );
+    }
+    for my $patch (
+        'patches/mq/main/patch-tests_AgentTests_FunctionalAPITests_hs',
+        'patches/chat/simplexmq/patch-tests_AgentTests_FunctionalAPITests_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        unlike( $text, qr/^\+restartAgent[AB] ::/m,
+            "$patch removes unused restart agent helpers" );
     }
     for my $patch (
         'patches/mq/main/patch-src_Simplex_Messaging_Agent_Store_SQLite_Common_hs',

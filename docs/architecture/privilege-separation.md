@@ -94,11 +94,12 @@ default service definition.
 7. On `SIGINT` or `SIGTERM`, the parent server performs orderly
    shutdown: XFTP closes its file store metadata and saves statistics
    before the outer cleanup closes the parent endpoint and waits for the
-   worker with a bounded nonblocking reap loop. If the parent dies from
-   an uncatchable signal, the kernel closes its endpoint and the worker
-   exits on EOF. Clean EOF exits normally; malformed frames, protocol
-   violations, confinement failures or unexpected descriptors exit with
-   a failure status. Any transport error marks the worker unavailable,
+   worker with a bounded nonblocking reap loop and failing closed if the
+   helper still cannot be reaped without requesting a kill promise. If
+   the parent dies from an uncatchable signal, the kernel closes its
+   endpoint and the worker exits on EOF. Clean EOF exits normally;
+   malformed frames, protocol violations, confinement failures or
+   unexpected descriptors exit with a failure status. Any transport error marks the worker unavailable,
    and further storage operations fail closed until service restart.
 
 The implementation snapshots the environment before the native fork,

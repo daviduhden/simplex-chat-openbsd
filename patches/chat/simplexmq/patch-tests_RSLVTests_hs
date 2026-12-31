@@ -1,18 +1,22 @@
 Close all protocol clients on success and failure, identify the
-failing proxy setup stage, and widen the timing margin for the
-connection concurrency check on slow hosts.
+failing proxy setup stage, batch all RSLV transmissions so socket
+backpressure cannot serialize client writes while the server enforces
+its concurrency limit, and widen the timing margin for the connection
+concurrency check on slow hosts.
 
 Index: tests/RSLVTests.hs
 --- tests/RSLVTests.hs.orig
 +++ tests/RSLVTests.hs
-@@ -12,6 +12,7 @@
+@@ -12,7 +12,8 @@
  module RSLVTests (rslvTests) where
 
  import Control.Concurrent (threadDelay)
+-import Control.Monad (forM_)
 +import Control.Exception (bracket)
- import Control.Monad (forM_)
++import Control.Monad (unless)
  import Control.Monad.Trans.Except (ExceptT, runExceptT)
  import qualified Data.ByteString.Char8 as B
+ import qualified Data.ByteString.Lazy as LB
 @@ -51,6 +52,7 @@
    )
  import qualified Simplex.Messaging.Protocol as SMP
@@ -77,3 +81,25 @@ Index: tests/RSLVTests.hs
          length <$> resolvePaths reqs `shouldReturn` connCap
          recvResponses h 16 `shouldReturn` replicate 16 (Right (ERR (NAME (RESOLVER "timeout"))))
    where
+@@ -347,13 +351,15 @@
+     <*> metric "simplex_smp_cmd_slot_wait_ms_max"
+     <*> metric "simplex_smp_cmd_slot_wait_ms_sum"
+
+--- | One RSLV per block, so no batch limit applies.
++-- | Send all RSLV transmissions in one block so socket backpressure cannot
++-- serialize the client writes while the server enforces its concurrency limit.
+ sendRslvs :: THandleSMP TLS 'TClient -> String -> Int -> IO ()
+-sendRslvs h@THandle {params} prefix n =
+-  forM_ [1 .. n] $ \i -> do
+-    let TransmissionForAuth {tToSend} = encodeTransmissionForAuth params (CorrId (B.pack $ prefix <> show i), NoEntity, Cmd SResolver (RSLV (NQDomain (domain "alice.simplex"))))
+-    [Right ()] <- tPut h (Right (Nothing, tToSend) :| [])
+-    pure ()
++sendRslvs h@THandle {params} prefix n = do
++  let transmission i =
++        let TransmissionForAuth {tToSend} = encodeTransmissionForAuth params (CorrId (B.pack $ prefix <> show i), NoEntity, Cmd SResolver (RSLV (NQDomain (domain "alice.simplex"))))
++         in Right (Nothing, tToSend)
++  rs <- tPut h $ L.fromList $ map transmission [1 .. n]
++  unless (rs == replicate n (Right ())) $ fail "sendRslvs: failed to send RSLV batch"
+
+ recvResponses :: THandleSMP TLS 'TClient -> Int -> IO [Either ErrorType BrokerMsg]
+ recvResponses h n

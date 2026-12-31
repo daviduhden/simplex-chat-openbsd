@@ -62,6 +62,29 @@ sysctl kern.somaxconn=1024 >/dev/null
 }
 if [ "$backend" = postgresql ]; then
     install -d -m 700 -o _postgresql /var/test-db
+    # Keep a small swap file on the disposable guest when the image has room:
+    # the PostgreSQL suites create and drop thousands of databases and a stalled
+    # page daemon otherwise starves sshd during long runs.
+    if [ ! -e /var/swap ]; then
+        avail_kb=$(df -k /var | awk 'NR == 2 { print $4 }')
+        swap_mb=0
+        if [ "${avail_kb:-0}" -ge 3145728 ]; then
+            swap_mb=1024
+        elif [ "${avail_kb:-0}" -ge 2097152 ]; then
+            swap_mb=512
+        fi
+        if [ "$swap_mb" -gt 0 ]; then
+            if ! (umask 077 && dd if=/dev/zero of=/var/swap bs=1048576 count="$swap_mb" >/dev/null 2>&1); then
+                rm -f /var/swap
+                printf '%s\n' 'Could not create PostgreSQL test swap' >&2
+            elif ! swapctl -a /var/swap >/dev/null 2>&1; then
+                rm -f /var/swap
+                printf '%s\n' 'Could not enable PostgreSQL test swap' >&2
+            fi
+        else
+            printf 'Skipping PostgreSQL test swap: only %s KB free\n' "${avail_kb:-0}" >&2
+        fi
+    fi
     max_connections=500
     if [ "$suite" = chat ]; then max_connections=3000; fi
     # Keep the fragment uncompiled so tc=daemon resolves from /etc/login.conf.
@@ -84,11 +107,25 @@ EOF
     }
     if ! route -T99 exec su -s /bin/ksh _postgresql -c "
         cd /var/test-db && initdb -D data -U postgres -E UTF8 --auth-host=trust --auth-local=reject &&
-        pg_ctl -D data -l postgres.log -o '-h 127.0.0.1 -k /var/test-db -c max_connections=$max_connections -c fsync=off -c synchronous_commit=off' -w start"; then
+        pg_ctl -D data -l postgres.log -o '-h 127.0.0.1 -k /var/test-db -c max_connections=$max_connections -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c wal_level=minimal -c max_wal_senders=0 -c archive_mode=off -c autovacuum=off -c checkpoint_timeout=30min -c checkpoint_completion_target=0.9 -c max_wal_size=1GB -c min_wal_size=256MB -c work_mem=4MB -c maintenance_work_mem=64MB' -w start"; then
         printf '%s\n' 'PostgreSQL test cluster failed to start; log tail:' >&2
         tail -200 /var/test-db/postgres.log >&2 || true
         exit 1
     fi
+    diagnostics_pid=
+    trap 'if [ -n "$diagnostics_pid" ]; then kill "$diagnostics_pid" 2>/dev/null || true; wait "$diagnostics_pid" 2>/dev/null || true; fi' EXIT
+    trap 'exit 1' HUP INT TERM
+    (
+        set +e
+        while sleep 120; do
+            printf '[guest diag %s]\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+            df -k /var / | tail -2
+            swapctl -s 2>/dev/null || true
+            ps axww -o pid,stat,%cpu,%mem,rss,command | sort -k5 -nr | head -6
+            tail -n 2 /var/test-db/postgres.log 2>/dev/null || true
+        done
+    ) &
+    diagnostics_pid=$!
 fi
 # Discover independently, then require exactly the same number of results.
 test_status=0
@@ -112,6 +149,10 @@ if [ "$backend" = postgresql ]; then
             ulimit -a
             psql -h 127.0.0.1 -U postgres -d postgres -Atc "SHOW max_connections"
         ' >&2 || true
+        printf '%s\n' 'Guest diagnostics:' >&2
+        df -k /var / >&2 || true
+        swapctl -s >&2 || true
+        dmesg | tail -100 >&2 || true
     fi
     route -T99 exec su -s /bin/ksh _postgresql -c 'cd /var/test-db && pg_ctl -D data -m fast -w stop' || true
     if [ "$test_status" -ne 0 ]; then

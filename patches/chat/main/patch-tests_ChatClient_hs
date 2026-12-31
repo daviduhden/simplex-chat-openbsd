@@ -17,10 +17,32 @@ reported through the errs map.
 
 Report the actual terminal timeout instead of a fixed expectation.
 
+Keep waiting for the full server thread after shutdown and surface
+startup exceptions instead of blocking on a half-filled signal, and use
+four-connection PostgreSQL priority and normal pools to bound backend
+memory and connection churn on the disposable guest.
+
+Add a shared test helper that closes both the chat and agent stores
+for canceled service controllers, preventing PostgreSQL pool and
+descriptor leaks across the suite.
+
 Index: tests/ChatClient.hs
 --- tests/ChatClient.hs.orig
 +++ tests/ChatClient.hs
-@@ -85,7 +85,8 @@
+@@ -14,10 +14,11 @@
+ module ChatClient where
+
+ import ChatTests.DBUtils
+-import Control.Concurrent (forkIOWithUnmask, killThread, threadDelay)
++import Control.Concurrent (forkIO, forkIOWithUnmask, killThread, threadDelay)
+ import Control.Concurrent.Async
+ import Control.Concurrent.STM
+ import Control.Exception (bracket, bracket_)
++import qualified Control.Exception as E
+ import Control.Logger.Simple (LogLevel (..))
+ import Control.Monad
+ import Control.Monad.Except
+@@ -85,7 +86,8 @@
  import Data.ByteArray (ScrubbedBytes)
  import qualified Data.Map.Strict as M
  import Simplex.Messaging.Agent.Client (agentClientStore)
@@ -30,7 +52,25 @@ Index: tests/ChatClient.hs
  #endif
 
  #if defined(dbPostgres)
-@@ -459,14 +460,17 @@
+@@ -94,7 +96,7 @@
+   DBOpts
+     { connstr = B.pack testDBConnstr,
+       schema = "test_chat_schema",
+-      poolSize = 10,
++      poolSize = 4,
+       createSchema = True
+     }
+
+@@ -224,7 +226,7 @@
+           -- dbSchemaPrefix is not used in tests (except bot tests where it's redefined),
+           -- instead different schema prefix is passed per client so that single test database is used
+           dbSchemaPrefix = "",
+-          dbPoolSize = 10,
++          dbPoolSize = 4,
+           dbCreateSchema = True
+ #else
+         { dbFilePrefix = "./simplex_v1", -- dbFilePrefix is not used in tests (except bot tests where it's redefined)
+@@ -459,14 +461,17 @@
    stopped <- async $ do
      stopChatController cc
      cancel chatAsync
@@ -51,7 +91,7 @@ Index: tests/ChatClient.hs
    case r of
      Just () -> closeDBStore chatStore
      Nothing -> putStrLn "stopTestChat: chat did not stop in 60 seconds"
-@@ -479,7 +483,7 @@
+@@ -479,10 +484,16 @@
          DB.SlowQueryStats
            { count = count + count',
              timeMax = max timeMax timeMax',
@@ -60,7 +100,16 @@ Index: tests/ChatClient.hs
              errs = M.unionWith (+) errs errs'
            }
  #endif
-@@ -588,7 +592,7 @@
++
++-- | Close both stores held by a service controller after its thread stops.
++disposeTestChatController :: ChatController -> IO ()
++disposeTestChatController ChatController {smpAgent, chatStore} = do
++  disposeAgentClient smpAgent
++  closeDBStore chatStore
+
+ withNewTestChat :: HasCallStack => TestParams -> String -> Profile -> (HasCallStack => TestCC -> IO a) -> IO a
+ withNewTestChat ps = withNewTestChatCfgOpts ps testCfg testOpts
+@@ -588,7 +599,7 @@
 
  getTermLine' :: HasCallStack => Maybe String -> TestCC -> IO String
  getTermLine' expected cc@TestCC {printOutput} =
@@ -69,7 +118,7 @@ Index: tests/ChatClient.hs
      Just s -> do
        -- remove condition to always echo virtual terminal
        -- when True $ do
-@@ -601,7 +605,7 @@
+@@ -601,7 +612,7 @@
        let expectedMsg = case expected of
              Just e -> ", expected: " <> show e
              Nothing -> ""
@@ -78,7 +127,7 @@ Index: tests/ChatClient.hs
 
  userName :: TestCC -> IO [Char]
  userName TestCC {chatController = ChatController {currentUser}} =
-@@ -694,6 +698,7 @@
+@@ -694,6 +705,7 @@
        controlPortUserAuth = Nothing,
        controlPortAdminAuth = Nothing,
        dailyBlockQueueQuota = 20,
@@ -86,11 +135,45 @@ Index: tests/ChatClient.hs
        messageExpiration = Just defaultMessageExpiration,
        expireMessagesOnStart = False,
        expireMessagesOnSend = False,
-@@ -812,6 +817,6 @@
-     (\_ -> waitFor started "start" >> f)
-   where
-     waitFor started s =
+@@ -806,12 +818,33 @@
+ serverBracket :: (TMVar Bool -> IO ()) -> IO a -> IO a
+ serverBracket server f = do
+   started <- newEmptyTMVarIO
++  startError <- newEmptyTMVarIO
++  stopped <- newEmptyTMVarIO
+   bracket
+-    (forkIOWithUnmask ($ server started))
+-    (\t -> killThread t >> waitFor started "stop" >> threadDelay 100000)
+-    (\_ -> waitFor started "start" >> f)
+-  where
+-    waitFor started s =
 -      5000000 `timeout` atomically (takeTMVar started) >>= \case
+-        Nothing -> error $ "server did not " <> s
+-        _ -> pure ()
++    ( forkIOWithUnmask $ \unmask ->
++        (unmask (server started) `E.catchAny` handleStartError startError)
++          `E.finally` atomically (putTMVar stopped ())
++    )
++    (\t -> forkIO (killThread t) >> waitStopped stopped >> threadDelay 100000)
++    (\_ -> waitFor started startError >> f)
++  where
++    handleStartError startError e
++      | isAsync e = E.throwIO e
++      | otherwise = do
++          atomically $ putTMVar startError e
++          atomically $ tryPutTMVar started False
++          E.throwIO e
++    isAsync :: E.SomeException -> Bool
++    isAsync e = case (E.fromException e :: Maybe E.AsyncException) of
++      Just _ -> True
++      Nothing -> False
++    waitFor started startError =
 +      30000000 `timeout` atomically (takeTMVar started) >>= \case
-         Nothing -> error $ "server did not " <> s
-         _ -> pure ()
++        Nothing -> error "server did not start"
++        Just True -> pure ()
++        Just False ->
++          atomically (readTMVar startError) >>= \e -> error $ "server did not start: " <> show e
++    waitStopped stopped =
++      30000000 `timeout` atomically (takeTMVar stopped) >>= \case
++        Just () -> pure ()
++        Nothing -> error "server did not stop"

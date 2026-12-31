@@ -5,8 +5,9 @@ to fd 3 and reports setup failures through a close-on-exec pipe. The
 worker unveils only the configured canonical file-store root, drops to a
 fixed pledge set without exec or error, validates relative paths, opens
 files with openat(2) and O_NOFOLLOW, and transfers descriptors with
-bounded IPC frames. The worker PID is tracked and reaped. The default
-server path is unchanged.
+bounded IPC frames. The worker PID is tracked and reaped with a bounded nonblocking wait, and
+reaping fails closed if the helper cannot be reaped. The default server
+path is unchanged.
 
 The worker title omits the program prefix that setproctitle(3) adds.
 Keep reply handling masked and close stray descriptors on every exit.
@@ -14,7 +15,7 @@ Keep reply handling masked and close stray descriptors on every exit.
 Index: src/Simplex/FileTransfer/Server/Privsep.hs
 --- /dev/null
 +++ src/Simplex/FileTransfer/Server/Privsep.hs
-@@ -0,0 +1,692 @@
+@@ -0,0 +1,696 @@
 +{-# LANGUAGE CPP #-}
 +{-# LANGUAGE LambdaCase #-}
 +{-# LANGUAGE NamedFieldPuns #-}
@@ -319,15 +320,19 @@ Index: src/Simplex/FileTransfer/Server/Privsep.hs
 +  restore handshake `onException` cleanupAfterSpawn
 +
 +reapWorker :: ProcessID -> IO ()
-+reapWorker pid = go (50 :: Int)
++reapWorker pid = do
++  reaped <- waitFor 50
++  unless reaped $
++    ioError (userError "file worker: failed to reap worker process")
 +  where
-+    go 0 = pure ()
-+    go n = do
++    waitFor :: Int -> IO Bool
++    waitFor 0 = pure False
++    waitFor n = do
 +      result <- tryIOError (getProcessStatus False False pid)
 +      case result of
-+        Right (Just _) -> pure ()
-+        Right Nothing -> threadDelay 100000 >> go (n - 1)
-+        Left _ -> pure ()
++        Right (Just _) -> pure True
++        Right Nothing -> threadDelay 100000 >> waitFor (n - 1)
++        Left _ -> pure True
 +
 +-- | Stop the active worker, if any, and close its IPC channel.
 +stopFileWorker :: IO ()

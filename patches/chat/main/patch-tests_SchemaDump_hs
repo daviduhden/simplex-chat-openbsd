@@ -1,20 +1,24 @@
 Close schema and query plan stores even when a test fails,
-normalize SQLite schema whitespace across versions, and compare dumps in
-temporary files without rewriting the checked-in fixtures. Preserve
-upstream comparisons against both pinned SQLite plans.
+canonicalize SQLite schema whitespace, comments and punctuation spacing
+across versions from raw .schema output, and compare dumps in temporary
+files without rewriting the checked-in fixtures. Preserve upstream
+comparisons against both pinned SQLite plans on platforms that run them.
 
 Index: tests/SchemaDump.hs
 --- tests/SchemaDump.hs.orig
 +++ tests/SchemaDump.hs
-@@ -8,6 +8,7 @@ module SchemaDump where
+@@ -8,8 +8,10 @@
  import ChatTests.DBUtils
  import Control.Concurrent.STM
  import Control.DeepSeq
 +import Control.Exception (bracket)
  import qualified Control.Exception as E
  import Control.Monad (unless, void)
++import Data.Char (isAlphaNum, isSpace)
  import Data.List (dropWhileEnd)
-@@ -68,24 +69,24 @@ testVerifySchemaDump :: [Migration] -> D
+ import qualified Data.Map.Strict as M
+ import Data.Maybe (fromJust, isJust)
+@@ -68,24 +70,24 @@
  testVerifySchemaDump migrations testDBOpts@DBOpts {dbFilePath} srcSchemaPath = do
    savedSchema <- ifM (doesFileExist srcSchemaPath) (readFile srcSchemaPath) (pure "")
    savedSchema `deepseq` pure ()
@@ -47,7 +51,7 @@ Index: tests/SchemaDump.hs
    removeFile dbFilePath
    whenM (doesFileExist testSchema) $ removeFile testSchema
    where
-@@ -108,8 +109,9 @@ testSchemaMigrations migrations skipComp
+@@ -108,8 +110,9 @@
  testVerifyStrict :: IO ()
  testVerifyStrict = do
    Right st <- createDBStore (DBOpts testDB chatDBFunctions "" False True TQOff) Store.migrations (MigrationConfig MCError Nothing)
@@ -59,26 +63,57 @@ Index: tests/SchemaDump.hs
 
  skipComparisonForUpMigrations :: [String]
  skipComparisonForUpMigrations =
-@@ -155,13 +157,14 @@ skipComparisonForDownMigrations =
+@@ -155,13 +158,44 @@
      "20261124_chat_list_indexes"
    ]
 
++data SqlState = Normal | LineComment | BlockComment | SingleQuote | DoubleQuote | Backtick | Bracket
++
 +normalizeSchema :: String -> String
-+normalizeSchema = unwords . words
++normalizeSchema = go Normal Nothing False
++  where
++    go _ _ _ [] = []
++    go Normal prev pending ('-':'-':cs) = go LineComment prev True cs
++    go Normal prev pending ('/':'*':cs) = go BlockComment prev True cs
++    go Normal prev pending (c:cs)
++      | isSpace c = go Normal prev True cs
++      | c == '\'' = emit prev pending c (go SingleQuote (Just c) False cs)
++      | c == '"' = emit prev pending c (go DoubleQuote (Just c) False cs)
++      | c == '`' = emit prev pending c (go Backtick (Just c) False cs)
++      | c == '[' = emit prev pending c (go Bracket (Just c) False cs)
++      | otherwise = emit prev pending c (go Normal (Just c) False cs)
++    go LineComment prev pending ('\n':cs) = go Normal prev pending cs
++    go LineComment prev pending (_:cs) = go LineComment prev pending cs
++    go BlockComment prev pending ('*':'/':cs) = go Normal prev pending cs
++    go BlockComment prev pending (_:cs) = go BlockComment prev pending cs
++    go SingleQuote _ _ ('\'':'\'':cs) = '\'' : '\'' : go SingleQuote (Just '\'') False cs
++    go SingleQuote _ _ ('\'':cs) = '\'' : go Normal (Just '\'') False cs
++    go SingleQuote _ _ (c:cs) = c : go SingleQuote (Just c) False cs
++    go DoubleQuote _ _ ('"':'"':cs) = '"' : '"' : go DoubleQuote (Just '"') False cs
++    go DoubleQuote _ _ ('"':cs) = '"' : go Normal (Just '"') False cs
++    go DoubleQuote _ _ (c:cs) = c : go DoubleQuote (Just c) False cs
++    go Backtick _ _ ('`':cs) = '`' : go Normal (Just '`') False cs
++    go Backtick _ _ (c:cs) = c : go Backtick (Just c) False cs
++    go Bracket _ _ (']':cs) = ']' : go Normal (Just ']') False cs
++    go Bracket _ _ (c:cs) = c : go Bracket (Just c) False cs
++    emit prev pending c rest =
++      (if pending && maybe False isWord prev && isWord c then " " else "") ++ (c : rest)
++    isWord c = isAlphaNum c || c == '_' || c == '$'
 +
  getSchema :: FilePath -> FilePath -> IO String
  getSchema dbPath schemaPath = do
-   void $ readCreateProcess (shell $ "sqlite3 " <> dbPath <> " '.schema --indent' > " <> schemaPath) ""
+-  void $ readCreateProcess (shell $ "sqlite3 " <> dbPath <> " '.schema --indent' > " <> schemaPath) ""
 -  -- sqlite3 versions differ in breaking lines before AND
 -  sch <- T.replace " \n    AND " " AND " <$> T.readFile schemaPath
 -  T.writeFile schemaPath sch
 -  pure $ T.unpack sch
-+  sch <- normalizeSchema <$> readFile schemaPath
++  void $ readCreateProcess (shell $ "sqlite3 " <> dbPath <> " '.schema' > " <> schemaPath) ""
++  sch <- normalizeSchema . T.unpack <$> T.readFile schemaPath
 +  sch `deepseq` pure sch
 
  getLintFKeyIndexes :: FilePath -> FilePath -> IO String
  getLintFKeyIndexes dbPath lintPath = do
-@@ -196,9 +199,10 @@ saveQueryPlans = it "verify and overwrit
+@@ -196,9 +230,10 @@
        savedPlans `deepseq` pure ()
        recorded <- readTVarIO statsSel
        Right st <- createStore
