@@ -58,10 +58,12 @@ OpenBSD-current is a moving snapshot. Compare the running kernel and
 shared libraries with the release's `.BUILDINFO` and linkage reports
 before installing or upgrading; a newer snapshot can change the ABI.
 `main` carries the current frozen rolling snapshot. Its package version is
-`20261229`, with SimpleX Chat `7.2.0.1` and SimpleXMQ `7.2.2.0`.
-Downloadable signed packages, native validation summaries and current
-platform status are published in [Releases](https://github.com/daviduhden/simplex-chat-openbsd/releases/latest).
-See [compatibility](docs/development/compatibility.md) and
+`20261231`, with SimpleX Chat `7.2.0.1` and SimpleXMQ `7.2.2.0`.
+This snapshot has not been published yet; downloadable signed packages,
+native validation summaries and platform status appear in
+[Releases](https://github.com/daviduhden/simplex-chat-openbsd/releases/latest)
+after validation and publication. See
+[compatibility](docs/development/compatibility.md) and
 [supported platforms](docs/reference/supported-platforms.md).
 
 ## Available packages

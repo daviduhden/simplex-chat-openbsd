@@ -126,15 +126,19 @@ Update each component independently and preserve every other frozen pin:
   reviewed snapshot or revision.
 
 For the current frozen snapshot, manifests identify SimpleX Chat
-`7.2.0.1` at `3fd286b2a678121af3bea70f883f9d1da6317560`, SimpleXMQ
-`7.2.2.0` at `ad705f55510defbded8849c1293cf018285458fb`,
+`7.2.0.1` at `e016808e7f5cab2f2856979b4e67a62f17122d26`, SimpleXMQ
+`7.2.2.0` at `cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5`,
 `haskell-openbsd` `3.0.0` at
-`d081b2444b95a6536bc894b39dd61083e94bf340`, package `20261229`,
+`d081b2444b95a6536bc894b39dd61083e94bf340`, package `20261231`,
+source epoch `1798734832`,
 Hackage index state `2026-11-28T00:00:00Z`, GHC `9.14.2` and
-cabal-install `3.16.1.0`. Record current snapshot facts and any reviewed
-pairing override in the
-[source manifest guide](../building/source-manifests.md) and the
-review record when they change.
+cabal-install `3.16.1.0`. Chat's upstream `cabal.project` names MQ
+`26ca36fe8a8c80bcaccad5c917f17d112c5e683b`; pairing the latest
+`cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5` snapshot remains
+intentional because the only difference is a CI workflow PostgreSQL
+fsync change. Record current snapshot facts and any reviewed pairing
+override in the [source manifest guide](../building/source-manifests.md)
+and the review record when they change.
 
 ## Compatibility and patch review
 
@@ -145,9 +149,19 @@ before building:
   fixtures, API types, protocol ranges, SQL migrations and schema dumps.
 - Review SimpleXMQ changes to SMP/XFTP protocols, stores, migrations,
   report/webhook behavior, submodule `cbits` archives and server
-  confinement interfaces. Current snapshots include report opt-in,
+  confinement interfaces. The current snapshot adds `SizedBuilder`
+  encoding, the internal `ntruprime` library, statement caching via
+  `DBOpts.cacheStatements` and `DB.Connection.statements`, and
+  metadata-preserving migration backups while retaining report opt-in,
   webhook trust-store unveiling and PostgreSQL migration
-  `20261225_operator_reports`.
+  `20261225_operator_reports`. It adds no new SQL migration, wire
+  protocol version or runtime INI option.
+- Review Chat adaptations to the builder API, statement cache, batched
+  chat-list/current-member SQL and updated query plans, and review the
+  updated `direct-sqlcipher` pin and new `base64-bytestring` fork
+  (`encodeInto`) in both manifests and all package lists. The new
+  `cbits/direct-sqlcipher.c` is not compiled in OpenBSD `+systemlib`
+  builds.
 - Compare Chat's declared MQ tag with the paired latest MQ snapshot and
   check imported client/server APIs and fixtures.
 - Review numbered Hackage revisions, digests and dependency archives.

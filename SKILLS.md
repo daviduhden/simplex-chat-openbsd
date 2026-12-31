@@ -12,7 +12,7 @@ live only in the repository.
 
 | Task | Procedure | Human guides |
 | --- | --- | --- |
-| Refresh Chat, standalone MQ, vendored MQ and manifests | [Snapshots](.agents/skills/simplex-snapshot/SKILL.md) | [Upstream updates](docs/development/upstream-updates.md), [source manifests](docs/building/source-manifests.md) |
+| Refresh latest Chat, standalone MQ, vendored MQ, dependency pins and manifests | [Snapshots](.agents/skills/simplex-snapshot/SKILL.md) | [Upstream updates](docs/development/upstream-updates.md), [source manifests](docs/building/source-manifests.md) |
 | Update a SimpleX Chat snapshot and review compatibility | [Snapshots](.agents/skills/simplex-snapshot/SKILL.md) | [Upstream updates](docs/development/upstream-updates.md), [source manifests](docs/building/source-manifests.md), [patches](docs/building/patches.md) |
 | Update a SimpleXMQ snapshot and review compatibility | [Snapshots](.agents/skills/simplex-snapshot/SKILL.md) | [Upstream updates](docs/development/upstream-updates.md), [source manifests](docs/building/source-manifests.md), [patches](docs/building/patches.md) |
 | Update GHC, Cabal, Hackage revisions and toolchain inputs | [Toolchain](.agents/skills/simplex-toolchain/SKILL.md) | [Toolchain](docs/building/toolchain.md), [bootstrap](docs/building/bootstrap.md) |

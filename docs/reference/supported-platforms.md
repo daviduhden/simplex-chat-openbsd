@@ -37,11 +37,15 @@ release.
 
 ## Current frozen snapshot
 
-Current `main` freezes package version `20261229` with SimpleX Chat
-`7.2.0.1`, SimpleXMQ `7.2.2.0`, `haskell-openbsd` `3.0.0`, GHC `9.14.2`
-and cabal-install `3.16.1.0`. Downloadable signed packages, native
-validation summaries and the platform matrix for this snapshot are
-recorded in the dated release notes and validation JSON at
+Current `main` freezes package version `20261231` with SimpleX Chat
+`7.2.0.1` at `e016808e7f5cab2f2856979b4e67a62f17122d26`, SimpleXMQ
+`7.2.2.0` at `cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5`,
+`haskell-openbsd` `3.0.0` at
+`d081b2444b95a6536bc894b39dd61083e94bf340`, GHC `9.14.2` and
+cabal-install `3.16.1.0`. This snapshot has not been published yet;
+downloadable signed packages, native validation summaries and the
+platform matrix for this snapshot are recorded in the dated release notes
+and validation JSON at
 [Releases](https://github.com/daviduhden/simplex-chat-openbsd/releases/latest)
 once native validation completes. Static checks alone do not certify a
 build or platform.

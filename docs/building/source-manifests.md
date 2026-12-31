@@ -22,11 +22,17 @@ strictly.
   release tarballs. A `.cabal` destination requires a Hackage
   `revision/<n>.cabal` URL. Toolchain manifests allow the corresponding
   GHC source/testsuite downloads and Hackage bootstrap URLs.
-- `sources/chat.tsv` and `sources/mq.tsv` must each include `main` and
-  `haskell-openbsd`. Shared destinations other than `main` must have
-  identical digests and URLs in both profiles. The PostgreSQL overlay
-  must not collide with a base profile record.
+- `sources/chat.tsv` and `sources/mq.tsv` must each include `main`,
+  `haskell-openbsd`, `direct-sqlcipher` and `base64-bytestring`. Shared
+  destinations other than `main` must have identical digests and URLs in
+  both profiles. The PostgreSQL overlay must not collide with a base
+  profile record.
 - `sources/<profile>[.postgresql].packages` lists local package paths.
+  All four package lists include
+  `base64-bytestring/base64-bytestring.cabal`. Chat's PostgreSQL list
+  omits `direct-sqlcipher` and `sqlcipher-simple`; standalone MQ retains
+  them in both backends, and SQLite Chat enables `direct-sqlcipher` with
+  `+systemlib`.
   `sources/<profile>[.postgresql].project` holds profile flags and
   project settings; `sources/common.project` holds shared settings and the
   dated index state. `scripts/check-manifests.pl` checks these inputs
@@ -44,9 +50,9 @@ strictly.
   `sources/cabal-install.openbsd.json`; the adapted plan is installed as
   `cabal-install/bootstrap/openbsd.json`.
 
-`sources/versions.tsv` currently records package `20261229`, Chat
+`sources/versions.tsv` currently records package `20261231`, Chat
 `7.2.0.1`, MQ `7.2.2.0`, GHC `9.14.2`, bootstrap GHC `9.10.3`,
-cabal-install `3.16.1.0`, stable release `8.0`, source epoch `1798486573`
+cabal-install `3.16.1.0`, stable release `8.0`, source epoch `1798734832`
 and `haskell-openbsd` `3.0.0`. `sources/common.project` pins
 `index-state: 2026-11-28T00:00:00Z`. See the
 [dependencies guide](dependencies.md) for the Haskell model.
@@ -55,41 +61,55 @@ and `haskell-openbsd` `3.0.0`. `sources/common.project` pins
 
 | Input | Version | Full commit | Archive SHA-256 |
 | --- | --- | --- | --- |
-| SimpleX Chat | `7.2.0.1` | `3fd286b2a678121af3bea70f883f9d1da6317560` | `b8c0daeee20dabfaba1c632d8f83af5d6255e3627f18306dfbc05a9b843a8716` |
-| SimpleXMQ | `7.2.2.0` | `ad705f55510defbded8849c1293cf018285458fb` | `b886d4321dc342be394f9b2d3f6cdfcf890841caeb8271718815c69ab1783cc9` |
+| SimpleX Chat | `7.2.0.1` | `e016808e7f5cab2f2856979b4e67a62f17122d26` | `d045675d44fc2e413e27acd0cae1db7239e16d6d79b070e3c699ec0f1f151127` |
+| SimpleXMQ | `7.2.2.0` | `cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5` | `f979a7241b3aec1737827c2994e25a597228aa96b1c2d43b70ef81563f750c2c` |
 | haskell-openbsd | `3.0.0` | `d081b2444b95a6536bc894b39dd61083e94bf340` | `853ca94211f9b16c01ebebbcffc5d0415ef6440782a215fbc3ffd99190a34cfb` |
 | GHC source | `9.14.2` | release archive | `1cefc8d44479043590e2a1d6d7693f71ba6a77fa99df0e0530717a0fe370c7b4` |
 | cabal-install | `3.16.1.0` | `8d1f5a33662be0db0654061fb53fb00e3f4417e0` | `6fad9f249869d461f0a9de553b8c1e7b5b25edb1d00bb238ecc4cff899f9007c` |
 
-The Chat commit is dated 2026-12-28 19:36:13 UTC; the MQ commit is dated
-2026-12-28 10:55:17 UTC. Prior pins were Chat commit
-`92ed3662d6602166cb83943c86fb42907726d404` with SHA-256
-`3ea95baefc85ea36534fc5678a0c8405620deea85523a9a5427a6344436e08d0`
+Both manifests also pin the updated `direct-sqlcipher` fork at commit
+`4cd53db5ffebb43e2431afddd567bb73bf1b4135` with archive SHA-256
+`ce218b9152b15fbaccae04fac2478debf2a0cb3b2dd3416ceb0c5b6443075fe6`,
+and the new SimpleX `base64-bytestring` fork at commit
+`7d4eb383db1ff7876331e8cc568eee199717429f` with archive SHA-256
+`5c36b136db2673a452a045bb8333c66cc5bc653a3db0333483ed1232bbaec205`.
+All four package lists include the `base64-bytestring` fork. The
+`direct-sqlcipher` archive adds `cbits/direct-sqlcipher.c`, which is not
+compiled in OpenBSD `+systemlib` builds.
+
+The Chat commit is dated 2026-12-31 16:32:58 UTC; the MQ commit is dated
+2026-12-31 16:33:52 UTC. Prior pins were Chat commit
+`3fd286b2a678121af3bea70f883f9d1da6317560` with SHA-256
+`b8c0daeee20dabfaba1c632d8f83af5d6255e3627f18306dfbc05a9b843a8716`
 (also version `7.2.0.1`), and MQ commit
-`2ae51aa7b2f4132ef66e59ea36080b53867cadf6` at version `7.2.0.2` with
-SHA-256 `3357073bd9788c426626209a7ca15289c8df232fdbdfa2e336406a9f5a090ccf`.
-The source epoch is the newer upstream commit time; package dates and
-revisions come from `sources/versions.tsv`.
+`ad705f55510defbded8849c1293cf018285458fb` at version `7.2.2.0` with
+SHA-256 `b886d4321dc342be394f9b2d3f6cdfcf890841caeb8271718815c69ab1783cc9`.
+The source epoch `1798734832` is the newer upstream commit time; package
+dates and revisions come from `sources/versions.tsv`.
 
 ## Intentional latest-snapshot pairing
 
-Chat's upstream `cabal.project` still names SimpleXMQ
-`2ae51aa7b2f4132ef66e59ea36080b53867cadf6` in a Git source-repository
-package. This distribution intentionally pairs the latest reviewed Chat
-and SimpleXMQ master snapshots. Both `sources/chat.tsv` (including
+Chat's upstream `cabal.project` names SimpleXMQ
+`26ca36fe8a8c80bcaccad5c917f17d112c5e683b` in a Git source-repository
+package. The latest reviewed MQ commit `cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5`
+differs from that named commit only by a CI workflow PostgreSQL fsync
+change, so pairing the latest reviewed Chat and SimpleXMQ master
+snapshots remains intentional. Both `sources/chat.tsv` (including
 `simplexmq` and `simplexmq/cbits/*`) and `sources/mq.tsv` therefore use
-the `ad705f55510defbded8849c1293cf018285458fb` snapshot:
+the `cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5` snapshot:
 
 - version `7.2.2.0`;
 - archive SHA-256
-  `b886d4321dc342be394f9b2d3f6cdfcf890841caeb8271718815c69ab1783cc9`.
+  `f979a7241b3aec1737827c2994e25a597228aa96b1c2d43b70ef81563f750c2c`.
 
-The local `patch-cabal_project` removes upstream Git source packages, so
+The local `patch-cabal_project` removes upstream Git source packages,
+including the MQ, `direct-sqlcipher` and `base64-bytestring` records, so
 the prepared Chat tree resolves its vendored MQ tree from the verified
-manifest rather than the older tag. No Chat production dependency, Cabal
-flag, bound or Cabal project change was needed for the selected MQ
-version. The four `cbits` submodule pins and archive hashes remain
-unchanged.
+manifest rather than the older tag. No API or Cabal compatibility change
+is needed for the selected MQ revision. The snapshot's updated
+`direct-sqlcipher` and new `base64-bytestring` pins are recorded
+separately in both manifests and package lists. The four `cbits`
+submodule pins and archive hashes remain unchanged.
 
 There is no separate automated check asserting that Chat's `simplexmq`
 record equals standalone MQ's `main` record. `scripts/check-manifests.pl`
@@ -102,31 +122,35 @@ protocol compatibility explicitly after every refresh.
 
 ## Chat snapshot compatibility and port changes
 
-The `7.2.2.0` MQ server changes do not alter the client modules imported
-by Chat. One test fixture change was required: Chat's
-`tests/ChatClient.hs` constructs `ServerConfig`, which gained the
-`acceptReports :: Bool` field. The local test patch sets
-`acceptReports = True`. `patch-tests_ChatClient_hs`,
-`patch-tests_ChatTests_Direct_hs` and `patch-tests_ChatTests_Files_hs`
-were regenerated for upstream line shifts; all other Chat patches apply
-with zero offset and zero fuzz.
+The paired MQ snapshot retains the operator-report, webhook and
+`20261225_operator_reports` behavior. Its client-facing imports still
+match Chat; the local Chat patches adapt to the new builder and
+statement-cache interfaces. Upstream now constructs
+`acceptReports = True` in `tests/ChatClient.hs`, so the local test patch
+no longer adds that field. `patch-tests_ChatClient_hs` and the other
+Chat test patches were regenerated for builder conversions, store
+cleanup and changed test fixtures; all Chat patches apply with zero
+offset and zero fuzz.
 
 Changes affecting the OpenBSD port in the current Chat snapshot:
 
-- Markdown command parsing and the API add the `edit :: BoolDef` command
-  flag for lines beginning `/ '` (without the space) and command flag
-  suffixes. Update API consumers that expect the new `"edit"` field.
-- Remote encrypted file transfers use `CryptoFile` and
-  `CryptoFileHandle`, including
-  `/store remote file key=... nonce=... path` and chunked encrypted
-  sends. Chat's MQ imports already existed in both reviewed MQ snapshots.
-- Group-link deletion now takes the per-user contact lock.
-- `agent_query_plans.txt` adds plans for command ordering and a
-  notification query; no SQL migration or `chat_schema.sql` change is
-  included. Verify the SQLite query-plan comparison on OpenBSD.
-- Tests add `testBotEditCommand`, `testXFTPRecordSendLargeText` and new
-  encrypted remote-file cases with API fixtures. No new runtime
-  configuration, storage backend or native library is introduced.
+- SimpleXMQ's `SizedBuilder` encoding changes `smpEncode` and `strEncode`
+  to produce builders; byte-returning callers use `smpEncodeBytes` and
+  `strEncodeBytes`. Chat and its test patches are adapted to the builder
+  API, without a wire protocol version bump.
+- SQLite stores support statement caching through
+  `DBOpts.cacheStatements` and `DB.Connection.statements`; Chat's
+  store patches adapt close/reopen and query collection to the new
+  connection records.
+- Chat adds batched chat-list and current-member SQL and updates its
+  query-plan fixtures. No new SQL migration or `chat_schema.sql` change
+  is included. Verify SQLite query-plan expectations on OpenBSD.
+- The new SimpleX `base64-bytestring` fork provides `encodeInto` and is
+  included in all package lists. The updated `direct-sqlcipher` pin adds
+  `cbits/direct-sqlcipher.c`, which is not compiled under OpenBSD
+  `+systemlib`.
+- No new runtime INI option, storage backend or wire protocol change is
+  introduced.
 
 Chat's isolated test project disables `client_library` so its in-process
 SMP and XFTP fixtures are available. Compare resolved production plans
@@ -134,55 +158,42 @@ separately from these test-only settings.
 
 ## MQ snapshot compatibility and port changes
 
-The current SimpleXMQ snapshot expands operator reports and report
-webhooks, makes link reporting opt-in, adds a PostgreSQL migration and
-extends store-log report records:
+The current SimpleXMQ snapshot retains operator reports, opt-in link
+reporting, report webhooks and PostgreSQL migration
+`20261225_operator_reports`. It adds no new SQL migration, schema file,
+runtime INI option or wire protocol version:
 
-- `QueueReport` gains `fromAdmin`; reports and reported queues are linked
-  many-to-many with new report actions and admin commands. A persistent
-  webhook worker posts JSON updates with bounded size, timeout and retry
-  behavior. `[WEB] report_webhook` and `report_webhook_auth` configure
-  it; HTTPS targets use `tlsManagerSettings` and require the configured
-  CA trust store to be unveiled. When `report_webhook` is configured, the
-  SMP sandbox reveals the same selected trust-store paths used for the
-  optional NAMES resolver.
-- Link reports are opt-in per server. `smp-server init --yes` now
-  requires `--accept-reports on` or `--accept-reports off`. Existing
-  configurations without `[WEB] accept_reports` continue accepting
-  reports. The control port supports `reports on` and `reports off`
-  until restart. Update non-interactive initialization commands and
-  [service guides](../administration/smp-server.md) accordingly.
-- PostgreSQL migration `20261225_operator_reports` adds
-  `queue_reports.from_admin`, `queue_reports.webhook_sent`,
-  `reported_queues.last_report_id`, the `queue_report_queues` join
-  table, a deferrable foreign key and a partial index, and converts
-  existing reported-queue rows. Back up the database before a forward
-  migration; downgrade reconstructs legacy rows with new IDs. No new
-  extension, package or libpq dependency is required.
-- The store-log report format adds record tags for operator reports,
-  links, removals and webhook delivery while retaining parsing of older
-  report records. Older binaries cannot read the new report records; back
-  up store logs before an upgrade. Backup retention now removes
-  timestamped `.bak` files with both old and `Z`-suffixed names.
-- `Names.HttpResolver` additionally exports `authHeader`. There is no
-  SMP/XFTP wire protocol, agent API, client protocol or SQLite agent
-  migration change.
+- SMP and string encoding use `SizedBuilder`; `smpEncode` and `strEncode`
+  return builders, while byte-oriented callers use `smpEncodeBytes` and
+  `strEncodeBytes`. Existing wire encodings are unchanged.
+- The Cabal file adds the internal `ntruprime` library with `-fwrapv`
+  and Linux `-O3`. The OpenBSD patch keeps `-fno-builtin` alongside
+  `-fwrapv` on the main library only, leaving the `ntruprime` library
+  flags unchanged.
+- SQLite stores add statement caching through `DBOpts.cacheStatements`
+  and `DB.Connection.statements`. Local store patches adapt close/reopen
+  synchronization, closed-handle checks, savepoint retry behavior and
+  query collection to the new connection records.
+- Migration backup creation uses `copyFileWithMetadata`, preserving file
+  metadata for the `.bak` copy. There are no new SQL migrations or schema
+  files.
+- The updated `direct-sqlcipher` fork adds `cbits/direct-sqlcipher.c`;
+  OpenBSD `+systemlib` builds continue to link system SQLCipher and do
+  not compile that C source. The `base64-bytestring` fork supplies
+  `encodeInto` and is included in all package lists.
 
-The MQ Cabal file changes only its version line; no dependency, flag,
-module list, submodule or native C source changed. Keep
-`patch-simplexmq_cabal` unchanged, including `-fno-builtin` alongside
-`-fwrapv`, the `openbsd ==3.0.*` constraint, `unix`, and the private
-worker module. `patch-src_Simplex_Messaging_Server_hs` is regenerated for
-the new `extraThreads` placement and installs SIGINT/SIGTERM handlers
-through `System.Posix.Signals.installHandler`.
-`patch-src_Simplex_Messaging_Server_Main_hs` extends the selected
-trust-store unveil rule to configured report webhooks.
-`patch-tests_CLITests_hs` is rewritten for the new report tests while
-keeping SMP/XFTP server starts in fresh child processes with unprivileged
-ports and external webhook receiver setup. The other
-`patches/mq/main` and mirrored `patches/chat/simplexmq` files apply
-exactly; the two patch groups remain identical except for standalone
-`patch-cabal_project`.
+The MQ Cabal file adds the internal `ntruprime` library and its native
+flags. Keep `patch-simplexmq_cabal` adding `-fno-builtin` alongside
+`-fwrapv` for the main `library` only, and retain the `openbsd ==3.0.*`
+constraint, `unix` dependency and private worker module.
+`patch-src_Simplex_Messaging_Server_hs` installs SIGINT/SIGTERM handlers
+through `System.Posix.Signals.installHandler`, and
+`patch-src_Simplex_Messaging_Server_Main_hs` keeps the configured
+report-webhook trust-store unveil rule. `patch-tests_CLITests_hs` keeps
+the report and webhook tests in fresh child processes with unprivileged
+ports and external webhook receiver setup. The other `patches/mq/main`
+and mirrored `patches/chat/simplexmq` files apply exactly; the two patch
+groups remain identical except for standalone `patch-cabal_project`.
 
 The production standalone profile disables `client_library` to include
 both servers. The separate MQ test build enables `slow_servers` for

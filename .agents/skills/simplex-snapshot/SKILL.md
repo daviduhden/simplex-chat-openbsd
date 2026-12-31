@@ -60,12 +60,19 @@ revisions.
    For a single component, isolate the requested manifest changes and
    preserve the other frozen revisions.
 2. Record both full SHAs, commit dates, source SHA-256 values and Cabal
-   versions. The helper also changes the package date.
+   versions. The helper also changes the package date. Review every
+   `source-repository-package` pin in both upstream `cabal.project` files;
+   the helper does not refresh dependency forks such as
+   `direct-sqlcipher` or `base64-bytestring`. Update their shared manifest
+   records, SHA-256 digests, URLs and all affected package lists before
+   replay.
 3. Check Chat's original `cabal.project` and all relevant gitlinks. The
    helper only checks gitlinks in the MQ tree. Inspect the actual
    dependency and compare APIs, flags, protocol and migration changes
-   before updating either profile. Do not equate independent pins or
-   fall back to tags just to make a build pass.
+   before updating either profile. Record every reviewed pairing
+   override, including a latest-MQ commit that is only CI-only ahead of
+   Chat's declared tag. Do not equate independent pins or fall back to
+   tags just to make a build pass.
 4. Review `sources/chat.tsv`, `sources/mq.tsv`, `sources/versions.tsv`,
    both project files, overlay inputs, licenses and security policy.
    `haskell-openbsd` is a separately reviewed pin: update both TSV

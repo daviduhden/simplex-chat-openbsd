@@ -8,11 +8,15 @@ packages from frozen Chat and SimpleXMQ sources without Ports recipes.
 
 The unit of distribution is one native OpenBSD package for one channel,
 architecture and storage variant. Chat, `smp-server` and `xftp-server`
-travel together. Frozen upstream archives, numbered Cabal revisions,
-overlays and mirrored OpenBSD patches in `sources/` and `patches/` feed
-private GHC and cabal-install toolchains built by `scripts/`. Services
-run with pledge, unveil and privilege separation; XFTP privilege
-separation is experimental and opt-in. See [architecture](docs/architecture/overview.md)
+travel together. Releases are rolling snapshots of the latest reviewed
+upstream `master` commits frozen by full commit and archive SHA-256,
+identified by immutable annotated UTC date tags (`YYYY-MM-DD` and
+`YYYY-MM-DD.N`) on `main`; upstream Cabal versions remain independent.
+Frozen upstream archives, numbered Cabal revisions, overlays and mirrored
+OpenBSD patches in `sources/` and `patches/` feed private GHC and
+cabal-install toolchains built by `scripts/`. Services run with pledge,
+unveil and privilege separation; XFTP privilege separation is
+experimental and opt-in. See [architecture](docs/architecture/overview.md)
 and [security](docs/security/overview.md).
 
 ## Repository map

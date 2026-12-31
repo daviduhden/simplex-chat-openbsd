@@ -61,13 +61,17 @@ project defines one Cabal `exitcode-stdio-1.0` suite.
 
 | Package and source | Target and entry point | Upstream workflow |
 | --- | --- | --- |
-| [SimpleX Chat 7.2.0.1](https://github.com/simplex-chat/simplex-chat/tree/3fd286b2a678121af3bea70f883f9d1da6317560) | `simplex-chat:test:simplex-chat-test`, `tests/Test.hs` | [build.yml](https://github.com/simplex-chat/simplex-chat/blob/3fd286b2a678121af3bea70f883f9d1da6317560/.github/workflows/build.yml) |
-| [SimpleXMQ 7.2.2.0](https://github.com/simplex-chat/simplexmq/tree/ad705f55510defbded8849c1293cf018285458fb) | `simplexmq:test:simplexmq-test`, `tests/Test.hs` | [build.yml](https://github.com/simplex-chat/simplexmq/blob/ad705f55510defbded8849c1293cf018285458fb/.github/workflows/build.yml) |
+| [SimpleX Chat 7.2.0.1](https://github.com/simplex-chat/simplex-chat/tree/e016808e7f5cab2f2856979b4e67a62f17122d26) | `simplex-chat:test:simplex-chat-test`, `tests/Test.hs` | [build.yml](https://github.com/simplex-chat/simplex-chat/blob/e016808e7f5cab2f2856979b4e67a62f17122d26/.github/workflows/build.yml) |
+| [SimpleXMQ 7.2.2.0](https://github.com/simplex-chat/simplexmq/tree/cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5) | `simplexmq:test:simplexmq-test`, `tests/Test.hs` | [build.yml](https://github.com/simplex-chat/simplexmq/blob/cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5/.github/workflows/build.yml) |
 | [openbsd 3.0.0](https://github.com/daviduhden/haskell-openbsd/tree/d081b2444b95a6536bc894b39dd61083e94bf340) | `openbsd:test:openbsd-tests`, `test/Spec.hs` | [ci.yml](https://github.com/daviduhden/haskell-openbsd/blob/d081b2444b95a6536bc894b39dd61083e94bf340/.github/workflows/ci.yml) |
 
-Chat vendors the same MQ snapshot in this revision. Both manifests pair the
-latest master snapshots, including when Chat upstream still references an
-older MQ tag. Check the two pins independently after every update.
+Chat vendors the same MQ snapshot in this revision: MQ
+`cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5`, which differs from Chat's
+named MQ commit `26ca36fe8a8c80bcaccad5c917f17d112c5e683b` only by a CI
+workflow PostgreSQL fsync change. The current snapshot is package
+`20261231` with source epoch `1798734832`; both manifests pair the
+latest master snapshots, including when Chat upstream still references
+an older MQ tag. Check the two pins independently after every update.
 Reconcile each Cabal file, test entry point, fixture directory, workflow
 and local `patch-tests_*` series. Record changes in flags, external
 programs and pending cases. Keep test selection explicit. The upstream
@@ -84,10 +88,10 @@ native jobs and the openbsd diagnostic project must use the same value.
 | Test build | Coverage to check |
 | --- | --- |
 | Chat, both stores | Protocol, JSON, markdown, views, image handling, names, profiles, direct and group messages, relays, file transfer, remote sessions, directory bot, store service and simulated providers |
-| Chat, SQLite | Chat and agent SQLCipher stores, schema and foreign key index checks, migration round trips, mobile API, WebRTC encryption and bot API generation; upstream query-plan examples are Linux-only |
+| Chat, SQLite | Chat and agent SQLCipher stores, schema and foreign key index checks, migration round trips, statement-cache and close/reopen behavior, mobile API, WebRTC encryption and bot API generation; upstream query-plan examples are Linux-only and their fixtures cover the new batched chat-list/current-member SQL |
 | Chat, PostgreSQL | `+client_postgres` on Chat and vendored MQ, chat and store service PostgreSQL schema dumps, migrations and per-client database clones |
 | MQ, both server builds | Encoding, crypto, protocol versions, storage logs, batching, retries, locks, TLS, SMP in memory, proxies, agent API, name resolution, XFTP, web, reports and remote control |
-| MQ, SQLite | `-client_postgres -server_postgres`, SQLite agent migrations, schema dump, foreign key index checks and temporary files |
+| MQ, SQLite | `-client_postgres -server_postgres`, SQLite agent migrations, schema dump, foreign key index checks, statement-cache reuse, close/reopen serialization, savepoint rollback and temporary files |
 | MQ, PostgreSQL servers | `-client_postgres +server_postgres` retains SQLite agent tests and adds database-backed SMP, notifications, proxy, XFTP operations and migrations |
 | MQ, PostgreSQL agent | Upstream also tests `+client_postgres +server_postgres +slow_servers`. This extra configuration covers the agent PostgreSQL schema and delayed XFTP responses. The manual release workflow does not currently run it; track and verify it separately from both server packages. |
 | openbsd, `+openbsd80` | Promise serialization, invalid input, pledge, unveil, descriptor and process behavior, credentials, privilege dropping, chroot, random and memory interfaces, plus local IPC framing, descriptor passing, malformed-frame rejection, relative removal and native spawn tests. |
@@ -281,7 +285,10 @@ project and package cache. Do not ship an executable from a test plan.
   the SQLite store service schema checks even with `CI=true`. The
   upstream `Save query plans` examples stay Linux-only because the
   SQLCipher planner differs on OpenBSD; do not treat that skip as a
-  failure, and keep the platform guard in `tests/Test.hs`. Schema dump
+  failure, and keep the platform guard in `tests/Test.hs`. The current
+  snapshot updates query-plan fixtures for batched chat-list and
+  current-member SQL along with builder and statement-cache changes.
+  Schema dump
   comparisons use temporary files and never overwrite the checked-in
   fixtures. Remote session tests bind local host addresses to loopback,
   and mobile image-fd tests open image descriptors without GHC's file
@@ -292,9 +299,12 @@ project and package cache. Do not ship an executable from a test plan.
   group is commented out upstream. The rewritten CLI test patch keeps
   the new report opt-in and webhook cases in fresh server children,
   including the report worker shutdown path and external webhook
-  receiver. PostgreSQL runs must cover migration
-  `20261225_operator_reports`; store-log tests must check legacy and new
-  report records and backup retention.
+  receiver. The current snapshot adds no new SQL migration; PostgreSQL
+  runs must continue to cover migration `20261225_operator_reports`, and
+  store-log tests must check legacy and new report records and backup
+  retention. SQLite tests must cover statement-cache reuse, close/reopen
+  serialization, savepoint rollback and metadata-preserving migration
+  backup files.
 - Upstream uses Node 22 to build Chat's `apps/simplex-store-service/web`
   and MQ's `xftp-web`. Missing builds leave examples pending. MQ still
   checks web source hygiene. Verify the assets before accepting either
@@ -312,7 +322,7 @@ project and package cache. Do not ship an executable from a test plan.
 
 ## Names web application fixture
 
-Chat's [NamesPageService.hs](https://github.com/simplex-chat/simplex-chat/blob/3fd286b2a678121af3bea70f883f9d1da6317560/tests/Bots/StoreService/NamesPageService.hs)
+Chat's [NamesPageService.hs](https://github.com/simplex-chat/simplex-chat/blob/e016808e7f5cab2f2856979b4e67a62f17122d26/tests/Bots/StoreService/NamesPageService.hs)
 registers `/Names page against the store service/` as an Hspec example.
 The ordinary Hspec discovery and execution commands both apply
 `--skip="Names page against the store service"` as their only exclusion.
@@ -321,12 +331,12 @@ and provider tests stay enabled. With no `NAMES_PAGE_RUN_DIR` and
 `NAMES_PAGE_CONTROL_PORT` that fixture reports pending. With both, it runs
 a service and control listener until stopped.
 It has no standalone success assertion. The separate
-[upstream names-e2e scope](https://github.com/simplex-chat/simplex-chat/blob/3fd286b2a678121af3bea70f883f9d1da6317560/scripts/ci/README.md#names-e2e)
+[upstream names-e2e scope](https://github.com/simplex-chat/simplex-chat/blob/e016808e7f5cab2f2856979b4e67a62f17122d26/scripts/ci/README.md#names-e2e)
 starts that fixture in the background for changed paths. Playwright
 checks the pages against fake payment providers and a local chain.
 Only results from those browser cases can demonstrate that coverage.
 
-The [contract runner](https://github.com/simplex-chat/simplex-chat/blob/3fd286b2a678121af3bea70f883f9d1da6317560/scripts/store-service/dev/contract-run.sh)
+The [contract runner](https://github.com/simplex-chat/simplex-chat/blob/e016808e7f5cab2f2856979b4e67a62f17122d26/scripts/store-service/dev/contract-run.sh)
 uses Bash 5.1+, curl, Node 22.18+, Vite, Chromium and Playwright,
 a local Anvil chain and compiled ENS contracts. The default local ports
 are 8545, 8180–8182, 8098, 8099 and 5173. The

@@ -73,10 +73,15 @@ PostgreSQL overlay manifest to source preparation.
 
 | Variant | Local packages and project flags |
 | --- | --- |
-| Chat `sqlite` | Uses `sources/chat.packages` and `sources/chat.project`: `direct-sqlcipher` with `+systemlib`; `simplex-chat` with `-swift -client_postgres -client_library`; vendored `simplexmq` with `-swift -client_postgres -server_postgres +client_library`. SQLCipher packages are included; PostgreSQL packages are absent. |
-| Chat `postgresql` | Uses `sources/chat.postgresql.packages` and `sources/chat.postgresql.project`: adds `postgresql-libpq` (`+use-pkg-config`, `/usr/local/include/postgresql`), `postgresql-libpq-pkgconfig`, `postgresql-simple` and `raw-strings-qq`; removes `direct-sqlcipher` and `sqlcipher-simple`. `simplex-chat` uses `-swift +client_postgres -client_library`; vendored `simplexmq` uses `-swift +client_postgres -server_postgres +client_library`. |
-| MQ `sqlite` | Uses `sources/mq.packages` and `sources/mq.project`: retains `direct-sqlcipher` with `+systemlib` and `sqlcipher-simple`; `simplexmq` uses `-swift -client_postgres -server_postgres -client_library` so `smp-server` and `xftp-server` are built. |
-| MQ `postgresql` | Uses `sources/mq.postgresql.packages` and `sources/mq.postgresql.project`: retains SQLCipher packages and adds PostgreSQL packages with `postgresql-libpq` flags `+use-pkg-config`. `simplexmq` uses `-swift -client_postgres +server_postgres -client_library`; server PostgreSQL is enabled alongside memory and store-log modes, while agent modules keep system SQLCipher. |
+| Chat `sqlite` | Uses `sources/chat.packages` and `sources/chat.project`: `direct-sqlcipher` with `+systemlib` and `base64-bytestring`; `simplex-chat` with `-swift -client_postgres -client_library`; vendored `simplexmq` with `-swift -client_postgres -server_postgres +client_library`. SQLCipher packages are included; PostgreSQL packages are absent. |
+| Chat `postgresql` | Uses `sources/chat.postgresql.packages` and `sources/chat.postgresql.project`: adds `postgresql-libpq` (`+use-pkg-config`, `/usr/local/include/postgresql`), `postgresql-libpq-pkgconfig`, `postgresql-simple` and `raw-strings-qq`; removes `direct-sqlcipher` and `sqlcipher-simple` but retains `base64-bytestring`. `simplex-chat` uses `-swift +client_postgres -client_library`; vendored `simplexmq` uses `-swift +client_postgres -server_postgres +client_library`. |
+| MQ `sqlite` | Uses `sources/mq.packages` and `sources/mq.project`: retains `direct-sqlcipher` with `+systemlib`, `sqlcipher-simple` and `base64-bytestring`; `simplexmq` uses `-swift -client_postgres -server_postgres -client_library` so `smp-server` and `xftp-server` are built. |
+| MQ `postgresql` | Uses `sources/mq.postgresql.packages` and `sources/mq.postgresql.project`: retains SQLCipher packages and `base64-bytestring` and adds PostgreSQL packages with `postgresql-libpq` flags `+use-pkg-config`. `simplexmq` uses `-swift -client_postgres +server_postgres -client_library`; server PostgreSQL is enabled alongside memory and store-log modes, while agent modules keep system SQLCipher. |
+
+All four package lists include the pinned `base64-bytestring` fork, which
+provides `encodeInto`. Every SQLCipher-using list includes the updated
+`direct-sqlcipher` fork; its added `cbits/direct-sqlcipher.c` is not
+compiled when `+systemlib` selects OpenBSD system SQLCipher.
 
 The linker contract is enforced before packaging. SQLite Chat must link
 SQLCipher and not libpq. PostgreSQL Chat must link libpq and not

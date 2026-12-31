@@ -52,13 +52,23 @@ those four files; a new release requires the signed workflow.
 ## Current frozen snapshot
 
 `main` carries the current frozen snapshot for package version
-`20261229`: SimpleX Chat `7.2.0.1` at
-`3fd286b2a678121af3bea70f883f9d1da6317560`, SimpleXMQ `7.2.2.0` at
-`ad705f55510defbded8849c1293cf018285458fb`, `haskell-openbsd` `3.0.0`
+`20261231` and source epoch `1798734832`: SimpleX Chat `7.2.0.1` at
+`e016808e7f5cab2f2856979b4e67a62f17122d26`, SimpleXMQ `7.2.2.0` at
+`cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5`, `haskell-openbsd` `3.0.0`
 at `d081b2444b95a6536bc894b39dd61083e94bf340`, GHC `9.14.2` and
 cabal-install `3.16.1.0`. The manifests pin Hackage index state
-`2026-11-28T00:00:00Z`. It includes report opt-in, webhook trust-store
-unveiling and migration `20261225_operator_reports` changes.
+`2026-11-28T00:00:00Z`. It retains report opt-in, webhook trust-store
+unveiling and migration `20261225_operator_reports`, and adds no new
+SQL migration, schema file, wire protocol version or runtime INI
+option. SimpleXMQ switches to `SizedBuilder` encoding (`smpEncode` and
+`strEncode` return builders; `smpEncodeBytes` and `strEncodeBytes`
+return bytes), adds an internal `ntruprime` library, statement caching
+through `DBOpts.cacheStatements` and `DB.Connection.statements`, and
+metadata-preserving SQLite migration backups. Chat adapts to the
+builder API, statement cache, batched chat-list/current-member SQL and
+updated query plans. The updated `direct-sqlcipher` pin adds
+`cbits/direct-sqlcipher.c`, which OpenBSD `+systemlib` builds do not
+compile, and the new `base64-bytestring` fork provides `encodeInto`.
 
 Published status, downloadable packages and native validation summaries for
 this snapshot are recorded in the dated release notes and validation JSON
@@ -103,8 +113,9 @@ Service migrations are forward-only by default: the supplied rc.d
 scripts pass `start --confirm-migrations up`, which applies forward
 migrations and refuses downgrades for the XFTP metadata and SMP message
 store; the pinned SMP queue store always applies queue-schema migrations
-forward automatically. Back up configuration and data before upgrading. Migration `20261225_operator_reports` changes SMP report
-tables and converts existing report rows; downgrade reconstructs legacy
+forward automatically. Back up configuration and data before upgrading. Migration `20261225_operator_reports` remains the latest SMP migration
+and changes SMP report tables and converts existing report rows; the
+current snapshot adds no new SQL migration. Downgrade reconstructs legacy
 rows with new identifiers, and new SMP store-log report records are not
 readable by older binaries. XFTP metadata import creates an absent
 schema and refuses a schema containing file metadata; export refuses to

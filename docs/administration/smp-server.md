@@ -86,11 +86,13 @@ database changes to `smp-server-store.log`, but startup then requires both the
 schema and that log file to exist; a leftover log conflicts with database
 storage when the setting is off.
 
-**Current frozen snapshot:** migration `20261225_operator_reports` changes
-the report and reported-queue tables and converts existing report rows;
-downgrade reconstructs legacy rows with new identifiers. Store logs gain new
-report record types while older records remain readable; older binaries cannot
-read the new report records. The 2026-12-27 package predates this migration.
+**Current frozen snapshot:** migration `20261225_operator_reports` remains
+the latest migration and changes the report and reported-queue tables and
+converts existing report rows; the current snapshot adds no new SQL
+migration or runtime INI option. Downgrade reconstructs legacy rows with
+new identifiers. Store logs gain new report record types while older
+records remain readable; older binaries cannot read the new report records.
+The 2026-12-27 package predates this migration.
 In the pinned code, queue-schema migrations always apply forward at startup
 without prompting; `--confirm-migrations` controls only the message store and
 cannot authorize a queue-schema downgrade. Back up state and configuration
@@ -159,7 +161,7 @@ For a manual instance, set `SMP_SERVER_CFG_PATH` and `SMP_SERVER_LOG_PATH` to
 dedicated directories before initialization and keep both variables consistent
 for every command. Use `smp-server start` in the foreground only when the
 corresponding service is stopped. See the
-[protocol specification](https://github.com/simplex-chat/simplexmq/blob/ad705f55510defbded8849c1293cf018285458fb/protocol/simplex-messaging.md).
+[protocol specification](https://github.com/simplex-chat/simplexmq/blob/cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5/protocol/simplex-messaging.md).
 
 ## Outbound proxy, Tor and name resolution
 

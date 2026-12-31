@@ -58,7 +58,9 @@ paths as follows:
 The `warp` group applies to the `simplex-wai` archive's nested `warp`
 directory. The target directory must already exist. Extracted archive
 files are normalized before pinned `.cabal` revisions are overlaid, so
-the revision files stay byte-exact with their verified hashes.
+the revision files stay byte-exact with their verified hashes. The
+`base64-bytestring` fork has no local patch group; it is a
+manifest-pinned local package listed in all four package lists.
 
 ### Headers, GitCommit and project generation
 
@@ -106,8 +108,9 @@ checks the repository invariants that keep replay deterministic:
   Cabal revision records and their URLs. Hadrian and cabal-install
   bootstrap entries form complete tarball and `.cabal` pairs.
 - Base and PostgreSQL package lists keep PostgreSQL packages out of
-  SQLite lists, include `openbsd` in both, retain SQLCipher in standalone
-  MQ's PostgreSQL list, and exclude it from Chat's PostgreSQL list.
+  SQLite lists, include `openbsd` and `base64-bytestring` in all four,
+  retain SQLCipher in standalone MQ's PostgreSQL list, and exclude it
+  from Chat's PostgreSQL list.
   Projects disable `allow-newer` and remote directives, enable
   `+use-pkg-config` for PostgreSQL, and select the correct
   `client_postgres` or `server_postgres` flags.
@@ -172,14 +175,17 @@ the scope of the built-in package check.
 ## SimpleX patch series
 
 Chat and standalone MQ select the same latest MQ snapshot even though
-Chat's upstream `cabal.project` still names an older MQ tag. The local
-Chat project patch removes upstream Git source packages, so both profiles
-build from the verified vendored MQ archive. The common MQ patches in
-`patches/chat/simplexmq` and `patches/mq/main` are identical. Only
-standalone MQ needs its own `patch-cabal_project` because the vendored
-library uses Chat's project. `scripts/check-manifests.pl` permits
-line-number differences in `patch-simplexmq_cabal` when upstream
-revisions diverge.
+Chat's upstream `cabal.project` names MQ
+`26ca36fe8a8c80bcaccad5c917f17d112c5e683b`; the selected
+`cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5` snapshot differs only by a CI
+workflow PostgreSQL fsync change. The local Chat project patch removes
+upstream Git source packages, including the MQ, updated `direct-sqlcipher`
+and new `base64-bytestring` records, so both profiles build from verified
+local packages. The common MQ patches in `patches/chat/simplexmq` and
+`patches/mq/main` are identical. Only standalone MQ needs its own
+`patch-cabal_project` because the vendored library uses Chat's project.
+`scripts/check-manifests.pl` permits line-number differences in
+`patch-simplexmq_cabal` when upstream revisions diverge.
 
 - `patches/chat/main` covers the terminal, controller lifecycle,
   cancellation, event ordering, schema dumps and integration tests.
@@ -199,9 +205,26 @@ revisions diverge.
   the constructors of `CInt`, `CSize` and `CUInt` in scope.
 - Dependency groups cover `direct-sqlcipher`, `entropy`, `network`,
   `unix-time` and `warp`. The last group targets `simplex-wai/warp`.
-  Preparation installs `HsNetworkConfig.h` and `UnixTimeConfig.h`
-  directly after applying the diffs. Review these headers separately
-  when the target system or dependency version changes.
+  The updated `direct-sqlcipher` fork adds
+  `cbits/direct-sqlcipher.c`, which the OpenBSD `+systemlib` patch does
+  not compile because it selects system SQLCipher. The
+  `base64-bytestring` fork adds `encodeInto` and has no local patch
+  group. Preparation installs `HsNetworkConfig.h` and
+  `UnixTimeConfig.h` directly after applying the diffs. Review these
+  headers separately when the target system or dependency version
+  changes.
+- The current snapshot's shared MQ patches adapt to `SizedBuilder`
+  encoding (`smpEncode`/`strEncode` now produce builders;
+  `smpEncodeBytes`/`strEncodeBytes` return bytes) and statement-cache
+  connection records (`DBOpts.cacheStatements` and
+  `DB.Connection.statements`). The SQLite store patches serialize
+  close/reopen under the connection lock, reject closed handles, use
+  real savepoints for retry rollback, and retain migration backup
+  handling with `copyFileWithMetadata`. `patch-simplexmq_cabal` keeps
+  `-fno-builtin` alongside `-fwrapv` on the main `library` only; the new
+  internal `ntruprime` library retains upstream `-fwrapv` and Linux
+  `-O3`. There is no new SQL migration, schema file, wire protocol
+  version or runtime INI option.
 
 ### OpenBSD sandbox hardening in the shared MQ patch
 
@@ -259,11 +282,16 @@ still require native validation on each target and backend:
   persistence, worker death and shutdown reaping, inherited descriptors,
   descriptor setup failures, malformed or late IPC frames, clean EOF
   handling, and the experimental split XFTP path with no direct fallback.
-- SQLite savepoint and retry semantics, migration round trips, schema
-  dumps, query-plan comparisons and system SQLCipher behavior.
+- SQLite statement-cache reuse, close/reopen serialization, savepoint and
+  retry semantics, metadata-preserving migration backups, migration
+  round trips, schema dumps, query-plan comparisons and system SQLCipher
+  behavior.
+- SMP/XFTP encoding equivalence across the builder conversions, with no
+  wire protocol bump.
 - TLS channel-binding fallback, LibreSSL Ed25519 certificate generation
-  and ED448 rejection, PostgreSQL migration `20261225_operator_reports`,
-  downgrade behavior, SCRAM and TLS authentication.
+  and ED448 rejection, PostgreSQL migration `20261225_operator_reports`
+  (still the latest migration; the current snapshot adds no new SQL
+  migration), downgrade behavior, SCRAM and TLS authentication.
 - NAMES resolver and report webhook permissions, trust-store selection
   and exact revealed file and directory paths. Keep offline CA keys
   outside the revealed configuration directory unless a documented reload
