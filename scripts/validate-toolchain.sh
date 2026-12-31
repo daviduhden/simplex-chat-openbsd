@@ -12,6 +12,15 @@ script_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 
 toolchain_env
 require_openbsd_user
+# A failed revalidation must not leave a previous successful marker behind.
+marker="$TOOLCHAIN_PREFIX/share/simplex-toolchain/validated.info"
+marker_tmp="$marker.tmp.$$"
+rm -f "$marker" "$marker_tmp"
+cleanup_marker() {
+    rm -f "$marker_tmp"
+}
+trap cleanup_marker EXIT
+trap 'exit 1' HUP INT TERM
 toolchain_target
 clean_toolchain_env
 for tool in cc install; do
@@ -53,12 +62,14 @@ unset GHC_PACKAGE_PATH GHC_ENVIRONMENT GHC_TOP_DIR || true
 [ "$(ghc-pkg --version | awk '{print $NF}')" = "$GHC_VERSION" ] ||
     die "Unexpected ghc-pkg version"
 libdir=$(ghc --print-libdir)
+[ -d "$libdir" ] || die "Missing GHC libdir: $libdir"
+libdir_real=$(cd -- "$libdir" && pwd -P)
 prefix_real=$(cd -- "$TOOLCHAIN_PREFIX" && pwd -P)
-case $libdir in
-"$TOOLCHAIN_PREFIX"/* | "$prefix_real"/*) ;;
+case $libdir_real in
+"$prefix_real"/*) ;;
 *) die "Unexpected GHC libdir: $libdir" ;;
 esac
-[ -f "$libdir/settings" ] || die "Missing GHC settings under $libdir"
+[ -f "$libdir_real/settings" ] || die "Missing GHC settings under $libdir"
 ghc-pkg check
 
 cat >"$work/Hello.hs" <<'EOF'
@@ -143,13 +154,6 @@ EOF
     [ "$("$smoke_bin")" = cabal-smoke-ok ]
 )
 
-marker="$TOOLCHAIN_PREFIX/share/simplex-toolchain/validated.info"
-marker_tmp="$marker.tmp.$$"
-cleanup_marker() {
-    rm -f "$marker_tmp"
-}
-trap cleanup_marker EXIT
-trap 'exit 1' HUP INT TERM
 build_info_sha=$(file_sha256 "$metadata") ||
     die "Cannot hash toolchain metadata: $metadata"
 runtime_sha=$(toolchain_runtime_digest "$TOOLCHAIN_PREFIX") ||

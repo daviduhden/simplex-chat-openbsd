@@ -40,6 +40,10 @@ source_tree="$TOOLCHAIN_WORKDIR/source/cabal-install"
     die "Missing OpenBSD cabal-install bootstrap plan"
 [ -f "$source_tree/bootstrap/bootstrap.py" ] ||
     die "Missing cabal-install bootstrap script"
+build_home="$TOOLCHAIN_WORKDIR/home"
+mkdir -p "$build_home" || die "Cannot create isolated build home: $build_home"
+HOME=$build_home
+export HOME
 
 tarballs="$source_tree/_build/tarballs"
 verify_bootstrap_tarballs cabal-install "$tarballs"

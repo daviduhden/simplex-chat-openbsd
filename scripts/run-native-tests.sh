@@ -37,9 +37,12 @@ if [ -n "${SIMPLEX_BIN_DIR:-}" ]; then
             grep -qiE 'not found|cannot load' &&
             die "Unresolved library in $binary_dir/$program"
     done
-    status=0
-    timeout -k 5s 10s "$binary_dir/xftp-server" --privsep-file-worker 0 /tmp \
-        </dev/null >/dev/null 2>&1 || status=$?
+    if probe_output=$(timeout -k 5s 10s "$binary_dir/xftp-server" --privsep-file-worker 0 /tmp \
+        </dev/null 2>&1); then
+        status=0
+    else
+        status=$?
+    fi
     [ "$status" -ne 0 ] ||
         die "xftp-server accepted an invalid private file worker descriptor"
     case $status in
@@ -49,7 +52,11 @@ if [ -n "${SIMPLEX_BIN_DIR:-}" ]; then
     126 | 127)
         die "xftp-server could not be executed for private file worker validation (status $status)"
         ;;
-    1) ;;
+    1)
+        printf '%s\n' "$probe_output" |
+            grep -Fqx 'Error: invalid private file worker descriptor.' ||
+            die "xftp-server rejected an invalid private file worker descriptor with unexpected output: $probe_output"
+        ;;
     *)
         die "xftp-server failed unexpectedly on invalid private file worker descriptor (status $status)"
         ;;

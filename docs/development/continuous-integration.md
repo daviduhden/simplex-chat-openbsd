@@ -186,7 +186,7 @@ only validated stages and writes a temporary script under `RUNNER_TEMP`:
 | `check` | `scripts/check-vm.ksh` | Performs one boot-time and kernel check against the requested channel and stable release from `sources/versions.tsv`; `run-in-guest.pl` repeats the check until it succeeds or times out |
 | `build` | `scripts/build-vm.ksh` | Installs packages, creates unprivileged `simplexbuild` account with `pbuild` limits, restores/validates the private toolchain, runs `scripts/build.pl` with `BUILD_JOBS=1`, and flattens output artifacts |
 | `toolchain-build` | `scripts/toolchain-vm.ksh build` | Installs bootstrap tools, prepares, builds, validates and packages the private toolchain |
-| `toolchain-validate` | `scripts/toolchain-vm.ksh validate` | Restores the packaged archive under a different prefix and validates it |
+| `toolchain-validate` | `scripts/toolchain-vm.ksh validate` | Restores the packaged archive under a different prefix, drops any archived validation marker, and validates the restored tree |
 
 `scripts/package-vm.ksh` runs `scripts/package-openbsd.sh` as the
 unprivileged builder to create the native package. `scripts/test-packages.sh`
@@ -227,7 +227,9 @@ The build downloads that toolchain artifact and runs it in a fresh guest.
 The package lifecycle runs in `--diagnostic` mode without signature
 verification. Diagnostic builds cannot publish, and the preflight rejects
 `publish=true` with a nonempty diagnostic field. Diagnostic artifacts
-are retained for investigation only.
+are retained for investigation only. Validation removes stale
+`validated.info` markers before revalidation; restored archives also drop
+any archived marker until a fresh validation succeeds.
 
 ## Report aggregation
 

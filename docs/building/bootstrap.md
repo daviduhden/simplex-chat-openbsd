@@ -119,8 +119,10 @@ request is made during the build.
    `TOOLCHAIN_PREFIX/bin/ghc` and `bootstrap/openbsd.json`, verifies the
    cabal-install tarball inventory, builds the executable, generates the
    manual with `cabal man --raw`, and installs the new `cabal` and
-   `cabal.1` under the prefix. Inspect the first failed dependency and
-   its revision when debugging a plan mismatch.
+   `cabal.1` under the prefix. Both build scripts set `HOME` to a private
+   `$TOOLCHAIN_WORKDIR/home` directory so host account state cannot affect
+   the build. Inspect the first failed dependency and its revision when
+   debugging a plan mismatch.
 4. `scripts/build-toolchain.sh` records input digests and metadata after
    both installs. Only `scripts/validate-toolchain.sh` creates
    `validated.info`. Package the prefix only after this separate

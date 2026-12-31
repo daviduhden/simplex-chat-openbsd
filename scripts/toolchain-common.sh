@@ -104,16 +104,15 @@ file_sha256() {
     ' "$1"
 }
 
-# Hash the installed compiler entry points, package database metadata, and
-# settings deterministically so validation is bound to more than version
-# strings. This is not a full hash of every library object, but it detects
-# post-validation changes to the executables or registered package set.
+# Hash every entry in the installed toolchain prefix except the validation
+# marker itself, so validation and packaging detect post-validation changes
+# to compiler libraries, RTS archives, documents, and unexpected files.
 toolchain_runtime_digest() {
     perl -MDigest::SHA -MFile::Find -e '
         use strict;
         use warnings;
         my $root = shift;
-        my @files;
+        my @entries;
         find(
             {
                 no_chdir => 1,
@@ -121,30 +120,32 @@ toolchain_runtime_digest() {
                     my $path = $File::Find::name;
                     return if $path eq $root;
                     my $rel  = substr( $path, length($root) + 1 );
-                    return unless $rel =~ m{\A(?:
-                        bin/ |
-                        lib/(?:ghc-[^/]+/)?(?:bin/|settings\z|package\.conf\.d/[^/]+\.conf\z) |
-                        lib/ghc-[^/]+/lib/(?:bin/|settings\z|package\.conf\.d/[^/]+\.conf\z)
-                    )}x;
-                    push @files, $rel if -f $path || -l $path;
+                    return if $rel eq "share/simplex-toolchain/validated.info";
+                    push @entries, $rel;
                 }
             },
             $root
         );
-        die "No toolchain runtime files found under $root\n" unless @files;
+        die "No toolchain files found under $root\n" unless @entries;
         my $all = Digest::SHA->new(256);
-        for my $rel ( sort @files ) {
+        for my $rel ( sort @entries ) {
             my $path = "$root/$rel";
             my $digest;
-            if ( -l $path ) {
+            if ( -d $path && !-l $path ) {
+                $digest = "dir";
+            }
+            elsif ( -l $path ) {
                 my $target = readlink $path;
                 die "readlink $path: $!\n" unless defined $target;
                 $digest = "symlink:" . $target;
             }
-            else {
+            elsif ( -f $path ) {
                 open my $fh, "<:raw", $path or die "open $path: $!\n";
                 $digest = Digest::SHA->new(256)->addfile($fh)->hexdigest;
                 close $fh or die "close $path: $!\n";
+            }
+            else {
+                die "Unsupported filesystem entry in toolchain: $path\n";
             }
             $all->add( $rel . "\0" . $digest . "\n" );
         }

@@ -214,19 +214,24 @@ The compiler and runtime also use `-Wl,--no-execute-only`,
 RTS C objects. No `-z wxneeded`, `-fno-pie`, TLS validation override, or
 global warning suppression is used.
 
-`scripts/validate-toolchain.sh` requires metadata for the selected
-release, channel, and architecture. It checks `ghc`, `ghc-pkg`, `ghci`,
-and `cabal` availability and exact compiler and package-tool versions,
-runs `ghc-pkg check`, verifies that `ghc --print-libdir` resolves inside
-the prefix, compiles and runs a Hello program in `TOOLCHAIN_WORKDIR` that
-also exercises OpenBSD `executablePath` (`getexecpath(3)`), builds and
-runs an offline GHC2024 Cabal executable that calls a C23 function
-through the FFI, and writes `validated.info`. The marker contains the
-build-info digest and a deterministic digest of the installed compiler
-entry points, settings, and registered package configuration; it is not
-a full hash of every library object. `scripts/package-toolchain.sh`
+`scripts/validate-toolchain.sh` removes any stale `validated.info`
+marker before validation and writes a new one only after every check
+passes. It requires metadata for the selected release, channel, and
+architecture. It checks `ghc`, `ghc-pkg`, `ghci`, and `cabal`
+availability and exact compiler and package-tool versions, runs
+`ghc-pkg check`, verifies that canonicalized `ghc --print-libdir`
+resolves inside the canonicalized prefix, compiles and runs a Hello
+program in `TOOLCHAIN_WORKDIR` that also exercises OpenBSD
+`executablePath` (`getexecpath(3)`), and builds and runs an offline
+GHC2024 Cabal executable that calls a C23 function through the FFI. The
+marker contains the build-info digest and a deterministic digest of
+every file, symlink and directory in the installed prefix except
+`share/simplex-toolchain/validated.info` itself. `scripts/package-toolchain.sh`
 recomputes that digest and refuses a stale, incomplete or modified
-prefix. All temporary files stay under `TOOLCHAIN_WORKDIR`.
+prefix, including changed compiler libraries, RTS archives or unexpected
+files. The GHC and cabal-install build scripts isolate `HOME` under
+`$TOOLCHAIN_WORKDIR/home` rather than inheriting the builder account's
+home directory. All temporary files stay under `TOOLCHAIN_WORKDIR`.
 
 `scripts/build.pl` does not check `validated.info` or toolchain metadata.
 It checks that `ghc` and `cabal` resolve from `TOOLCHAIN_PREFIX/bin`,
@@ -258,12 +263,14 @@ prefix and existing output files, and writes the archive and its OpenBSD
 
 `scripts/restore-toolchain.sh` requires exactly one archive and its
 manifest to be the only two regular, non-symlink files in the artifact
-directory. It verifies `sha256 -C` before extraction, checks member names,
-types, modes and symlink targets for traversal, special bits, escaping
-links and loops, extracts under a staging directory beside the new prefix
-and moves the tree into place. It neither verifies nor regenerates
-`validated.info`; the archived marker remains until
-`scripts/validate-toolchain.sh` overwrites it. Validate the restored
+directory. It verifies `sha256 -C` before extraction, rejects duplicate
+members and inconsistent archive metadata, checks member names, types,
+modes and symlink targets for traversal, special bits, escaping links
+and loops, extracts under a staging directory beside the new prefix,
+removes any archived `validated.info`, and moves the tree into place only
+after rechecking that the prefix path is absent. It neither verifies nor
+regenerates validation; the restored prefix has no validation marker
+until `scripts/validate-toolchain.sh` succeeds. Validate the restored
 tree explicitly before using it.
 
 ```ksh

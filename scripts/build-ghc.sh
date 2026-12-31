@@ -24,6 +24,10 @@ source_tree="$TOOLCHAIN_WORKDIR/source/ghc"
 check_prepared_info
 [ -d "$source_tree" ] ||
     die "Missing prepared GHC source tree; run bootstrap-toolchain.sh first"
+build_home="$TOOLCHAIN_WORKDIR/home"
+mkdir -p "$build_home" || die "Cannot create isolated build home: $build_home"
+HOME=$build_home
+export HOME
 [ ! -e "$TOOLCHAIN_PREFIX" ] && [ ! -L "$TOOLCHAIN_PREFIX" ] ||
     die "Toolchain prefix already exists: $TOOLCHAIN_PREFIX"
 prefix_parent=$(dirname "$TOOLCHAIN_PREFIX")

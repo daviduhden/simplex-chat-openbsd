@@ -86,12 +86,17 @@ perl -e '
         my $p = $_;
         $p =~ s{\A(?:\./)+}{};
         $p =~ s{/\z}{};
-        $member_path{$p} = 1;
+        1 while $p =~ s{/\./}{/}g;
+        $p =~ s{/\.\z}{};
+        die "Duplicate toolchain archive member in $archive: $p\n"
+          if $member_path{$p}++;
     }
     close $mf or die "close $members_file: $!\n";
     my @lines = <STDIN>;
     chomp @lines;
     die "Empty toolchain archive metadata: $archive\n" unless @lines;
+    die "Archive metadata line count does not match members in $archive\n"
+      unless @lines == scalar keys %member_path;
     for my $line (@lines) {
         die "Unsafe archive metadata line in $archive\n" if $line =~ /[\0\r]/;
         my ($mode) = $line =~ /\A(\S+)/;
@@ -250,6 +255,9 @@ perl -e '
         }
     }
 ' "$staging/root" "$archive"
+rm -f "$staging/root/share/simplex-toolchain/validated.info"
+[ ! -e "$prefix" ] && [ ! -L "$prefix" ] ||
+    die "Toolchain prefix already exists: $prefix"
 mv "$staging/root" "$prefix"
 rmdir "$staging"
 trap - EXIT HUP INT TERM

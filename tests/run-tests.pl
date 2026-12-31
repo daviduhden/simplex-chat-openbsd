@@ -1190,6 +1190,15 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
     );
     like( $validate_source, qr/-std=c23/,
         'toolchain smoke test exercises C23' );
+    for my $script ( 'scripts/build-ghc.sh', 'scripts/build-cabal.sh' ) {
+        open $fh, '<:raw', $script or die "open $script: $!\n";
+        my $build_source = do { local $/; <$fh> // '' };
+        close $fh;
+        like( $build_source, qr/build_home="\$TOOLCHAIN_WORKDIR\/home"/,
+            "$script isolates build HOME under the toolchain workdir" );
+        like( $build_source, qr/HOME=\$build_home/,
+            "$script exports the isolated build HOME" );
+    }
     open $fh, '<:raw', 'scripts/run-native-tests.sh'
       or die "open run-native-tests.sh: $!\n";
     my $native_source = do { local $/; <$fh> // '' };
@@ -1203,6 +1212,16 @@ qr{https://github\.com/daviduhden/simplex-chat-openbsd/security/advisories/new},
         $native_source,
         qr/^\h*124\h*\|\h*137\h*\|\h*143\h*\)\s*die "xftp-server timed out/m,
         'native smoke test distinguishes timeout from worker rejection'
+    );
+    like(
+        $native_source,
+        qr/Error: invalid private file worker descriptor\./,
+        'native smoke test checks the invalid worker diagnostic'
+    );
+    like(
+        $native_source,
+        qr/probe_output=\$\(timeout -k 5s 10s/,
+        'native smoke test captures the invalid worker diagnostic'
     );
     open $fh, '<:raw', 'docs/security/privilege-matrix.md'
       or die "open privilege-matrix.md: $!\n";
@@ -1564,6 +1583,11 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
     close $file;
     symlink 'hello', "$work/src/bin/hello-link"
       or die "symlink hello-link: $!\n";
+    make_path("$work/src/share/simplex-toolchain");
+    open my $marker, '>:raw', "$work/src/share/simplex-toolchain/validated.info"
+      or die "open archived marker: $!\n";
+    print {$marker} "archived validation marker\n";
+    close $marker;
     my $archive = "$work/artifact/toolchain-openbsd-test.tar.gz";
     my $tar_ok = system( 'tar', '-czf', $archive, '-C', "$work/src", '.' ) == 0;
     ok( $tar_ok, 'test creates a safe synthetic toolchain archive' );
@@ -1582,6 +1606,39 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
             'restore-toolchain accepts a safe archive with a valid manifest' );
         ok( -f "$prefix/bin/hello",
             'restore-toolchain installs extracted files' );
+        ok( !-e "$prefix/share/simplex-toolchain/validated.info",
+            'restore-toolchain removes archived validation markers' );
+    }
+}
+
+{
+    my $work = tempdir( CLEANUP => 1 );
+    make_path( "$work/bin", "$work/artifact", "$work/src/bin" );
+    open my $fake, '>:raw', "$work/bin/sha256" or die "open fake sha256: $!\n";
+    print {$fake} "#!/bin/sh\nexit 0\n";
+    close $fake;
+    chmod 0755, "$work/bin/sha256" or die "chmod fake sha256: $!\n";
+    open my $file, '>:raw', "$work/src/bin/hello" or die "open hello: $!\n";
+    print {$file} "payload\n";
+    close $file;
+    my $archive = "$work/artifact/toolchain-openbsd-test.tar.gz";
+    my $tar_ok =
+      system( 'tar', '-czf', $archive, '-C', "$work/src", './bin/hello',
+        './bin/hello' ) == 0;
+    ok( $tar_ok, 'test creates a duplicate-member synthetic toolchain archive' );
+    if ($tar_ok) {
+        open my $manifest, '>:raw', "$archive.sha256"
+          or die "open synthetic manifest: $!\n";
+        print {$manifest} "SHA256 (toolchain-openbsd-test.tar.gz) = test\n";
+        close $manifest;
+        my ( $ok, $stdout ) = run_command(
+            'env',            "PATH=$work/bin:$ENV{PATH}",
+            'sh',             'scripts/restore-toolchain.sh',
+            "$work/artifact", "$work/prefix"
+        );
+        ok( !$ok, 'restore-toolchain rejects duplicate archive members' );
+        ok( !-e "$work/prefix",
+            'restore-toolchain leaves no prefix after rejecting duplicates' );
     }
 }
 
@@ -1675,6 +1732,82 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         ok( !-e "$work/prefix",
             'restore-toolchain leaves no prefix after rejecting group-write' );
     }
+}
+
+{
+    open my $fh, '<:raw', 'scripts/restore-toolchain.sh'
+      or die "open restore-toolchain.sh: $!\n";
+    my $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $source, qr/Duplicate toolchain archive member/,
+        'restore-toolchain rejects duplicate archive members' );
+    like( $source, qr/Archive metadata line count does not match members/,
+        'restore-toolchain rejects mismatched archive metadata counts' );
+    like( $source,
+        qr/rm -f "\$staging\/root\/share\/simplex-toolchain\/validated\.info"/,
+        'restore-toolchain clears archived validation markers before installation'
+    );
+    open $fh, '<:raw', 'scripts/validate-toolchain.sh'
+      or die "open validate-toolchain.sh: $!\n";
+    $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $source, qr/rm -f "\$marker" "\$marker_tmp"/,
+        'validate-toolchain removes stale markers before revalidation' );
+    like( $source, qr/libdir_real=\$\(cd -- "\$libdir" && pwd -P\)/,
+        'validate-toolchain canonicalizes the resolved GHC libdir' );
+    like( $source, qr/"\$prefix_real"\/\*/,
+        'validate-toolchain compares canonical libdir paths' );
+    open $fh, '<:raw', 'scripts/toolchain-common.sh'
+      or die "open toolchain-common.sh: $!\n";
+    $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $source, qr/share\/simplex-toolchain\/validated\.info/,
+        'toolchain digest excludes only the validation marker' );
+    unlike( $source, qr/return unless \$rel =~ m\{\\A\(\?:/,
+        'toolchain digest covers the complete installed prefix' );
+}
+
+{
+    my $work = tempdir( CLEANUP => 1 );
+    make_path( "$work/prefix/bin", "$work/prefix/lib",
+        "$work/prefix/share/simplex-toolchain" );
+    my $write = sub {
+        my ( $path, $content ) = @_;
+        open my $fh, '>:raw', $path or die "open $path: $!\n";
+        print {$fh} $content;
+        close $fh;
+    };
+    $write->( "$work/prefix/bin/ghc",      "compiler\n" );
+    $write->( "$work/prefix/lib/settings", "settings\n" );
+    $write->( "$work/prefix/lib/libHSrts.a", "runtime\n" );
+    $write->(
+        "$work/prefix/share/simplex-toolchain/validated.info",
+        "marker\n"
+    );
+    my $digest = sub {
+        my ( $ok, $out ) = run_command(
+            'env', 'script_dir=' . "$project/scripts",
+            'sh',  '-c',
+            '. "$script_dir/toolchain-common.sh"; toolchain_runtime_digest "$1"',
+            'sh', "$work/prefix"
+        );
+        die "toolchain_runtime_digest failed: $out\n" unless $ok;
+        return $out;
+    };
+    my $first = $digest->();
+    $write->(
+        "$work/prefix/share/simplex-toolchain/validated.info",
+        "different marker\n"
+    );
+    is( $digest->(), $first,
+        'toolchain digest ignores the validation marker content' );
+    $write->( "$work/prefix/lib/libHSrts.a", "tampered runtime\n" );
+    isnt( $digest->(), $first,
+        'toolchain digest detects changed compiler runtime archives' );
+    $write->( "$work/prefix/lib/libHSrts.a", "runtime\n" );
+    $write->( "$work/prefix/lib/unexpected", "extra\n" );
+    isnt( $digest->(), $first,
+        'toolchain digest detects unexpected files in the prefix' );
 }
 
 {
@@ -2101,6 +2234,21 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         $source,
         qr/\@source_files\[ 0 \.\. 5 \]/,
         'check-manifests does not hard-code a manifest slice'
+    );
+    like(
+        $source,
+        qr/my %shared_group_files = \(/,
+        'check-manifests enumerates every required mirrored dependency group'
+    );
+    like(
+        $source,
+        qr/Unexpected chat\/\$group patch files/,
+        'check-manifests rejects missing or extra mirrored patch files'
+    );
+    like(
+        $source,
+        qr/Shared \$group patch differs between profiles/,
+        'check-manifests rejects mirrored dependency patch drift'
     );
     open $fh, '<:raw', 'scripts/prepare-sources.pl'
       or die "open prepare-sources.pl: $!\n";

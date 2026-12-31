@@ -481,29 +481,37 @@ m{^Files \Qpatches/chat/simplexmq/\E([^ ]+) and \Qpatches/mq/main/\E\1 differ\z}
     }
 }
 
-# The configure headers are installed verbatim into both prepared trees; keep
-# the Chat and MQ copies byte-identical so generated builds cannot drift.
-for my $pair (
-    [
-        'patches/chat/network/HsNetworkConfig.h',
-        'patches/mq/network/HsNetworkConfig.h'
-    ],
-    [
-        'patches/chat/unix-time/UnixTimeConfig.h',
-        'patches/mq/unix-time/UnixTimeConfig.h'
-    ]
-  )
-{
-    my ( $left, $right ) = @$pair;
-    open my $left_fh,  '<:raw', $left  or die "open $left: $!\n";
-    open my $right_fh, '<:raw', $right or die "open $right: $!\n";
-    local $/;
-    my $left_content  = <$left_fh>  // '';
-    my $right_content = <$right_fh> // '';
-    close $left_fh  or die "close $left: $!\n";
-    close $right_fh or die "close $right: $!\n";
-    die "Configure headers differ: $left and $right\n"
-      unless $left_content eq $right_content;
+# Shared dependency patch groups and configure headers must remain byte-identical
+# in both profiles so generated builds cannot drift.
+my %shared_group_files = (
+    'direct-sqlcipher' => [qw(patch-direct-sqlcipher_cabal)],
+    entropy            => [qw(patch-entropy_cabal)],
+    network            => [qw(HsNetworkConfig.h patch-network_cabal)],
+    'unix-time'        => [qw(UnixTimeConfig.h patch-cbits_conv_c patch-unix-time_cabal)],
+    warp               => [qw(patch-warp_cabal)],
+);
+for my $group ( sort keys %shared_group_files ) {
+    my @expected = sort @{ $shared_group_files{$group} };
+    my @chat_files = sort grep { -f } glob "patches/chat/$group/*";
+    my @mq_files   = sort grep { -f } glob "patches/mq/$group/*";
+    my @chat_names = map { s{.*/}{}r } @chat_files;
+    my @mq_names   = map { s{.*/}{}r } @mq_files;
+    die "Unexpected chat/$group patch files: @chat_names\n"
+      unless "@chat_names" eq "@expected";
+    die "Unexpected mq/$group patch files: @mq_names\n"
+      unless "@mq_names" eq "@expected";
+    for my $i ( 0 .. $#chat_files ) {
+        open my $cf, '<:raw', $chat_files[$i]
+          or die "open $chat_files[$i]: $!\n";
+        open my $mf, '<:raw', $mq_files[$i] or die "open $mq_files[$i]: $!\n";
+        local $/;
+        my $cc = <$cf> // '';
+        my $mc = <$mf> // '';
+        close $cf or die "close $chat_files[$i]: $!\n";
+        close $mf or die "close $mq_files[$i]: $!\n";
+        die "Shared $group patch differs between profiles: $chat_names[$i]\n"
+          unless $cc eq $mc;
+    }
 }
 
 # Every patch must have a description preamble and Index header, no CRLF, and
