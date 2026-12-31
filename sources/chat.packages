@@ -2,6 +2,7 @@ simplexmq/simplexmq.cabal
 hs-socks/socks.cabal
 direct-sqlcipher/direct-sqlcipher.cabal
 sqlcipher-simple/sqlcipher-simple.cabal
+base64-bytestring/base64-bytestring.cabal
 aeson/aeson.cabal
 haskell-terminal/terminal.cabal
 simplex-wai/warp/warp.cabal

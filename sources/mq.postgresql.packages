@@ -2,6 +2,7 @@ aeson/aeson.cabal
 hs-socks/socks.cabal
 direct-sqlcipher/direct-sqlcipher.cabal
 sqlcipher-simple/sqlcipher-simple.cabal
+base64-bytestring/base64-bytestring.cabal
 wide-word/wide-word.cabal
 simplex-wai/warp/warp.cabal
 cborg/cborg/cborg.cabal
