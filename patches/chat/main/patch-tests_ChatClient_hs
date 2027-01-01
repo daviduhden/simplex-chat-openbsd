@@ -152,13 +152,13 @@ Index: tests/ChatClient.hs
 -        Nothing -> error $ "server did not " <> s
 -        _ -> pure ()
 +    ( forkIOWithUnmask $ \unmask ->
-+        (unmask (server started) `catchAny` handleStartError startError)
++        (unmask (server started) `catchAny` handleStartError started startError)
 +          `E.finally` atomically (putTMVar stopped ())
 +    )
 +    (\t -> forkIO (killThread t) >> waitStopped stopped >> threadDelay 100000)
 +    (\_ -> waitFor started startError >> f)
 +  where
-+    handleStartError startError e
++    handleStartError started startError e
 +      | isAsync e = E.throwIO e
 +      | otherwise = do
 +          atomically $ putTMVar startError e

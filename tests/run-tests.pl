@@ -2515,7 +2515,7 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
             "$patch waits for the server thread to finish stopping" );
         like( $text, qr/import UnliftIO \(catchAny\)/,
             "$patch imports catchAny from unliftio for server startup" );
-        like( $text, qr/\`catchAny\` handleStartError startError/,
+        like( $text, qr/\`catchAny\` handleStartError started startError/,
             "$patch catches server startup exceptions with catchAny" );
         like( $text, qr/dbPoolSize = 4/,
             "$patch bounds Chat PostgreSQL test connection pools" );
