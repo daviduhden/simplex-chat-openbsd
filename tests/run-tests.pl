@@ -2348,6 +2348,14 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         'test-upstream emits periodic guest resource diagnostics' );
     like( $source, qr/printf '%s\\n' 'Guest diagnostics:'/,
         'test-upstream emits guest diagnostics after PostgreSQL failure' );
+    open $fh, '<:raw', 'scripts/upgrade-vm.ksh'
+      or die "open upgrade-vm.ksh: $!\n";
+    $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $source, qr/syspatch failed with status \$status after \$attempt attempts/,
+        'upgrade-vm retries transient syspatch failures before failing' );
+    like( $source, qr/sysupgrade failed with status \$status after \$attempt attempts/,
+        'upgrade-vm retries transient sysupgrade failures before failing' );
     for my $patch (
         'patches/mq/main/patch-tests_RSLVTests_hs',
         'patches/chat/simplexmq/patch-tests_RSLVTests_hs'

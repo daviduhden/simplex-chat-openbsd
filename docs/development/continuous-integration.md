@@ -183,7 +183,7 @@ only validated stages and writes a temporary script under `RUNNER_TEMP`:
 
 | Stage | Guest script | Behavior |
 | --- | --- | --- |
-| `upgrade` | `scripts/upgrade-vm.ksh` | Runs `syspatch` on stable or `sysupgrade -s -n` on current, records boot time and schedules a delayed reboot |
+| `upgrade` | `scripts/upgrade-vm.ksh` | Runs `syspatch` on stable or `sysupgrade -s -n` on current with up to three attempts for transient mirror failures, records boot time and schedules a delayed reboot |
 | `check` | `scripts/check-vm.ksh` | Performs one boot-time and kernel check against the requested channel and stable release from `sources/versions.tsv`; `run-in-guest.pl` repeats the check until it succeeds or times out |
 | `build` | `scripts/build-vm.ksh` | Installs packages, creates unprivileged `simplexbuild` account with `pbuild` limits, restores/validates the private toolchain, runs `scripts/build.pl` with `BUILD_JOBS=1`, and flattens output artifacts |
 | `toolchain-build` | `scripts/toolchain-vm.ksh build` | Installs bootstrap tools, prepares, builds, validates and packages the private toolchain |

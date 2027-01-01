@@ -30,29 +30,48 @@ done
 case "$1" in
 stable)
     # syspatch status 2 means no patch is applicable; both 0 and 2 are success.
-    # Capture both streams so failures remain visible in workflow logs.
+    # Capture both streams so failures remain visible in workflow logs, and
+    # retry transient mirror or package failures before failing the job.
     log=/root/.simplex-upgrade/syspatch.log
-    status=0
-    syspatch >"$log" 2>&1 || status=$?
-    cat "$log"
-    if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
-        echo "syspatch failed with status $status" >&2
-        exit 1
-    fi
+    attempt=0
+    while :; do
+        ((attempt += 1))
+        status=0
+        syspatch >"$log" 2>&1 || status=$?
+        cat "$log"
+        if [ "$status" -eq 0 ] || [ "$status" -eq 2 ]; then
+            break
+        fi
+        if [ "$attempt" -ge 3 ]; then
+            echo "syspatch failed with status $status after $attempt attempts" >&2
+            exit 1
+        fi
+        echo "syspatch attempt $attempt failed with status $status; retrying" >&2
+        sleep 5
+    done
     ;;
 current)
     # -s selects snapshots and -n fetches/verifies the files and creates
     # /bsd.upgrade without rebooting; the delayed reboot below triggers the
     # one-shot upgrade on the next boot. Refuse to reboot without a verified
-    # upgrade kernel.
+    # upgrade kernel. Retry transient mirror failures before failing.
     log=/root/.simplex-upgrade/sysupgrade.log
-    status=0
-    sysupgrade -s -n >"$log" 2>&1 || status=$?
-    cat "$log"
-    if [ "$status" -ne 0 ]; then
-        echo "sysupgrade failed with status $status" >&2
-        exit 1
-    fi
+    attempt=0
+    while :; do
+        ((attempt += 1))
+        status=0
+        sysupgrade -s -n >"$log" 2>&1 || status=$?
+        cat "$log"
+        if [ "$status" -eq 0 ]; then
+            break
+        fi
+        if [ "$attempt" -ge 3 ]; then
+            echo "sysupgrade failed with status $status after $attempt attempts" >&2
+            exit 1
+        fi
+        echo "sysupgrade attempt $attempt failed with status $status; retrying" >&2
+        sleep 5
+    done
     if [ -L /bsd.upgrade ] || [ ! -f /bsd.upgrade ] || [ ! -s /bsd.upgrade ]; then
         echo "sysupgrade did not create a regular non-empty /bsd.upgrade" >&2
         exit 1
