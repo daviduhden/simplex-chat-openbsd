@@ -2427,9 +2427,9 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         like( $text, qr/normalizeSchema = go Normal Nothing False/,
             "$patch canonicalizes SQLite schema whitespace" );
         like( $text,
-            qr/go Normal prev pending \('-':'-':cs\) = go LineComment prev True cs/,
+            qr/go Normal prev gap \('-':'-':cs\) = go LineComment prev True cs/,
             "$patch ignores SQL line comments without altering quoted text" );
-        like( $text, qr/go BlockComment prev pending/,
+        like( $text, qr/go BlockComment prev gap/,
             "$patch ignores SQL block comments without altering quoted text" );
         like( $text, qr/go SingleQuote _ _ \('\\'':'\\'':cs\)/,
             "$patch preserves doubled single quotes in schema literals" );
@@ -2508,6 +2508,10 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
             "$patch rethrows asynchronous server cancellation" );
         like( $text, qr/waitStopped stopped/,
             "$patch waits for the server thread to finish stopping" );
+        like( $text, qr/import UnliftIO \(catchAny\)/,
+            "$patch imports catchAny from unliftio for server startup" );
+        like( $text, qr/\`catchAny\` handleStartError startError/,
+            "$patch catches server startup exceptions with catchAny" );
         like( $text, qr/dbPoolSize = 4/,
             "$patch bounds Chat PostgreSQL test connection pools" );
         like( $text, qr/\+\s+poolSize = 4,/,
@@ -2579,8 +2583,26 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         open my $pf, '<:raw', $patch or die "open $patch: $!\n";
         my $text = do { local $/; <$pf> // '' };
         close $pf;
-        like( $text, qr/userError "withTransaction: database closed"/,
-            "$patch preserves the closed-store error contract" );
+        like( $text, qr/-- Roll back partial work before a uniqueness retry/,
+            "$patch uses real nested savepoints for uniqueness retries" );
+        like( $text,
+            qr/withSavepoint DB\.Connection \{conn\} _ = E\.try \. SQL\.withSavepoint conn/,
+            "$patch rolls back partial writes before a uniqueness retry" );
+        unlike( $text, qr/useConnection/,
+            "$patch leaves withConnection able to inspect closed-store caches" );
+    }
+    for my $patch (
+        'patches/mq/main/patch-src_Simplex_Messaging_Agent_Store_SQLite_hs',
+        'patches/chat/simplexmq/patch-src_Simplex_Messaging_Agent_Store_SQLite_hs'
+      )
+    {
+        open my $pf, '<:raw', $patch or die "open $patch: $!\n";
+        my $text = do { local $/; <$pf> // '' };
+        close $pf;
+        like( $text, qr/closeDBStore DBStore \{dbConnection, dbClosed\} = mask_ \$/,
+            "$patch serializes store close with connection users" );
+        like( $text, qr/modifyMVarMasked_ dbConnection/,
+            "$patch serializes store reopen and rechecks closed state" );
     }
     for my $patch (
         'patches/mq/main/patch-tests_XFTPServerTests_hs',

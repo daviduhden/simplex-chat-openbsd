@@ -28,7 +28,7 @@ Index: tests/AgentTests/SchemaDump.hs
  import Data.List (dropWhileEnd)
  import Data.Maybe (fromJust, isJust)
  import Data.Text (Text)
-@@ -55,17 +57,17 @@ testVerifySchemaDump :: IO ()
+@@ -55,17 +57,17 @@
  testVerifySchemaDump = do
    savedSchema <- ifM (doesFileExist appSchema) (readFile appSchema) (pure "")
    savedSchema `deepseq` pure ()
@@ -52,7 +52,7 @@ Index: tests/AgentTests/SchemaDump.hs
 
  testSchemaMigrations :: IO ()
  testSchemaMigrations = do
-@@ -94,8 +96,9 @@ testSchemaMigrations = do
+@@ -94,8 +96,9 @@
  testVerifyStrict :: IO ()
  testVerifyStrict = do
    Right st <- createDBStore (DBOpts testDB [] "" False True TQOff True) appMigrations (MigrationConfig MCConsole Nothing)
@@ -64,7 +64,7 @@ Index: tests/AgentTests/SchemaDump.hs
 
  testUsersMigrationNew :: IO ()
  testUsersMigrationNew = do
-@@ -157,10 +160,43 @@ skipComparisonForDownMigrations =
+@@ -157,10 +160,43 @@
      "m20261005_commands_autoincrement"
    ]
 
@@ -74,19 +74,19 @@ Index: tests/AgentTests/SchemaDump.hs
 +normalizeSchema = go Normal Nothing False
 +  where
 +    go _ _ _ [] = []
-+    go Normal prev pending ('-':'-':cs) = go LineComment prev True cs
-+    go Normal prev pending ('/':'*':cs) = go BlockComment prev True cs
-+    go Normal prev pending (c:cs)
++    go Normal prev gap ('-':'-':cs) = go LineComment prev True cs
++    go Normal prev gap ('/':'*':cs) = go BlockComment prev True cs
++    go Normal prev gap (c:cs)
 +      | isSpace c = go Normal prev True cs
-+      | c == '\'' = emit prev pending c (go SingleQuote (Just c) False cs)
-+      | c == '"' = emit prev pending c (go DoubleQuote (Just c) False cs)
-+      | c == '`' = emit prev pending c (go Backtick (Just c) False cs)
-+      | c == '[' = emit prev pending c (go Bracket (Just c) False cs)
-+      | otherwise = emit prev pending c (go Normal (Just c) False cs)
-+    go LineComment prev pending ('\n':cs) = go Normal prev pending cs
-+    go LineComment prev pending (_:cs) = go LineComment prev pending cs
-+    go BlockComment prev pending ('*':'/':cs) = go Normal prev pending cs
-+    go BlockComment prev pending (_:cs) = go BlockComment prev pending cs
++      | c == '\'' = emit prev gap c (go SingleQuote (Just c) False cs)
++      | c == '"' = emit prev gap c (go DoubleQuote (Just c) False cs)
++      | c == '`' = emit prev gap c (go Backtick (Just c) False cs)
++      | c == '[' = emit prev gap c (go Bracket (Just c) False cs)
++      | otherwise = emit prev gap c (go Normal (Just c) False cs)
++    go LineComment prev gap ('\n':cs) = go Normal prev gap cs
++    go LineComment prev gap (_:cs) = go LineComment prev gap cs
++    go BlockComment prev gap ('*':'/':cs) = go Normal prev gap cs
++    go BlockComment prev gap (_:cs) = go BlockComment prev gap cs
 +    go SingleQuote _ _ ('\'':'\'':cs) = '\'' : '\'' : go SingleQuote (Just '\'') False cs
 +    go SingleQuote _ _ ('\'':cs) = '\'' : go Normal (Just '\'') False cs
 +    go SingleQuote _ _ (c:cs) = c : go SingleQuote (Just c) False cs
@@ -97,8 +97,8 @@ Index: tests/AgentTests/SchemaDump.hs
 +    go Backtick _ _ (c:cs) = c : go Backtick (Just c) False cs
 +    go Bracket _ _ (']':cs) = ']' : go Normal (Just ']') False cs
 +    go Bracket _ _ (c:cs) = c : go Bracket (Just c) False cs
-+    emit prev pending c rest =
-+      (if pending && maybe False isWord prev && isWord c then " " else "") ++ (c : rest)
++    emit prev gap c rest =
++      (if gap && maybe False isWord prev && isWord c then " " else "") ++ (c : rest)
 +    isWord c = isAlphaNum c || c == '_' || c == '$'
 +
  getSchema :: FilePath -> FilePath -> IO String

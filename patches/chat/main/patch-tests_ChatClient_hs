@@ -42,7 +42,15 @@ Index: tests/ChatClient.hs
  import Control.Logger.Simple (LogLevel (..))
  import Control.Monad
  import Control.Monad.Except
-@@ -85,7 +86,8 @@ import System.FilePath (takeFileName)
+@@ -73,6 +74,7 @@
+ import System.Terminal.Internal (Command (..), Terminal (..), VirtualTerminal (..), VirtualTerminalSettings (..), withVirtualTerminal)
+ import System.Timeout (timeout)
+ import Test.Hspec (Expectation, HasCallStack, shouldReturn)
++import UnliftIO (catchAny)
+ #if defined(dbPostgres)
+ import qualified Data.ByteString.Char8 as B
+ import Data.String (fromString)
+@@ -85,7 +87,8 @@
  import Data.ByteArray (ScrubbedBytes)
  import qualified Data.Map.Strict as M
  import Simplex.Messaging.Agent.Client (agentClientStore)
@@ -52,7 +60,7 @@ Index: tests/ChatClient.hs
  #endif
 
  #if defined(dbPostgres)
-@@ -94,7 +96,7 @@ schemaDumpDBOpts =
+@@ -94,7 +97,7 @@
    DBOpts
      { connstr = B.pack testDBConnstr,
        schema = "test_chat_schema",
@@ -61,7 +69,7 @@ Index: tests/ChatClient.hs
        createSchema = True
      }
 
-@@ -224,7 +226,7 @@ testCoreOpts =
+@@ -224,7 +227,7 @@
            -- dbSchemaPrefix is not used in tests (except bot tests where it's redefined),
            -- instead different schema prefix is passed per client so that single test database is used
            dbSchemaPrefix = "",
@@ -70,7 +78,7 @@ Index: tests/ChatClient.hs
            dbCreateSchema = True
  #else
          { dbFilePrefix = "./simplex_v1", -- dbFilePrefix is not used in tests (except bot tests where it's redefined)
-@@ -459,14 +461,17 @@ stopTestChat ps TestCC {chatController =
+@@ -459,14 +462,17 @@
    stopped <- async $ do
      stopChatController cc
      cancel chatAsync
@@ -91,7 +99,7 @@ Index: tests/ChatClient.hs
    case r of
      Just () -> closeDBStore chatStore
      Nothing -> putStrLn "stopTestChat: chat did not stop in 60 seconds"
-@@ -479,11 +484,17 @@ stopTestChat ps TestCC {chatController =
+@@ -479,11 +485,17 @@
          DB.SlowQueryStats
            { count = count + count',
              timeMax = max timeMax timeMax',
@@ -110,7 +118,7 @@ Index: tests/ChatClient.hs
  withNewTestChat :: HasCallStack => TestParams -> String -> Profile -> (HasCallStack => TestCC -> IO a) -> IO a
  withNewTestChat ps = withNewTestChatCfgOpts ps testCfg testOpts
 
-@@ -588,7 +599,7 @@ getTermLine = getTermLine' Nothing
+@@ -588,7 +600,7 @@
 
  getTermLine' :: HasCallStack => Maybe String -> TestCC -> IO String
  getTermLine' expected cc@TestCC {printOutput} =
@@ -119,7 +127,7 @@ Index: tests/ChatClient.hs
      Just s -> do
        -- remove condition to always echo virtual terminal
        -- when True $ do
-@@ -601,7 +612,7 @@ getTermLine' expected cc@TestCC {printOu
+@@ -601,7 +613,7 @@
        let expectedMsg = case expected of
              Just e -> ", expected: " <> show e
              Nothing -> ""
@@ -128,7 +136,7 @@ Index: tests/ChatClient.hs
 
  userName :: TestCC -> IO [Char]
  userName TestCC {chatController = ChatController {currentUser}} =
-@@ -807,12 +818,33 @@ withXFTPServer' cfg@XFTPServerConfig {fi
+@@ -807,12 +819,33 @@
  serverBracket :: (TMVar Bool -> IO ()) -> IO a -> IO a
  serverBracket server f = do
    started <- newEmptyTMVarIO
@@ -144,7 +152,7 @@ Index: tests/ChatClient.hs
 -        Nothing -> error $ "server did not " <> s
 -        _ -> pure ()
 +    ( forkIOWithUnmask $ \unmask ->
-+        (unmask (server started) `E.catchAny` handleStartError startError)
++        (unmask (server started) `catchAny` handleStartError startError)
 +          `E.finally` atomically (putTMVar stopped ())
 +    )
 +    (\t -> forkIO (killThread t) >> waitStopped stopped >> threadDelay 100000)

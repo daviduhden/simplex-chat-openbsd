@@ -112,21 +112,25 @@ EOF
         tail -200 /var/test-db/postgres.log >&2 || true
         exit 1
     fi
-    diagnostics_pid=
-    trap 'if [ -n "$diagnostics_pid" ]; then kill "$diagnostics_pid" 2>/dev/null || true; wait "$diagnostics_pid" 2>/dev/null || true; fi' EXIT
-    trap 'exit 1' HUP INT TERM
-    (
-        set +e
-        while sleep 120; do
-            printf '[guest diag %s]\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-            df -k /var / | tail -2
-            swapctl -s 2>/dev/null || true
-            ps axww -o pid,stat,%cpu,%mem,rss,command | sort -k5 -nr | head -6
-            tail -n 2 /var/test-db/postgres.log 2>/dev/null || true
-        done
-    ) &
-    diagnostics_pid=$!
 fi
+diagnostics_pid=
+trap 'if [ -n "$diagnostics_pid" ]; then kill "$diagnostics_pid" 2>/dev/null || true; wait "$diagnostics_pid" 2>/dev/null || true; fi' EXIT
+trap 'exit 1' HUP INT TERM
+(
+    set +e
+    while sleep 120; do
+        printf '[guest diag %s]\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+        df -k /var / | tail -2
+        if [ "$backend" = postgresql ]; then
+            swapctl -s 2>/dev/null || true
+        fi
+        ps axww -o pid,stat,%cpu,%mem,rss,command | sort -k5 -nr | head -6
+        if [ "$backend" = postgresql ]; then
+            tail -n 2 /var/test-db/postgres.log 2>/dev/null || true
+        fi
+    done
+) &
+diagnostics_pid=$!
 # Discover independently, then require exactly the same number of results.
 test_status=0
 # shellcheck disable=SC2016
