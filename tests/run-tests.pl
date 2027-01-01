@@ -2474,8 +2474,11 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         close $pf;
         like( $text, qr/import System\.Info \(os\)/,
             "$patch keeps the platform guard import" );
-        unlike( $text, qr/^\+.*"Save query plans"/m,
-            "$patch does not enable query plan fixtures on OpenBSD" );
+        like( $text,
+            qr/seq.* if os == "linux" then describe "Save query plans" saveQueryPlans else pure \(\)/,
+            "$patch omits query plan fixtures on OpenBSD without pending items" );
+        unlike( $text, qr/^\+.*xdescribe/m,
+            "$patch does not mark query plan fixtures pending on OpenBSD" );
         unlike( $text, qr/^-.*System\.Info \(os\)/m,
             "$patch keeps the upstream platform guard import" );
         like( $text, qr/describe "Store service schema dump"/,

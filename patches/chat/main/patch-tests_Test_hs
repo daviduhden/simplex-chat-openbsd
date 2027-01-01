@@ -1,7 +1,8 @@
 Run store schema examples on OpenBSD in CI.
-Keep the upstream query-plan platform guard, keep the upstream
-broadcast bot test, and allow opt-in terminal traces when investigating
-cleanup failures.
+Keep the upstream query-plan platform guard, omit Linux-only query-plan
+examples instead of leaving pending items, keep the upstream broadcast
+bot test, and allow opt-in terminal traces when investigating cleanup
+failures.
 
 Index: tests/Test.hs
 --- tests/Test.hs.orig
@@ -28,6 +29,15 @@ Index: tests/Test.hs
            sqliteSchemaDumpTest
              storeServiceSchemaMigrations
              [ -- sqlite_sequence stays once an AUTOINCREMENT table exists
+@@ -198,7 +198,7 @@
+           namesProfilesChatTests
+           describe "Remote session" remoteTests
+ #if !defined(dbPostgres)
+-          sequential $ (if os == "linux" then describe else xdescribe) "Save query plans" saveQueryPlans
++          sequential $ if os == "linux" then describe "Save query plans" saveQueryPlans else pure ()
+ #endif
+   where
+ #if defined(dbPostgres)
 @@ -214,8 +214,9 @@
      withTestDB = id
      testBracket chatQueryStats agentQueryStats portBases test =

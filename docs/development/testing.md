@@ -284,8 +284,9 @@ project and package cache. Do not ship an executable from a test plan.
   events independently of the interactive REPL. The OpenBSD patch enables
   the SQLite store service schema checks even with `CI=true`. The
   upstream `Save query plans` examples stay Linux-only because the
-  SQLCipher planner differs on OpenBSD; do not treat that skip as a
-  failure, and keep the platform guard in `tests/Test.hs`. The current
+  SQLCipher planner differs on OpenBSD; omit them on OpenBSD instead of
+  marking them pending, and keep the platform guard in `tests/Test.hs`.
+  The SQLite suite timeout allows four hours for this long suite. The current
   snapshot updates query-plan fixtures for batched chat-list and
   current-member SQL along with builder and statement-cache changes.
   Schema dump

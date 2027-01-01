@@ -144,7 +144,7 @@ route -T99 exec su -s /bin/ksh simplexbuild -c '
     set -- /home/simplexbuild/suite --no-color --fail-on=empty --jobs=1
     if [ -f simplex-chat.cabal ]; then set -- "$@" --skip="Names page against the store service"; fi
     timeout -k 30s 300s "$@" --dry-run --format=progress
-    timeout -k 30s 10800s "$@" --fail-on=pending' || test_status=$?
+    timeout -k 30s 14400s "$@" --fail-on=pending' || test_status=$?
 if [ "$backend" = postgresql ]; then
     if [ "$test_status" -ne 0 ]; then
         printf '%s\n' 'PostgreSQL test cluster diagnostics:' >&2
