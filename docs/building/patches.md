@@ -218,9 +218,11 @@ local packages. The common MQ patches in `patches/chat/simplexmq` and
   `smpEncodeBytes`/`strEncodeBytes` return bytes) and statement-cache
   connection records (`DBOpts.cacheStatements` and
   `DB.Connection.statements`). The SQLite store patches serialize
-  close/reopen under the connection lock, reject closed handles, use
-  real savepoints for retry rollback, and retain migration backup
-  handling with `copyFileWithMetadata`. `patch-simplexmq_cabal` keeps
+  close/reopen and recheck closed state under the connection lock,
+  preserve closed-store transaction errors and closed-store statement
+  cache inspection, use real savepoints for retry rollback, and retain
+  migration backup handling with `copyFileWithMetadata`.
+  `patch-simplexmq_cabal` keeps
   `-fno-builtin` alongside `-fwrapv` on the main `library` only; the new
   internal `ntruprime` library retains upstream `-fwrapv` and Linux
   `-O3`. There is no new SQL migration, schema file, wire protocol

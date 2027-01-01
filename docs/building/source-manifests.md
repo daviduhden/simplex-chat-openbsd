@@ -172,8 +172,9 @@ runtime INI option or wire protocol version:
   flags unchanged.
 - SQLite stores add statement caching through `DBOpts.cacheStatements`
   and `DB.Connection.statements`. Local store patches adapt close/reopen
-  synchronization, closed-handle checks, savepoint retry behavior and
-  query collection to the new connection records.
+  serialization, closed-state checks, closed-store statement cache
+  inspection, savepoint retry behavior and query collection to the new
+  connection records.
 - Migration backup creation uses `copyFileWithMetadata`, preserving file
   metadata for the `.bak` copy. There are no new SQL migrations or schema
   files.
