@@ -81,6 +81,10 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+      - name: Pin QEMU vCPU threads to runner CPUs
+        env:
+          DIST_ARCH: amd64
+        run: sh scripts/setup-qemu-pin.sh
       - name: Boot the OpenBSD VM
         uses: vmactions/openbsd-vm@e134fcc94e49365caeaf8934e490b79381d4b1b4 # v1.5.0
         with:

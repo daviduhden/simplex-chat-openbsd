@@ -173,6 +173,9 @@ jobs:
           # The compiler does not consume the distribution package date or source epoch.
           diff -u <(git show "$sha:sources/versions.tsv" | grep -Ev '^(package|source-date-epoch)[[:space:]]') \
             <(grep -Ev '^(package|source-date-epoch)[[:space:]]' sources/versions.tsv)
+      - name: Pin QEMU vCPU threads to runner CPUs
+        if: env.DIST_ARCH == 'amd64'
+        run: sh scripts/setup-qemu-pin.sh
       # Boot a fresh OpenBSD 8.0 guest. sync/copyback transfer workspace
       # files between runner and guest; cache is disabled for clean package state.
       - name: Boot the OpenBSD VM
@@ -319,6 +322,9 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+      - name: Pin QEMU vCPU threads to runner CPUs
+        if: env.DIST_ARCH == 'amd64'
+        run: sh scripts/setup-qemu-pin.sh
       # Boot a fresh OpenBSD 8.0 guest. sync/copyback transfer workspace
       # files between runner and guest; cache is disabled for clean package state.
       - name: Boot the OpenBSD VM
@@ -424,6 +430,9 @@ jobs:
           # The compiler does not consume the distribution package date or source epoch.
           diff -u <(git show "$sha:sources/versions.tsv" | grep -Ev '^(package|source-date-epoch)[[:space:]]') \
             <(grep -Ev '^(package|source-date-epoch)[[:space:]]' sources/versions.tsv)
+      - name: Pin QEMU vCPU threads to runner CPUs
+        if: env.DIST_ARCH == 'amd64'
+        run: sh scripts/setup-qemu-pin.sh
       # Boot a fresh OpenBSD 8.0 guest. sync/copyback transfer workspace
       # files between runner and guest; cache is disabled for clean package state.
       - name: Boot the OpenBSD VM

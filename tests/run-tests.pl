@@ -1528,6 +1528,18 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         7, 'native release uploads candidate, signed, report and validation artifacts' );
     is( scalar( () = $source =~ /^\s+overwrite: true$/mg ),
         7, 'native release artifacts can be overwritten when rerunning failed jobs' );
+    is( scalar( () = $source =~ /name: Pin QEMU vCPU threads to runner CPUs/g ),
+        3, 'native release pins QEMU vCPU threads in build, lifecycle and upstream jobs' );
+    is( scalar( () = $source =~ /sh scripts\/setup-qemu-pin\.sh/g ),
+        3, 'native release installs the QEMU pin wrapper before amd64 guest boots' );
+    open my $afh, '<:raw', '.github/actions/build-toolchain/action.yml'
+      or die "open build-toolchain action: $!\n";
+    my $action = do { local $/; <$afh> // '' };
+    close $afh;
+    like( $action, qr/name: Pin QEMU vCPU threads to runner CPUs/,
+        'toolchain builds pin QEMU vCPU threads before booting amd64 guests' );
+    like( $action, qr/DIST_ARCH: \$\{\{ inputs\.arch \}\}/,
+        'toolchain action passes its architecture to the QEMU pin wrapper' );
 }
 
 {
@@ -1545,6 +1557,38 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         qr/STRICT_TOOLS: "1"/,
         'toolchain static job runs strict static validation'
     );
+    like(
+        $source,
+        qr/name: Pin QEMU vCPU threads to runner CPUs.*?DIST_ARCH: amd64.*?sh scripts\/setup-qemu-pin\.sh/ms,
+        'standalone toolchain validation pins QEMU vCPU threads'
+    );
+}
+
+{
+    open my $fh, '<:raw', 'scripts/setup-qemu-pin.sh'
+      or die "open setup-qemu-pin.sh: $!\n";
+    my $setup = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $setup, qr/arm64\) exit 0 ;;/,
+        'QEMU pin wrapper is installed only for amd64 guests' );
+    like( $setup, qr/cat >"\$dir\/qemu-system-x86_64"/,
+        'QEMU pin setup writes the qemu-system-x86_64 wrapper' );
+    like( $setup, qr/scripts\/qemu-cpu-pin\.py/,
+        'QEMU wrapper calls the thread pinning helper' );
+    like( $setup, qr/printf '%s\\n' "\$dir" >>"\$GITHUB_PATH"/,
+        'QEMU pin setup prepends the wrapper directory to PATH' );
+    open $fh, '<:raw', 'scripts/qemu-cpu-pin.py'
+      or die "open qemu-cpu-pin.py: $!\n";
+    my $pin = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $pin, qr/sched_setaffinity/,
+        'QEMU pin helper sets CPU affinity' );
+    like( $pin, qr/VCPU_THREAD = re\.compile\(r"\^CPU\\s\+\(\\d\+\)\/"\)/,
+        'QEMU pin helper identifies QEMU vCPU threads' );
+    like( $pin, qr/PR_SET_PDEATHSIG/,
+        'QEMU pin helper terminates QEMU if the wrapper dies' );
+    like( $pin, qr/index % len\(cpus\)/,
+        'QEMU pin helper assigns each vCPU thread a fixed runner CPU' );
 }
 
 {

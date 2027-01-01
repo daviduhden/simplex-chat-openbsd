@@ -196,7 +196,15 @@ report recorder; see [testing](testing.md#native-entry-points).
 
 OpenBSD guests are booted with release `8.0`, `arch: x86_64` on amd64 or
 `aarch64` on arm64, `sync: scp`, `cpu: 3`, `mem: 8192` and
-`disable-cache: true`. Arm64 uses QEMU emulation on an x86_64 host.
+`disable-cache: true`. Arm64 uses QEMU emulation on an x86_64 host. On
+amd64, every job prepends the wrapper from `scripts/setup-qemu-pin.sh`
+before booting the guest. The wrapper runs `scripts/qemu-cpu-pin.py`,
+which pins each QEMU vCPU thread to a fixed runner CPU and the remaining
+QEMU threads to the last allowed CPU. This prevents intermittent
+`KVM_EXIT_FAIL_ENTRY` (`hardware error 0x7`) guest freezes observed on
+AWS-hosted nested-KVM Ubuntu 24.04 runners with Intel Xeon 6975P-C hosts
+when vCPU threads migrate between host CPUs. Emulated arm64 jobs keep the
+unwrapped QEMU binary.
 
 ## Diagnostic toolchain reuse
 

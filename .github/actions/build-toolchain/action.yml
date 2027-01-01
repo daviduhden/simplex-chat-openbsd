@@ -20,6 +20,12 @@ runs:
         ARCH: ${{ inputs.arch }}
       run: |
         case "$ARCH" in amd64|arm64) ;; *) exit 2 ;; esac
+    - name: Pin QEMU vCPU threads to runner CPUs
+      if: inputs.arch == 'amd64'
+      shell: bash
+      env:
+        DIST_ARCH: ${{ inputs.arch }}
+      run: sh scripts/setup-qemu-pin.sh
     - name: Boot the OpenBSD VM
       uses: vmactions/openbsd-vm@e134fcc94e49365caeaf8934e490b79381d4b1b4 # v1.5.0
       with:
