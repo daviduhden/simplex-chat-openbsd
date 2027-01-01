@@ -387,6 +387,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+          fetch-depth: 0
       - name: Verify the origin and inputs of a diagnostic compiler
         if: inputs.diagnostic_toolchain != ''
         env:

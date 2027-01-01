@@ -1514,6 +1514,11 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         qr/^  upstream:\n.*?permissions:\n\s+contents: read\n\s+actions: read/ms,
         'upstream suites may read a verified diagnostic toolchain'
     );
+    like(
+        $source,
+        qr/^    steps: &upstream_steps\n\s+- uses: actions\/checkout@[0-9a-f]{40}.*?\n\s+with:\n\s+persist-credentials: false\n\s+ref: \$\{\{ github\.sha \}\}\n\s+fetch-depth: 0/ms,
+        'upstream suites fetch full history for diagnostic ancestry checks'
+    );
     is(
         scalar( () = $source =~ /run-id: \$\{\{ inputs\.diagnostic_toolchain \|\| github\.run_id \}\}/g ),
         2,

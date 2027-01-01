@@ -160,8 +160,8 @@ External actions are pinned to full commit SHAs with release comments:
 | `actions/upload-artifact` | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` (v7.0.2) | Toolchain, diagnostic, candidate, signed package and report uploads |
 
 Checkout steps set `persist-credentials: false` and `ref: ${{ github.sha }}`.
-Build and publish jobs use `fetch-depth: 0` for ancestry, input diff and
-tag history checks. Dependabot covers GitHub Actions in `/` and
+Build, upstream test and publish jobs use `fetch-depth: 0` for ancestry,
+input diff and tag history checks. Dependabot covers GitHub Actions in `/` and
 `/.github/actions/*`, runs weekly on Monday at 06:00 UTC, allows at most
 five open pull requests and groups minor and patch updates. Review each
 suggested action update and its pinned commit before integration.
