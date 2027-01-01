@@ -2500,6 +2500,10 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         like( $text,
             qr{/start remote host 1 multicast=on addr=127\.0\.0\.1 iface=},
             "$patch keeps multicast before the address option" );
+        like( $text, qr/1\. Mobile \(connected\) \[lo0 127\.0\.0\.1\]/,
+            "$patch expects the bound loopback address while connected" );
+        like( $text, qr/1\. Mobile \[lo0 127\.0\.0\.1\]/,
+            "$patch expects the bound loopback address while stored" );
     }
     {
         my $patch = 'patches/chat/main/patch-tests_ChatClient_hs';

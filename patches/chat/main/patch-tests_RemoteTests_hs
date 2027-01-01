@@ -5,7 +5,25 @@ unrelated interface address that fails with EADDRNOTAVAIL.
 Index: tests/RemoteTests.hs
 --- tests/RemoteTests.hs.orig
 +++ tests/RemoteTests.hs
-@@ -249,7 +249,7 @@ remoteHandshakeRejectTest = testRemote3
+@@ -192,7 +192,7 @@
+
+   desktop ##> "/list remote hosts"
+   desktop <## "Remote hosts:"
+-  desktop <## "1. Mobile (connected)"
++  desktop <## "1. Mobile (connected) [lo0 127.0.0.1]"
+
+   mobile ##> "/list remote ctrls"
+   mobile <## "Remote controllers:"
+@@ -222,7 +222,7 @@
+
+   desktop ##> "/list remote hosts"
+   desktop <## "Remote hosts:"
+-  desktop <## "1. Mobile"
++  desktop <## "1. Mobile [lo0 127.0.0.1]"
+   mobile ##> "/list remote ctrls"
+   mobile <## "Remote controllers:"
+   mobile <## "1. My desktop"
+@@ -249,7 +249,7 @@
 
    mobileBob ##> "/set device name MobileBob"
    mobileBob <## "ok"
@@ -14,7 +32,7 @@ Index: tests/RemoteTests.hs
    desktop <##. "remote host 1 started on "
    (_, inv) <- getRemoteInvitation desktop
    mobileBob ##> ("/connect remote ctrl " <> inv)
-@@ -283,14 +283,14 @@ storedBindingsTest = testRemote $ \compr
+@@ -283,14 +283,14 @@
    mobile ##> "/set device name Mobile"
    mobile <## "ok"
 
@@ -31,7 +49,7 @@ Index: tests/RemoteTests.hs
    desktop <## ("new remote host started on " <> localAddress <> ":" <> remoteTestPort desktop)
    (_, inv) <- getRemoteInvitation desktop
 
-@@ -759,7 +759,7 @@ startRemote compress mobile desktop = do
+@@ -759,7 +759,7 @@
    desktop <## "ok"
    mobile ##> "/set device name Mobile"
    mobile <## "ok"
@@ -40,7 +58,7 @@ Index: tests/RemoteTests.hs
    desktop <##. "new remote host started on "
    (_, inv) <- getRemoteInvitation desktop
    mobile ##> ("/connect remote ctrl " <> inv)
-@@ -773,7 +773,7 @@ startRemote compress mobile desktop = do
+@@ -773,7 +773,7 @@
 
  startRemoteStored :: String -> TestCC -> TestCC -> IO ()
  startRemoteStored compress mobile desktop = do
@@ -49,7 +67,7 @@ Index: tests/RemoteTests.hs
    desktop <##. "remote host 1 started on "
    (_, inv) <- getRemoteInvitation desktop
    mobile ##> ("/connect remote ctrl " <> inv)
-@@ -786,7 +786,7 @@ startRemoteStored compress mobile deskto
+@@ -786,7 +786,7 @@
 
  startRemoteDiscover :: String -> TestCC -> TestCC -> IO ()
  startRemoteDiscover compress mobile desktop = do
