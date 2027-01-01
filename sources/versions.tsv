@@ -1,6 +1,6 @@
 chat	7.2.0.1
 mq	7.2.2.0
-package	20261231
+package	20270101
 ghc	9.14.2
 ghc-bootstrap	9.10.3
 cabal-install	3.16.1.0

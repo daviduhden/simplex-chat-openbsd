@@ -69,7 +69,7 @@ Chat vendors the same MQ snapshot in this revision: MQ
 `cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5`, which differs from Chat's
 named MQ commit `26ca36fe8a8c80bcaccad5c917f17d112c5e683b` only by a CI
 workflow PostgreSQL fsync change. The current snapshot is package
-`20261231` with source epoch `1798734832`; both manifests pair the
+`20270101` with source epoch `1798734832`; both manifests pair the
 latest master snapshots, including when Chat upstream still references
 an older MQ tag. Check the two pins independently after every update.
 Reconcile each Cabal file, test entry point, fixture directory, workflow

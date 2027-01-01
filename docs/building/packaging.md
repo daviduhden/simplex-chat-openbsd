@@ -111,7 +111,7 @@ The native package name is:
 simplex-openbsd-<package-version>-obsd<release-digits>-<channel>-<arch>-<backend>
 ```
 
-For example, `simplex-openbsd-20261231-obsd80-stable-amd64-sqlite`. The
+For example, `simplex-openbsd-20270101-obsd80-stable-amd64-sqlite`. The
 script scans `ldd` output to derive dependencies, stages a root tree, then
 runs `pkg_create` as the unprivileged builder with package architecture
 from `machine -a` (`amd64` or `aarch64`), `PORTSDIR=/nonexistent`,

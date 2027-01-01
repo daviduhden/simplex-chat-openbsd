@@ -21,7 +21,7 @@ constraints, index states, dependencies and security changes.
 
 | Input | Pin and authority | Notes |
 | --- | --- | --- |
-| SimpleX Chat 7.2.0.1 | Commit `e016808e7f5cab2f2856979b4e67a62f17122d26`, archive SHA-256 `d045675d44fc2e413e27acd0cae1db7239e16d6d79b070e3c699ec0f1f151127` in `sources/chat.tsv` | Current frozen snapshot (package `20261231`, source epoch `1798734832`); upstream Cabal version is reported by `simplex-chat --version`. |
+| SimpleX Chat 7.2.0.1 | Commit `e016808e7f5cab2f2856979b4e67a62f17122d26`, archive SHA-256 `d045675d44fc2e413e27acd0cae1db7239e16d6d79b070e3c699ec0f1f151127` in `sources/chat.tsv` | Current frozen snapshot (package `20270101`, source epoch `1798734832`); upstream Cabal version is reported by `simplex-chat --version`. |
 | SimpleXMQ 7.2.2.0 | Commit `cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5`, archive SHA-256 `f979a7241b3aec1737827c2994e25a597228aa96b1c2d43b70ef81563f750c2c` in `sources/mq.tsv` and as the vendored `main` in `sources/chat.tsv` | Deliberately paired with Chat; Chat's upstream `cabal.project` names `26ca36fe8a8c80bcaccad5c917f17d112c5e683b`, which differs only by a CI workflow PostgreSQL fsync change. |
 | `direct-sqlcipher` | Commit `4cd53db5ffebb43e2431afddd567bb73bf1b4135`, archive SHA-256 `ce218b9152b15fbaccae04fac2478debf2a0cb3b2dd3416ceb0c5b6443075fe6` in both profiles | OpenBSD `+systemlib` patch links system SQLCipher; the added `cbits/direct-sqlcipher.c` is not compiled in that mode. |
 | `base64-bytestring` | Commit `7d4eb383db1ff7876331e8cc568eee199717429f`, archive SHA-256 `5c36b136db2673a452a045bb8333c66cc5bc653a3db0333483ed1232bbaec205` in both profiles and all package lists | SimpleX fork provides `encodeInto`; no local patch group. |
