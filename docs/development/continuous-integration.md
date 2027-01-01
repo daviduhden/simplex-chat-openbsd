@@ -237,6 +237,12 @@ release evidence. Validation removes stale `validated.info` markers
 before revalidation; restored archives also drop any archived marker
 until a fresh validation succeeds.
 
+Candidate, signed package, diagnostic, report and validation uploads set
+`overwrite: true`, so an operator can rerun a failed guest job and its
+dependent jobs in the same workflow run without artifact name conflicts.
+Successful jobs and their artifacts from the previous attempt remain
+available to the rerun.
+
 ## Report aggregation
 
 Each native job runs `python3 .github/ci/report.py` with `ARCH`,

@@ -234,6 +234,7 @@ jobs:
             out/*-${{ matrix.backend }}.sha256
           retention-days: 2
           if-no-files-found: ignore
+          overwrite: true
       - name: Create the native OpenBSD package
         timeout-minutes: 15
         run: |
@@ -254,6 +255,7 @@ jobs:
           path: out/
           retention-days: 1
           if-no-files-found: error
+          overwrite: true
 
   sign:
     name: amd64 Sign on ${{ matrix.channel }} (${{ matrix.backend }})
@@ -296,6 +298,7 @@ jobs:
           name: simplex-openbsd-${{ env.DIST_ARCH }}-${{ matrix.channel }}-${{ matrix.backend }}
           path: out/simplex-openbsd-${{ env.DIST_ARCH }}-${{ matrix.channel }}-${{ matrix.backend }}/
           if-no-files-found: error
+          overwrite: true
 
   test-signed:
     name: amd64 Test signed package on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
@@ -363,6 +366,7 @@ jobs:
           name: report-${{ env.DIST_ARCH }}-${{ matrix.channel }}-${{ matrix.backend }}-lifecycle
           path: ${{ runner.temp }}/reports
           if-no-files-found: error
+          overwrite: true
 
   upstream:
     name: amd64 Test ${{ matrix.suite }} on OpenBSD ${{ matrix.channel }} (${{ matrix.backend }})
@@ -468,6 +472,7 @@ jobs:
           name: report-${{ env.DIST_ARCH }}-${{ matrix.channel }}-${{ matrix.backend }}-${{ matrix.suite }}
           path: ${{ runner.temp }}/reports
           if-no-files-found: error
+          overwrite: true
 
   validate-amd64:
     name: Validate amd64 reports
@@ -490,6 +495,7 @@ jobs:
           name: validation-amd64
           path: validation-amd64.json
           if-no-files-found: error
+          overwrite: true
 
   prepare-toolchain-arm64:
     name: arm64 Build private toolchain on OpenBSD ${{ matrix.channel }}
@@ -599,6 +605,7 @@ jobs:
           name: validation-arm64
           path: validation-arm64.json
           if-no-files-found: error
+          overwrite: true
 
   publish:
     name: Verify and publish release assets

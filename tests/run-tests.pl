@@ -1524,6 +1524,10 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         2,
         'build and upstream jobs reuse the verified diagnostic toolchain artifact'
     );
+    is( scalar( () = $source =~ /uses: actions\/upload-artifact/g ),
+        7, 'native release uploads candidate, signed, report and validation artifacts' );
+    is( scalar( () = $source =~ /^\s+overwrite: true$/mg ),
+        7, 'native release artifacts can be overwritten when rerunning failed jobs' );
 }
 
 {
