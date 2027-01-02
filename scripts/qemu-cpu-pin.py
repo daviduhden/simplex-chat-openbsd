@@ -4,8 +4,10 @@
 GitHub-hosted Ubuntu 24.04 runners on AWS use nested KVM on Intel Xeon
 6975P-C hosts.  Moving a vCPU thread between runner CPUs can make VM entry
 fail with KVM_EXIT_FAIL_ENTRY (hardware error 0x7), leaving the guest
-unresponsive while QEMU stays alive.  Keep every vCPU thread on its own
-fixed CPU and keep the remaining QEMU threads on the last allowed CPU.
+unresponsive while QEMU stays alive.  Pin each vCPU thread to its own fixed
+CPU.  Keep QEMU and the other helper threads off vCPU migration until the
+vCPU threads are pinned, then let non-vCPU threads use all allowed CPUs so
+I/O and the main loop are not confined to a single CPU.
 """
 
 import ctypes
@@ -18,6 +20,20 @@ import time
 
 PR_SET_PDEATHSIG = 1
 VCPU_THREAD = re.compile(r"^CPU\s+(\d+)/")
+SMP_VALUE = re.compile(r"^(?:(\d+)|.*(?:^|,)cpus=(\d+)(?:,|$))")
+
+
+def expected_vcpus(args: list[str]) -> int:
+    for index, arg in enumerate(args):
+        if arg == "-smp" and index + 1 < len(args):
+            match = SMP_VALUE.match(args[index + 1])
+            if match:
+                value = match.group(1) or match.group(2)
+                try:
+                    return max(1, int(value))
+                except ValueError:
+                    pass
+    return 1
 
 
 def main() -> int:
@@ -33,10 +49,11 @@ def main() -> int:
         cpus = list(range(os.cpu_count() or 1))
     if not cpus:
         cpus = [0]
+    wanted = expected_vcpus(args)
 
-    def pin(pid: int, cpu: int) -> None:
+    def pin(pid: int, cpu_set: set[int]) -> None:
         try:
-            os.sched_setaffinity(pid, {cpu})
+            os.sched_setaffinity(pid, cpu_set)
         except (AttributeError, OSError):
             pass
 
@@ -46,7 +63,8 @@ def main() -> int:
             libc.prctl(PR_SET_PDEATHSIG, signal.SIGTERM, 0, 0, 0)
         except Exception:
             pass
-        pin(0, cpus[0])
+        # Keep the child on one CPU while its vCPU threads are being pinned.
+        pin(0, {cpus[0]})
 
     try:
         proc = subprocess.Popen(
@@ -66,11 +84,12 @@ def main() -> int:
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, forward)
 
-    pinned: dict[int, int] = {}
-    vcpu_cpu = {}
-    non_vcpu_cpu = cpus[-1] if len(cpus) > 1 else cpus[0]
+    vcpu_tids: dict[int, int] = {}
+    released = False
+    deadline = time.monotonic() + 2.0
 
     def sweep() -> None:
+        nonlocal released
         task_dir = f"/proc/{proc.pid}/task"
         try:
             tids = os.listdir(task_dir)
@@ -81,7 +100,7 @@ def main() -> int:
                 tid = int(entry)
             except ValueError:
                 continue
-            if tid in pinned:
+            if tid in vcpu_tids:
                 continue
             try:
                 with open(f"{task_dir}/{entry}/comm", encoding="ascii") as comm_file:
@@ -91,13 +110,19 @@ def main() -> int:
             match = VCPU_THREAD.match(comm)
             if match:
                 index = int(match.group(1))
-                if index not in vcpu_cpu:
-                    vcpu_cpu[index] = cpus[index % len(cpus)]
-                cpu = vcpu_cpu[index]
-            else:
-                cpu = non_vcpu_cpu
-            pin(tid, cpu)
-            pinned[tid] = cpu
+                pin(tid, {cpus[index % len(cpus)]})
+                vcpu_tids[tid] = index
+        if not released and (
+            len(vcpu_tids) >= wanted or time.monotonic() >= deadline
+        ):
+            for entry in tids:
+                try:
+                    tid = int(entry)
+                except ValueError:
+                    continue
+                if tid not in vcpu_tids:
+                    pin(tid, set(cpus))
+            released = True
 
     while True:
         sweep()
