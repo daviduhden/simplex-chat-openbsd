@@ -37,7 +37,7 @@ release.
 
 ## Current frozen snapshot
 
-Current `main` freezes package version `20270101` with SimpleX Chat
+Current `main` freezes package version `20270102` with SimpleX Chat
 `7.2.0.1` at `e016808e7f5cab2f2856979b4e67a62f17122d26`, SimpleXMQ
 `7.2.2.0` at `cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5`,
 `haskell-openbsd` `3.0.0` at

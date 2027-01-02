@@ -14,7 +14,7 @@ for download links, checksums and the exact build environments.
   signed installation, service, worker IPC and removal checks.
 - Server patches validate paths before sandboxing and check descriptor
   setup failures in the IPC helper.
-- The current source manifest records package `20270101` with source
+- The current source manifest records package `20270102` with source
   epoch `1798734832`, updating SimpleX Chat to
   `e016808e7f5cab2f2856979b4e67a62f17122d26` and SimpleXMQ to
   `cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5`. SimpleXMQ switches to

@@ -50,7 +50,7 @@ strictly.
   `sources/cabal-install.openbsd.json`; the adapted plan is installed as
   `cabal-install/bootstrap/openbsd.json`.
 
-`sources/versions.tsv` currently records package `20270101`, Chat
+`sources/versions.tsv` currently records package `20270102`, Chat
 `7.2.0.1`, MQ `7.2.2.0`, GHC `9.14.2`, bootstrap GHC `9.10.3`,
 cabal-install `3.16.1.0`, stable release `8.0`, source epoch `1798734832`
 and `haskell-openbsd` `3.0.0`. `sources/common.project` pins

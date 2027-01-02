@@ -129,7 +129,7 @@ For the current frozen snapshot, manifests identify SimpleX Chat
 `7.2.0.1` at `e016808e7f5cab2f2856979b4e67a62f17122d26`, SimpleXMQ
 `7.2.2.0` at `cb8b654e00f924d4b3a9198a0cad84dc0c8ee2f5`,
 `haskell-openbsd` `3.0.0` at
-`d081b2444b95a6536bc894b39dd61083e94bf340`, package `20270101`,
+`d081b2444b95a6536bc894b39dd61083e94bf340`, package `20270102`,
 source epoch `1798734832`,
 Hackage index state `2026-11-28T00:00:00Z`, GHC `9.14.2` and
 cabal-install `3.16.1.0`. Chat's upstream `cabal.project` names MQ
