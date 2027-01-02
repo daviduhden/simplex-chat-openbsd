@@ -36,7 +36,7 @@ asked to verify, package, sign or publish a rolling snapshot.
 
 ## Relevant files
 
-- `scripts/package-openbsd.sh`, `scripts/package-vm.ksh`,
+- `scripts/package-openbsd.sh`, `scripts/package-vm.ksh`, `scripts/GuestExport.pm`,
   `scripts/sign-package.sh`, `scripts/build-sbom.pl`,
   `scripts/publish.pl`, `scripts/snapshot.pl`.
 - `rc.d/`, `man/`, `docs/`, `LICENSE`, `sources/*.tsv`,
@@ -56,6 +56,8 @@ asked to verify, package, sign or publish a rolling snapshot.
    populated `SIMPLEX_CABAL_CACHE` and source cache. Never mix target
    archives, compiler prefixes or commit evidence. Never distribute
    intermediate `candidate-*` artifacts.
+   Match guest exports to the pinned versions before the account change.
+   Open inputs only as the builder. Discard all outputs on export failure.
 3. Use `perl scripts/snapshot.pl --next` to preview the version. Require
    immutable action pins, `workflow_dispatch` only and write permission
    only in publication. Never expose signing material to guests. Check

@@ -9,6 +9,7 @@ use Test::More;
 use JSON::PP;
 use lib "$RealBin/../scripts";
 use PatchResult ();
+use GuestExport ();
 
 my $project = abs_path("$RealBin/..") // die "Cannot resolve project root\n";
 chdir $project or die "chdir $project: $!\n";
@@ -144,7 +145,7 @@ sub run_command {
     my ($paths) = $script =~ /^\s*find\s+([^>|]+?)\s+-type f -print\b/m;
     my %inputs = map { $_ => 1 } split /\s+/, ( $paths // '' );
     for my $file (
-        qw(bootstrap-toolchain.sh prepare-toolchain.pl PatchResult.pm
+        qw(bootstrap-toolchain.sh prepare-toolchain.pl PatchResult.pm GuestExport.pm
         restore-toolchain.sh)
       )
     {
@@ -468,6 +469,57 @@ sub run_command {
     ok( $timeouts,       'every workflow job defines a positive timeout' );
     ok( $concurrency_ok, 'workflows serialize runs without cancellation' );
     diag($_) for @problems;
+}
+
+{
+    my @build = GuestExport::plan( 'build', '8.0', 'amd64', 'stable', 'sqlite' );
+    is( scalar @build, 3, 'one backend exports three files' );
+    my ($variant) = $build[0][0] =~ m{\Aout/([^/]+)/};
+    like( $variant, qr/\Asimplex-[0-9]{8}(?:p[1-9][0-9]*)?-openbsd-8\.0-stable-amd64-sqlite\z/,
+        'build variant uses the pinned version and guest target' );
+    is_deeply(
+        [ map { $_->[1] } @build ],
+        [ "$variant.tar.gz", "$variant-source.tar.gz", "$variant.sha256" ],
+        'single backend flattens the expected archive pair and manifest'
+    );
+    my @multi = GuestExport::plan( 'build', '8.0', 'arm64', 'current', 'all' );
+    is( scalar @multi, 6, 'all mode exports both variants' );
+    for my $asset (@multi) {
+        is( $asset->[0], "out/$asset->[1]", 'all mode preserves variant paths' );
+    }
+    my @pkg = GuestExport::plan( 'package', '8.0', 'amd64', $variant );
+    is( scalar @pkg, 2, 'packaging exports only the package and manifest' );
+    like( $pkg[0][1], qr/-obsd80-stable-amd64-sqlite\.tgz\z/, 'package target' );
+    my @tools = GuestExport::plan( 'toolchain', '8.0', 'arm64', 'current' );
+    is( scalar @tools, 2, 'toolchain export has a separate manifest' );
+    is( $tools[1][1], "$tools[0][1].sha256", 'toolchain manifest name' );
+    ok( !eval { GuestExport::plan( 'package', '8.0', 'arm64', $variant ); 1 },
+        'packaging rejects a different guest architecture' );
+
+    my $home = tempdir( CLEANUP => 1 );
+    mkdir "$home/out" or die "mkdir fixture: $!\n";
+    open my $src, '>:raw', "$home/out/sample" or die "open fixture: $!\n";
+    print {$src} "sample\0asset" or die "write fixture: $!\n";
+    close $src or die "close fixture: $!\n";
+    ok( eval { GuestExport::check_inventory( $home, ['out/sample'] ); 1 },
+        'accepts the exact guest inventory' );
+    my $copy = sub {
+        my ($file) = @_;
+        open my $out, '>:raw', "$home/result" or die "open result: $!\n";
+        return eval { GuestExport::copy_asset( $home, $file, $out ); 1 };
+    };
+    ok( $copy->('out/sample'), 'copies a regular builder asset' );
+    open my $result, '<:raw', "$home/result" or die "read result: $!\n";
+    is( scalar <$result>, "sample\0asset", 'export preserves binary content' );
+    close $result or die "close result: $!\n";
+    symlink 'sample', "$home/out/alias" or die "link fixture: $!\n";
+    symlink 'out', "$home/alias" or die "link directory: $!\n";
+    ok( !eval { GuestExport::check_inventory( $home, ['out/sample'] ); 1 },
+        'rejects additional guest outputs' );
+    ok( !$copy->('out/alias'), 'rejects a linked asset' );
+    ok( !$copy->('alias/sample'), 'rejects a linked directory' );
+    link "$home/out/sample", "$home/out/duplicate" or die "hard link: $!\n";
+    ok( !$copy->('out/duplicate'), 'rejects a multiply linked asset' );
 }
 
 {

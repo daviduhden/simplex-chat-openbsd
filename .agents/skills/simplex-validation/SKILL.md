@@ -61,6 +61,8 @@ GitHub Actions run, or verifying validation gates before release.
    Retain the offline work-directory cases in `tests/run-tests.pl` for
    private creation and reuse, ownership restrictions, linked paths and
    writable parents.
+   Check guest export plans for single and multiple backends, toolchains
+   and native packages. Cover regular files and linked input rejection.
 2. Read the testing guide, privilege matrix,
    `scripts/test-upstream.ksh`, `.github/ci/report.py` and
    `.github/workflows/native-release.yml`. Check the run SHA and job

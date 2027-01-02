@@ -82,7 +82,7 @@ cp -R "$project/patches/cabal-install/common" \
         sources/bootstrap.tsv sources/toolchain.tsv \
         sources/cabal-install.openbsd.json patches/ghc patches/cabal-install \
         scripts/toolchain-common.sh scripts/bootstrap-toolchain.sh \
-        scripts/prepare-toolchain.pl scripts/PatchResult.pm \
+        scripts/prepare-toolchain.pl scripts/PatchResult.pm scripts/GuestExport.pm \
         scripts/build-ghc.sh scripts/build-cabal.sh scripts/build-toolchain.sh \
         scripts/validate-toolchain.sh scripts/package-toolchain.sh \
         scripts/restore-toolchain.sh scripts/check-vm.ksh \

@@ -82,19 +82,6 @@ su -l simplexbuild -c "cd '$build_home' && env TOOLCHAIN_PREFIX='$build_home/too
 # the three assets directly in out/, matching publish.pl's per-artifact layout.
 # For the local "all" mode preserve one subdirectory per variant.
 rm -rf out
-mkdir out
-if [ "$backend" = all ]; then
-    for dir in "$build_home"/out/simplex-*; do
-        [ -d "$dir" ] || exit 1
-        name=$(basename "$dir")
-        mkdir -p "out/$name"
-        cp "$dir"/* "out/$name/"
-    done
-else
-    set -- "$build_home"/out/simplex-*
-    [ "$#" -eq 1 ] && [ -d "$1" ] || {
-        print -u2 -- "Expected exactly one SimpleX variant directory"
-        exit 1
-    }
-    cp "$1"/* out/
-fi
+mkdir -m 755 out
+perl -Iscripts -MGuestExport -e 'GuestExport::run(@ARGV)' \
+    build "$(uname -r)" "$(machine)" "$channel" "$backend"

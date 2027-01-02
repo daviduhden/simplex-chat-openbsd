@@ -49,7 +49,7 @@
   `scripts/validate-toolchain.sh`.
 - Guest and native tests: `scripts/run-in-guest.pl`, `scripts/build-vm.ksh`,
   `scripts/check-vm.ksh`, `scripts/package-vm.ksh`, `scripts/upgrade-vm.ksh`,
-  `scripts/toolchain-vm.ksh`, `scripts/run-native-tests.sh`,
+  `scripts/toolchain-vm.ksh`, `scripts/GuestExport.pm`, `scripts/run-native-tests.sh`,
   `scripts/test-upstream.ksh`, `scripts/test-packages.sh`, `scripts/test-chat.pl`,
   `scripts/test-chat-web.sh`, `scripts/build-tests.sh`.
 - Packaging and signing: `scripts/package-openbsd.sh`, `scripts/sign-package.sh`,

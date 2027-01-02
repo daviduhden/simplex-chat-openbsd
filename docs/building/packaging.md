@@ -15,6 +15,14 @@ consumer verification path.
 1. On a matching OpenBSD builder, the unprivileged builder runs
    `scripts/build.pl`. It writes the variant directory with the runtime
    archive, source archive and one SHA-256 manifest for both archives.
+   The guest exports only the expected files for the selected target.
+   `scripts/GuestExport.pm` creates new output files using the checkout's
+   version pins. It drops root and supplementary groups before accessing
+   the builder's files. Only regular, singly linked, builder-owned assets
+   in builder-owned directories qualify. A failed transfer invalidates
+   the entire guest output. Discard it and start with a clean guest.
+   This transfer also applies to the compiler bundle and unsigned package.
+   All checksum, signing and lifecycle checks remain mandatory.
 2. On a disposable packaging guest, the workflow wrapper
    `scripts/package-vm.ksh` runs as root only to require the single
    checksum manifest for the running architecture, copy the variant

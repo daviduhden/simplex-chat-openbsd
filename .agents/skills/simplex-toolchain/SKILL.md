@@ -70,6 +70,8 @@ stale package database issues.
    access. The builder must own the final directory with mode 0700.
    Each parent requires trusted ownership and a sticky bit if shared
    for writing. Reject symbolic links at every level.
+   Include `scripts/GuestExport.pm` in both diagnostic reuse comparisons,
+   the toolchain input inventory and the required source archive files.
 4. Update manifests, bootstrap plans, patches, workflow input checks,
    skill procedures and affected guides together. Review both stable and
    current channels and amd64 and arm64 records even if only one is

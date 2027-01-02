@@ -167,7 +167,7 @@ jobs:
             grep -Fx "$artifact"
           git diff --exit-code "$sha" HEAD -- .github/actions/build-toolchain \
             patches/ghc patches/cabal-install scripts/*toolchain* scripts/check-vm.ksh scripts/upgrade-vm.ksh \
-            scripts/run-in-guest.pl scripts/PatchResult.pm scripts/build-ghc.sh \
+            scripts/run-in-guest.pl scripts/PatchResult.pm scripts/GuestExport.pm scripts/build-ghc.sh \
             scripts/build-cabal.sh sources/ghc.tsv sources/cabal-install* \
             sources/toolchain.tsv sources/bootstrap.tsv
           # The compiler does not consume the distribution package date or source epoch.
@@ -424,7 +424,7 @@ jobs:
             grep -Fx "$artifact"
           git diff --exit-code "$sha" HEAD -- .github/actions/build-toolchain \
             patches/ghc patches/cabal-install scripts/*toolchain* scripts/check-vm.ksh scripts/upgrade-vm.ksh \
-            scripts/run-in-guest.pl scripts/PatchResult.pm scripts/build-ghc.sh \
+            scripts/run-in-guest.pl scripts/PatchResult.pm scripts/GuestExport.pm scripts/build-ghc.sh \
             scripts/build-cabal.sh sources/ghc.tsv sources/cabal-install* \
             sources/toolchain.tsv sources/bootstrap.tsv
           # The compiler does not consume the distribution package date or source epoch.

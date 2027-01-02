@@ -17,4 +17,5 @@ mkdir "$home/package-input/$variant"
 cp "$1" "out/$variant.tar.gz" "out/$variant-source.tar.gz" "$home/package-input/$variant/"
 chown -R simplexbuild "$home/package-input"
 su -l simplexbuild -c "cd $home && timeout -k 10s 600s sh -x scripts/package-openbsd.sh package-input/simplex-* packages"
-cp "$home"/packages/*.tgz* out/
+perl -Iscripts -MGuestExport -e 'GuestExport::run(@ARGV)' \
+    package "$(uname -r)" "$(machine)" "$variant"

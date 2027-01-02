@@ -73,14 +73,9 @@ if [ "$stage" = build ]; then
     chown -R simplexbuild "$build_home"
     su -l simplexbuild -c "cd '$build_home' && env TOOLCHAIN_CHANNEL='$channel' TOOLCHAIN_ARCH='$arch' TOOLCHAIN_PREFIX='$build_home/toolchain' TOOLCHAIN_WORKDIR='$build_home/toolchain-work' TOOLCHAIN_CACHE='$build_home/toolchain-cache' TOOLCHAIN_OUTPUT='$build_home/out' GHC_BUILD_JOBS='2' CABAL_BUILD_JOBS='2' sh -c 'sh scripts/build-toolchain.sh && sh scripts/validate-toolchain.sh && sh scripts/package-toolchain.sh'"
     rm -rf out
-    mkdir out
-    rm -f out/toolchain-openbsd-*
-    set -- "$build_home"/out/toolchain-openbsd-*.tar.gz
-    [ "$#" -eq 1 ] && [ -f "$1" ] || {
-        print -u2 -- "Expected exactly one packaged toolchain archive"
-        exit 1
-    }
-    cp "$1" "$1.sha256" out/
+    mkdir -m 755 out
+    perl -Iscripts -MGuestExport -e 'GuestExport::run(@ARGV)' \
+        toolchain "$(uname -r)" "$arch" "$channel"
 else
     [ -d toolchain ] || {
         print -u2 -- "Missing toolchain artifact directory"
