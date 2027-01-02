@@ -201,6 +201,10 @@ openbsd suite uses a separate project under `haskell-openbsd/` with
 update` for this online native job; the offline application build path
 is `scripts/build.pl` with `SIMPLEX_OFFLINE=1`. The MQ web fixture uses
 `sources/xftp-web.lock.json` and a separate Node dependency tree.
+Guest package installs go through `scripts/pkg-add-retry.sh`, which
+retries transient mirror or truncated-archive failures up to three times
+after removing recorded partial packages; package installation still
+fails closed after the final attempt.
 
 The openbsd suite runs as root inside the disposable guest for identity,
 chroot and set-ID probes; other suites run as the unprivileged test

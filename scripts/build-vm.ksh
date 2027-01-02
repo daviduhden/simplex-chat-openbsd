@@ -55,7 +55,7 @@ case "$backend" in
 sqlite) ;;
 postgresql | all) set -- "$@" postgresql-client postgresql-server postgresql-contrib ;;
 esac
-pkg_add "$@"
+/bin/ksh scripts/pkg-add-retry.sh "$@"
 # OpenBSD's default login class caps datasize at 1536 MiB, which GHC exceeds
 # when compiling large Chat modules; use the base pbuild class (16 GiB limit).
 id simplexbuild >/dev/null 2>&1 ||

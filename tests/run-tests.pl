@@ -2392,6 +2392,8 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         'test-upstream emits periodic guest resource diagnostics' );
     like( $source, qr/printf '%s\\n' 'Guest diagnostics:'/,
         'test-upstream emits guest diagnostics after PostgreSQL failure' );
+    like( $source, qr#scripts/pkg-add-retry\.sh "\$@" dos2unix curl gtar--#,
+        'test-upstream retries transient package install failures' );
     open $fh, '<:raw', 'scripts/upgrade-vm.ksh'
       or die "open upgrade-vm.ksh: $!\n";
     $source = do { local $/; <$fh> // '' };
@@ -2400,6 +2402,24 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
         'upgrade-vm retries transient syspatch failures before failing' );
     like( $source, qr/sysupgrade failed with status \$status after \$attempt attempts/,
         'upgrade-vm retries transient sysupgrade failures before failing' );
+    open $fh, '<:raw', 'scripts/pkg-add-retry.sh'
+      or die "open pkg-add-retry.sh: $!\n";
+    $source = do { local $/; <$fh> // '' };
+    close $fh;
+    like( $source, qr/pkg_add failed with status \$status after \$attempt attempts/,
+        'pkg-add-retry fails closed after three attempts' );
+    like( $source, qr/pkg_info -e 'partial-\*'/,
+        'pkg-add-retry removes recorded partial packages before retrying' );
+    for my $script (
+        'scripts/toolchain-vm.ksh', 'scripts/build-vm.ksh', 'scripts/test-packages.sh'
+      )
+    {
+        open my $sfh, '<:raw', $script or die "open $script: $!\n";
+        my $text = do { local $/; <$sfh> // '' };
+        close $sfh;
+        like( $text, qr#/bin/ksh scripts/pkg-add-retry\.sh "\$@"#,
+            "$script retries transient package install failures" );
+    }
     for my $patch (
         'patches/mq/main/patch-tests_RSLVTests_hs',
         'patches/chat/simplexmq/patch-tests_RSLVTests_hs'

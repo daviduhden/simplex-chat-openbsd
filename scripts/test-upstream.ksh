@@ -37,7 +37,7 @@ pbuild:\
     :tc=default:
 EOF
 /bin/ksh scripts/toolchain-vm.ksh validate "$channel" "$arch"
-pkg_add "$@" dos2unix curl gtar--
+/bin/ksh scripts/pkg-add-retry.sh "$@" dos2unix curl gtar--
 home=/home/simplexbuild
 su -l simplexbuild -c "cd $home && sh scripts/build-tests.sh $profile $backend $suite"
 # No default route, external interfaces, shared database or persistent data.

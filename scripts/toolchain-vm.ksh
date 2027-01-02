@@ -57,7 +57,7 @@ else
     # and the base-system C compiler for the smoke test.
     set -- "$@" gmp libffi libiconv
 fi
-pkg_add "$@"
+/bin/ksh scripts/pkg-add-retry.sh "$@"
 
 id simplexbuild >/dev/null 2>&1 ||
     useradd -m -s /bin/ksh -L pbuild simplexbuild

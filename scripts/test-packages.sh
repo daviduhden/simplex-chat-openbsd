@@ -67,7 +67,7 @@ else
         if [ "$backend" = postgresql ]; then
             set -- "$@" postgresql-client postgresql-server postgresql-contrib
         fi
-        pkg_add "$@"
+        /bin/ksh scripts/pkg-add-retry.sh "$@"
     )
     useradd -m -s /bin/ksh -L pbuild simplexbuild
     install -o root -g wheel -m 644 "$key" /etc/signify/
