@@ -44,6 +44,29 @@ jobs:
           STRICT_TOOLS: "1"
         run: sh scripts/check-static.sh
 
+  guest-export:
+    name: Verify the builder identity and file transfer on OpenBSD
+    needs: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Exercise guest export in a disposable VM
+        uses: vmactions/openbsd-vm@e134fcc94e49365caeaf8934e490b79381d4b1b4 # v1.5.0
+        with:
+          release: "8.0"
+          arch: x86_64
+          sync: scp
+          copyback: false
+          disable-cache: true
+          run: |
+            set -eu
+            useradd -m -s /bin/ksh simplexbuild
+            perl tests/guest-export.pl
+
   build-toolchain:
     name: Build and package toolchain on OpenBSD ${{ matrix.channel }} (amd64)
     needs: static

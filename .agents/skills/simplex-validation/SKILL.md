@@ -63,6 +63,9 @@ GitHub Actions run, or verifying validation gates before release.
    writable parents.
    Check guest export plans for single and multiple backends, toolchains
    and native packages. Cover regular files and linked input rejection.
+   Use the `guest-export` job in `toolchain.yml` for the separate OpenBSD
+   identity and file transfer fixture in `tests/guest-export.pl`. It needs
+   a fresh account in a disposable guest and must never run locally.
 2. Read the testing guide, privilege matrix,
    `scripts/test-upstream.ksh`, `.github/ci/report.py` and
    `.github/workflows/native-release.yml`. Check the run SHA and job

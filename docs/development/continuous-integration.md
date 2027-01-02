@@ -20,7 +20,7 @@ start from a reviewed `main` commit. See the
 
 | Workflow | Jobs | Release effect |
 | --- | --- | --- |
-| `toolchain.yml` | static, build-toolchain, validate-toolchain | None. Artifacts are retained for inspection and reuse diagnostics. |
+| `toolchain.yml` | static, guest-export, build-toolchain, validate-toolchain | None. Artifacts are retained for inspection and reuse diagnostics. |
 | `native-release.yml` | preflight, amd64 toolchain, build, sign, signed lifecycle, upstream suites, amd64 validation, optional arm64 chain, publish | Can publish only a signed full amd64 matrix on `main`. |
 
 ## Dispatch inputs
@@ -101,6 +101,7 @@ archive in a fresh guest.
 | Job | Needs | Matrix | Purpose |
 | --- | --- | --- | --- |
 | `static` | none | ubuntu-latest | Requires `main`, installs the static linters and runs `STRICT_TOOLS=1 sh scripts/check-static.sh` |
+| `guest-export` | `static` | stable amd64 | Checks a clean builder account, dropped privileges, binary transfers and output ownership in a disposable guest. No signing or uploads. |
 | `build-toolchain` | `static` | stable, current amd64 | Boots a fresh guest, upgrades channel, builds and packages toolchain |
 | `validate-toolchain` | `build-toolchain` | stable, current amd64 | Restores archive under a different prefix in a fresh guest and runs strict toolchain validation |
 
