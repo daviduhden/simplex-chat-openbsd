@@ -232,9 +232,42 @@ toolchain_env() {
         GHC_BUILD_JOBS CABAL_BUILD_JOBS KEEP_BUILD_DIR TOOLCHAIN_OFFLINE
 }
 
+# The work directory survives separate bootstrap, build and validation
+# commands. Check each component before descending. A sticky shared parent
+# such as /var/tmp protects an entry owned by this user against replacement.
+toolchain_private_workdir() {
+    perl -Mstrict -Mwarnings -MErrno=ENOENT -MFcntl=:mode -e '
+        my ($work) = @ARGV;
+        die "Invalid toolchain work directory\n"
+          unless $work =~ m{\A/[^/]} && $work !~ m{(?:\A|/)\.{1,2}(?:/|\z)|//|/\z};
+        my $path = "";
+        for my $part (split m{/}, $work) {
+            next if $part eq "";
+            $path .= "/$part";
+            my @st = lstat $path;
+            if (!@st) {
+                die "Cannot inspect work path $path: $!\n" unless $! == ENOENT;
+                mkdir $path, 0700 or die "Cannot create work path $path: $!\n";
+                @st = lstat $path;
+            }
+            die "Unsafe work path component: $path\n"
+              unless @st && S_ISDIR($st[2]) && ($st[4] == 0 || $st[4] == $>);
+            if ($path eq $work) {
+                die "Work directory must belong to the builder and have mode 0700: $path\n"
+                  unless $st[4] == $> && ($st[2] & 07777) == 0700;
+            }
+            elsif (($st[2] & 0022) && !($st[2] & 01000)) {
+                die "Unprotected writable parent: $path\n";
+            }
+        }
+    ' "$1"
+}
+
 require_openbsd_user() {
     [ "$(uname -s)" = OpenBSD ] || die "The toolchain must be built on OpenBSD"
     [ "$(id -u)" -ne 0 ] || die "Run the toolchain script as an unprivileged user"
+    toolchain_private_workdir "$TOOLCHAIN_WORKDIR" ||
+        die "Cannot secure TOOLCHAIN_WORKDIR"
 }
 
 toolchain_target() {

@@ -66,6 +66,10 @@ stale package database issues.
    external work and cache directories, linker paths, hsc2hs, C ABI,
    Template Haskell and threaded RTS probes. Keep the toolchain input
    inventory and diagnostic reuse checks aligned with changed inputs.
+   Preserve the common `require_openbsd_user` check before any work-tree
+   access. The builder must own the final directory with mode 0700.
+   Each parent requires trusted ownership and a sticky bit if shared
+   for writing. Reject symbolic links at every level.
 4. Update manifests, bootstrap plans, patches, workflow input checks,
    skill procedures and affected guides together. Review both stable and
    current channels and amd64 and arm64 records even if only one is

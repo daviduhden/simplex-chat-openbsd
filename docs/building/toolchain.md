@@ -150,7 +150,12 @@ See [offline builds](offline-builds.md) for the complete switch table.
 `TOOLCHAIN_PREFIX`, `TOOLCHAIN_WORKDIR`, and `TOOLCHAIN_CACHE` must not
 contain one another. Paths are canonicalized. Paths with `..`, repeated
 separators, trailing slashes, `.` components, and symlink components on
-existing path components are rejected. The scripts apply `umask 077` to
+existing path components are rejected. Each native toolchain stage creates
+the work directory with mode 0700 or verifies that the builder already owns
+it with that mode. Each parent must belong to root or the builder. A parent
+writable by other users must have the sticky bit, as on `/var/tmp`. If a
+check fails, choose a fresh private location and check the existing tree
+before reusing any files. The scripts apply `umask 077` to
 private work files, clear GHC/Cabal/loader/compiler/proxy overrides before
 each stage, and set a scrubbed `PATH` with `/usr/local/bin` first. Signal
 traps clean up staging/validation temporaries, and prefix locks are

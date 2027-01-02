@@ -84,6 +84,8 @@ Start and finish rules are detailed in
 - Use US English, portable Perl and sh, OpenBSD ksh where indicated, and
   mdoc for manuals. Keep local Chat and MQ Cabal projects isolated.
   Preserve separate upstream pins, private toolchains and strict hashes.
+  Keep the toolchain work directory private across stages. Verify its
+  owner, mode and parent chain before reusing prepared sources.
 - Keep changes minimal and consistent with surrounding code. Do not add
   cosmetic churn or unrelated cleanup.
 - Human guides live in `docs/`; agent procedures live in `agents/`,

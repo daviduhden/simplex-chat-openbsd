@@ -1841,8 +1841,40 @@ qr/^  validate-$arch:\n.*?needs: \[prepare-toolchain$suffix, build$suffix, sign$
     close $fh;
     like( $source, qr/share\/simplex-toolchain\/validated\.info/,
         'toolchain digest excludes only the validation marker' );
+    like(
+        $source,
+        qr/require_openbsd_user\(\)\s*\{[^}]*toolchain_private_workdir "\$TOOLCHAIN_WORKDIR"/,
+        'toolchain entry points require a private work directory'
+    );
     unlike( $source, qr/return unless \$rel =~ m\{\\A\(\?:/,
         'toolchain digest covers the complete installed prefix' );
+}
+
+{
+    my $root = abs_path( tempdir( CLEANUP => 1 ) );
+    my $work = "$root/work";
+    my $check = sub {
+        my ($path) = @_;
+        my ($ok)   = run_command(
+            'env', 'script_dir=' . "$project/scripts",
+            'sh',  '-c',
+            '. "$script_dir/toolchain-common.sh"; toolchain_private_workdir "$1"',
+            'sh', $path
+        );
+        return $ok;
+    };
+    ok( $check->($work), 'creates private toolchain scratch storage' );
+    is( ( stat $work )[2] & 07777, 0700, 'work directory is owner-only' );
+    ok( $check->($work), 'subsequent build stages reuse the private directory' );
+    chmod 0755, $work or die "chmod work directory: $!\n";
+    ok( !$check->($work), 'rejects a shared work directory' );
+    chmod 0700, $work or die "chmod work directory: $!\n";
+    symlink $work, "$root/alias" or die "create work alias: $!\n";
+    ok( !$check->("$root/alias"), 'rejects a linked work directory' );
+    my $shared = "$root/shared";
+    mkdir $shared, 0700 or die "mkdir work parent: $!\n";
+    chmod 0770, $shared or die "chmod work parent: $!\n";
+    ok( !$check->("$shared/work"), 'rejects an unprotected writable parent' );
 }
 
 {

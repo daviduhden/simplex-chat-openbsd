@@ -58,6 +58,9 @@ GitHub Actions run, or verifying validation gates before release.
    Run clean offline patch replay separately with
    `scripts/prepare-sources.pl` or `scripts/prepare-toolchain.pl`. Never
    compile or run guests locally.
+   Retain the offline work-directory cases in `tests/run-tests.pl` for
+   private creation and reuse, ownership restrictions, linked paths and
+   writable parents.
 2. Read the testing guide, privilege matrix,
    `scripts/test-upstream.ksh`, `.github/ci/report.py` and
    `.github/workflows/native-release.yml`. Check the run SHA and job
